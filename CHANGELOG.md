@@ -2,6 +2,10 @@
 
 ## Unreleased — 0.9.0 working candidate
 
+- (2026-12-01) Add an isolated, bounded civil-date projection foundation for
+  the planned seasonal calendar. It is not loaded by the addon and changes no
+  runtime behavior, SavedVariables, or synchronization.
+
 - (2026-12-01) Amend constitution Principle XI to allow GM-approved, narrowly
   scoped operational calendar delegation while retaining all existing Dibs
   administration and accounting protections. The seasonal calendar and its
