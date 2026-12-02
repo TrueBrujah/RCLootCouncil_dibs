@@ -2,6 +2,11 @@
 
 ## Unreleased — 0.9.0 working candidate
 
+- (2026-12-01) Amend constitution Principle XI to allow GM-approved, narrowly
+  scoped operational calendar delegation while retaining all existing Dibs
+  administration and accounting protections. The seasonal calendar and its
+  synchronization are planned, not yet available.
+
 - (2026-11-18) Renumber the unreleased 0.8.12 working candidate to 0.9.0 at the
   user's request. Align runtime/TOC metadata, current guides and candidate notes.
   This version-only change adds no SavedVariables or protocol migration, does not
