@@ -8,7 +8,7 @@ Navigation labels are localized, and disabled modules can hide their pages.
 Screenshot paths marked pending identify missing Retail captures, not delivered
 images or proof of current-client validation.
 
-### Operational consolidation — 0.9.1-dev.3 candidate
+### Operational consolidation — 0.9.1-dev.4 candidate
 
 The dashboard shows service state and a contextual next action before activity and
 statistics. “Season available” is a data-availability statement, not a guarantee of
@@ -24,7 +24,7 @@ authority decision. Actual Retail interaction remains unverified (N16–N18).
 
 ## Purpose and limits
 
-### Progressive setup — 0.9.1-dev.3 candidate
+### Progressive setup — 0.9.1-dev.4 candidate
 
 A fresh guild installation exposes only **Guided Setup**. Choose a profile,
 review changes and configure the guild foundation with the required permissions;
@@ -64,7 +64,9 @@ disabled Seasonal Roster module is not enabled by this action.
 ### Season calendar — local trial
 
 In **Season calendar**, select a season to inspect locally stored calendar data.
-Historical raid nights appear separately, read-only.
+Each day shows up to two session previews; select it for the complete paginated
+list. Historical raid nights appear separately, read-only, and are not dated
+calendar events.
 
 **Data stays on this client and is not synchronized.** Other players will not
 automatically see this calendar. Calendar edits and delegation are unavailable:

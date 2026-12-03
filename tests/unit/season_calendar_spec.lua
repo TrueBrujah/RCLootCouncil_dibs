@@ -509,9 +509,16 @@ describe("Season calendar local operational subset", function()
   it("pages the bounded month projection exactly like the full projection, including moved and cancelled rows", function()
     mixedMonthFixture()
     local full = assert(calendar.ProjectMonth("season-1", 2026, 3, 1))
-    local counts = {}
-    for _, row in ipairs(full) do counts[row.date] = (counts[row.date] or 0) + 1 end
+    local counts, previews = {}, {}
+    for _, row in ipairs(full) do
+      counts[row.date] = (counts[row.date] or 0) + 1
+      local day = previews[row.date] or {}
+      previews[row.date] = day
+      if #day < 2 then day[#day + 1] = row end
+    end
     assert_equal(14, counts["2026-03-08"])
+    assert_equal(1, counts["2026-04-02"])
+    assert_nil(counts["2026-03-03"])
     for _, cell in ipairs(_G.Dibs.RaidCalendar.GetMonthGrid(2026, 3, 1)) do
       local day = {}
       for _, row in ipairs(full) do if row.date == cell.date then day[#day + 1] = row end end
@@ -523,6 +530,7 @@ describe("Season calendar local operational subset", function()
         assert_equal(#full, result.total)
         assert_equal(#day, result.selectedTotal)
         assert_true(deepEqual(counts, result.counts))
+        assert_true(deepEqual(previews, result.previews), cell.date .. " previews")
         local expected = {}
         for index = (expectedPage - 1) * 10 + 1, math.min(expectedPage * 10, #day) do
           expected[#expected + 1] = day[index]
@@ -541,12 +549,39 @@ describe("Season calendar local operational subset", function()
     assert_equal("2026-03-01", first.rows[4].originalDate)
     assert_equal("2026-03-08", first.rows[5].originalDate)
     assert_equal("s01", first.rows[5].seriesId)
+    assert_equal("b", first.previews["2026-03-08"][1].eventId)
+    assert_equal("e1", first.previews["2026-03-08"][2].eventId)
+    assert_equal("c", first.previews["2026-04-02"][1].eventId)
+    assert_nil(first.previews["2026-03-03"])
     first.rows[1].date = "tampered"
     assert_equal("2026-03-08", db.seasonCalendar.seasons["season-1"].events.b.data.date)
+    first.previews["2026-03-08"][1].date = "tampered"
+    assert_equal("2026-03-08", db.seasonCalendar.seasons["season-1"].events.b.data.date)
+    assert_equal("2026-03-08", assert(bounded("2026-03-08", 1)).previews["2026-03-08"][1].date)
     local one = assert(bounded("2026-03-08", 4, 3))
     assert_equal(4, one.page)
     assert_equal(3, #one.rows)
     assert_equal(0, #db.seasonCalendar.audit)
+  end)
+
+  it("orders previews by entity type and original date when identifiers collide", function()
+    local season = mixedMonthFixture()
+    season.events.b, season.events.e1 = nil, nil
+    season.series.e1 = nil
+    local result = assert(bounded("2026-03-08", 1))
+    local day = result.previews["2026-03-08"]
+    assert_equal(2, #day)
+    assert_equal("s01", day[1].seriesId)
+    assert_equal("2026-03-01", day[1].originalDate)
+    assert_equal("s01", day[2].seriesId)
+    assert_equal("2026-03-08", day[2].originalDate)
+    local data = event("s01", "s01").data
+    data.date = "2026-03-08"
+    season.events.s01 = fixtureRecord("s01", data)
+    day = assert(bounded("2026-03-08", 1)).previews["2026-03-08"]
+    assert_equal("s01", day[1].eventId)
+    assert_equal("s01", day[2].seriesId)
+    assert_equal("2026-03-01", day[2].originalDate)
   end)
 
   it("fails the bounded month projection closed with the same reasons as the full projection", function()

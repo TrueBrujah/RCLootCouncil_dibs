@@ -119,13 +119,14 @@ function Dibs.PlayerUI.RenderSeasonCalendar(shell, parent, frame, editable)
   end, 300)
   ui.SetValue(dropdown, selected.seasonId)
   initializing = false
-  renderLegacyRaidSchedule(shell, parent, selected)
   if type(Dibs.GetGuildKey) ~= "function" or type(Dibs.GetPlayerName) ~= "function" then
+    renderLegacyRaidSchedule(shell, parent, selected)
     ui.AddLabel(shell, parent, calendarText("SEASON_CALENDAR_UNAVAILABLE", "Calendar unavailable."), true); return
   end
   local scopeOk, guildKey, actor = pcall(function() return Dibs.GetGuildKey(), Dibs.GetPlayerName() end)
   if not scopeOk or type(guildKey) ~= "string" or guildKey == ""
     or type(actor) ~= "string" or actor == "" then
+    renderLegacyRaidSchedule(shell, parent, selected)
     ui.AddLabel(shell, parent, calendarText("SEASON_CALENDAR_UNAVAILABLE", "Calendar unavailable."), true); return
   end
   local actorScope = guildKey .. "\0" .. actor
@@ -136,12 +137,14 @@ function Dibs.PlayerUI.RenderSeasonCalendar(shell, parent, frame, editable)
     local clockOk, today = pcall(function() return type(date) == "function" and date("*t") end)
     if not clockOk or type(today) ~= "table" then
       if editable then localWarning() end
+      renderLegacyRaidSchedule(shell, parent, selected)
       ui.AddLabel(shell, parent, calendarText("SEASON_CALENDAR_CLOCK_UNAVAILABLE",
         "Current date unavailable; calendar cannot be opened."), true); return
     end
     state, reason = Dibs.SeasonCalendarController.NewState(today.year, today.month)
     if not state then
       if editable then localWarning() end
+      renderLegacyRaidSchedule(shell, parent, selected)
       ui.AddLabel(shell, parent, calendarText("SEASON_CALENDAR_DATE_UNAVAILABLE",
         "Calendar date unavailable: ") .. tostring(reason), true); return
     end
@@ -207,7 +210,7 @@ function Dibs.PlayerUI.RenderSeasonCalendar(shell, parent, frame, editable)
     for _, row in ipairs(rows) do occurrences[#occurrences + 1] = displayOccurrence(row, currentChoices) end
     return { status = "ready", timeBasis = perSessionTimeBasis(), occurrences = occurrences }
   end
-  -- Bounded read-only provider: only day counts and one page of rows are built.
+  -- Bounded read-only provider: day previews and one selected-day page.
   local function projectionPage(first, last, day, page, size)
     local result, currentChoices = readMonth(first, last, function(month)
       return service.ProjectMonthPage(seasonId, month.year, month.month, 1, day, page, size)
@@ -216,8 +219,20 @@ function Dibs.PlayerUI.RenderSeasonCalendar(shell, parent, frame, editable)
     if type(result.rows) ~= "table" then frame.calendarFailure = "ERROR"; return { status = "error" } end
     local occurrences = {}
     for _, row in ipairs(result.rows) do occurrences[#occurrences + 1] = displayOccurrence(row, currentChoices) end
+    local previews = result.previews
+    if type(previews) == "table" then
+      previews = {}
+      for day, rows in pairs(result.previews) do
+        if type(rows) ~= "table" then frame.calendarFailure = "ERROR"; return { status = "error" } end
+        previews[day] = {}
+        for index, row in pairs(rows) do
+          if type(row) ~= "table" then frame.calendarFailure = "ERROR"; return { status = "error" } end
+          previews[day][index] = displayOccurrence(row, currentChoices)
+        end
+      end
+    end
     return { status = "ready", timeBasis = perSessionTimeBasis(), counts = result.counts, total = result.total,
-      selectedTotal = result.selectedTotal, page = result.page, occurrences = occurrences }
+      selectedTotal = result.selectedTotal, page = result.page, occurrences = occurrences, previews = previews }
   end
   local function shortName(name)
     if type(name) ~= "string" or not name:match("%S") then return nil end
@@ -401,6 +416,7 @@ function Dibs.PlayerUI.RenderSeasonCalendar(shell, parent, frame, editable)
     "Calendar status: ") .. frame.calendarFailure, true)
   elseif not initial and choiceReason then ui.AddLabel(shell, parent, calendarText("SEASON_CALENDAR_STATUS",
     "Calendar status: ") .. code(choiceReason), true) end
+  renderLegacyRaidSchedule(shell, parent, selected)
 end
 
 function Dibs.PlayerUI.RenderSeasonIdentity(shell, parent, frame, season)

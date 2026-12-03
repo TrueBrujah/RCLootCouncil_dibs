@@ -122,11 +122,19 @@ describe("Reusable seasonal calendar UI (explicit synthetic projection)", functi
       assert_false(button.disabled == true)
       click(button)
     end
+    local function findDay(value, root)
+      for _, child in ipairs((root or parent).children or {}) do
+        if child.kind == "Button" and type(child.text) == "string"
+          and (child.text == value or child.text:sub(1, #value + 1) == value .. "\n") then return child end
+        local found = findDay(value, child)
+        if found then return found end
+      end
+    end
     draw()
     assert_equal(42, #model.cells)
     assert_equal("2026-11-30", requests[1][1])
     assert_equal("2027-01-10", requests[1][2])
-    local day = find("Button", "15 · 1")
+    local day = findDay("15 · 1")
     assert_not_nil(day)
     local tokens = ui.GetPresentationTokens()
     assert_not_nil(day.frame._backdropColor)
@@ -134,10 +142,10 @@ describe("Reusable seasonal calendar UI (explicit synthetic projection)", functi
       assert_equal(tokens.colors.SURFACE[channel], day.frame._backdropColor[channel])
       assert_equal(tokens.colors.BORDER[channel], day.frame._backdropBorderColor[channel])
     end
-    press("15 · 1")
+    click(day)
     assert_equal("2026-12-15", state.selectedDate)
     assert_equal("2026-12-15", selections[1])
-    assert_not_nil(find("Button", "[15 · 1]"))
+    assert_not_nil(findDay("[15 · 1]"))
     assert_not_nil(find("Label", "Synthetic group"))
     assert_not_nil(find("Label", "Synthetic raid"))
     assert_not_nil(find("Label", "20:30"))
@@ -350,7 +358,8 @@ describe("Reusable seasonal calendar UI (explicit synthetic projection)", functi
       local rows = {}
       for index = (current - 1) * size + 1, math.min(current * size, 23) do rows[#rows + 1] = occurrences[index] end
       return { status = "ready", timeBasis = "Guild civil time", counts = { ["2026-12-01"] = 23, ["2026-12-03"] = 1 },
-        total = 24, selectedTotal = 23, page = current, occurrences = rows }
+        total = 24, selectedTotal = 23, page = current, occurrences = rows,
+        previews = { ["2026-12-01"] = { occurrences[1], occurrences[2] }, ["2026-12-03"] = { occurrences[24] } } }
     end
     local model = render()
     assert_equal(0, #requests)
@@ -368,6 +377,75 @@ describe("Reusable seasonal calendar UI (explicit synthetic projection)", functi
     assert_equal(2, calls[#calls][4]); assert_equal("Group 11", model.rows[1][1])
     occurrences[11].groupLabel = "Provider change"
     assert_equal("Group 11", model.rows[1][1])
+  end)
+
+  it("shows bounded previews in each tall day cell and opens the complete selected-day list", function()
+    local occurrences = {
+      { date = "2026-12-01", timeLabel = "19:00 (server)", groupLabel = "Alpha",
+        instanceLabel = "Raid A", difficultyLabel = "Heroic" },
+      { date = "2026-12-01", timeLabel = "20:00 (server)", groupLabel = "Beta",
+        instanceLabel = "Raid B", difficultyLabel = "Normal" },
+      { date = "2026-12-01", timeLabel = "21:00 (server)", groupLabel = "Gamma",
+        instanceLabel = "Raid C", difficultyLabel = "Mythic" },
+      { date = "2026-12-02", timeLabel = "18:00 (server)", groupLabel = "Delta",
+        instanceLabel = "Raid D", difficultyLabel = "Heroic" },
+    }
+    local _, state, _, controls, _, render = mount({ status = "ready", occurrences = occurrences })
+    local model = render()
+    local first, second = controls.buttons[4], controls.buttons[5]
+    assert_equal(88, first.height)
+    assert_equal(false, first.autoWidth)
+    assert_not_nil(first.text:find("19:00 Alpha", 1, true))
+    assert_not_nil(first.text:find("20:00 Beta", 1, true))
+    assert_not_nil(first.text:find("+1 more", 1, true))
+    assert_nil(first.text:find("Gamma", 1, true))
+    assert_not_nil(second.text:find("18:00 Delta", 1, true))
+    assert_equal(3, model.total)
+    assert_equal("Gamma", model.rows[3][1])
+    click(second)
+    assert_equal("2026-12-02", state.selectedDate)
+    model = render()
+    assert_equal(1, model.total)
+    assert_equal("Delta", model.rows[1][1])
+  end)
+
+  it("restores shared button text geometry when calendar cells are released", function()
+    local dibs, _, _, controls, _, render = mount({ status = "ready", occurrences = {} })
+    local addButton = dibs.AceGUI.AddButton
+    local released = 0
+    dibs.AceGUI.AddButton = function(...)
+      local widget = addButton(...)
+      local font = widget.frame:GetFontString()
+      font.points = { { "TOPLEFT", widget.frame, "TOPLEFT", 15, -1 },
+        { "BOTTOMRIGHT", widget.frame, "BOTTOMRIGHT", -15, 1 } }
+      font.horizontal, font.vertical, font.wrap = "CENTER", "MIDDLE", true
+      function font:GetNumPoints() return #self.points end
+      function font:GetPoint(index) return (unpack or table.unpack)(self.points[index]) end
+      function font:ClearAllPoints() self.points = {} end
+      function font:SetPoint(...) self.points[#self.points + 1] = { ... } end
+      function font:GetJustifyH() return self.horizontal end
+      function font:SetJustifyH(value) self.horizontal = value end
+      function font:GetJustifyV() return self.vertical end
+      function font:SetJustifyV(value) self.vertical = value end
+      function font:GetWordWrap() return self.wrap end
+      function font:SetWordWrap(value) self.wrap = value end
+      widget.OnRelease = function() released = released + 1 end
+      return widget
+    end
+    render()
+    local cell = controls.buttons[3]
+    local font = cell.frame:GetFontString()
+    assert_equal("LEFT", font.horizontal); assert_equal("TOP", font.vertical)
+    assert_false(font.wrap)
+    assert_equal(5, font.points[1][4])
+    cell:OnRelease()
+    assert_equal("CENTER", font.horizontal); assert_equal("MIDDLE", font.vertical)
+    assert_true(font.wrap)
+    assert_equal(15, font.points[1][4])
+    assert_equal(-15, font.points[2][4])
+    assert_equal(1, released)
+    cell:OnRelease()
+    assert_equal(2, released)
   end)
 
   it("fails a bounded page provider closed on inconsistent counts, pages or rows", function()
@@ -395,6 +473,9 @@ describe("Reusable seasonal calendar UI (explicit synthetic projection)", functi
       { function(p) p.occurrences.extra = true end, "invalid-occurrences" },
       { function(p) p.occurrences[3] = { date = "2026-12-02" } end, "invalid-occurrence" },
       { function(p) p.occurrences[3] = "row" end, "invalid-occurrence" },
+      { function(p) p.previews = {} end, "invalid-previews" },
+      { function(p) p.previews = { ["2026-12-01"] = { { date = "2026-12-02" } } } end, "invalid-previews" },
+      { function(p) p.previews = { ["2027-01-11"] = { { date = "2027-01-11" } } } end, "invalid-previews" },
       { function(p) p.status = "error" end, "provider-error" },
     }
     for index, case in ipairs(cases) do

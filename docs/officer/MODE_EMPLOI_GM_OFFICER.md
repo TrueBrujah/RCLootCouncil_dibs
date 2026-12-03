@@ -9,7 +9,7 @@ manquantes ; ils ne constituent pas une validation du client actuel.
 
 ## A quoi sert Dibs ?
 
-### Consolidation de la gestion — candidat 0.9.1-dev.3
+### Consolidation de la gestion — candidat 0.9.1-dev.4
 
 Le tableau de bord présente d’abord l’état des services et une prochaine action,
 puis l’activité et les statistiques. « Saison disponible » décrit la disponibilité
@@ -25,7 +25,7 @@ Les sauvegardes locales partagent les fichiers SavedVariables : conserver une
 copie indépendante avant nettoyage. La récupération externe vierge n’est pas
 encore un parcours complet autorisé. Vérifications Retail : N16–N18.
 
-### Première installation et menus progressifs — candidat 0.9.1-dev.3
+### Première installation et menus progressifs — candidat 0.9.1-dev.4
 
 Une nouvelle installation montre uniquement **Guided Setup**. Choisissez un
 profil, examinez les changements puis configurez la fondation de guilde avec les
@@ -95,7 +95,9 @@ de roster désactivé ne sera pas activé par ce parcours.
 ### Calendrier de saison — essai local
 
 Dans **Calendrier de saison**, choisissez une saison pour consulter les données
-locales. Les horaires historiques sont affichés séparément en lecture seule.
+locales. Chaque journée montre jusqu'à deux aperçus ; sélectionnez-la pour voir
+la liste complète paginée. Les horaires historiques restent séparés en lecture
+seule : ce ne sont pas des événements datés du calendrier.
 
 **Attention : les données restent sur ce client et ne sont pas synchronisées.**
 Les autres joueurs ne verront pas automatiquement ce calendrier. Les modifications

@@ -56,9 +56,17 @@ to the uncommitted performance work).
   local data and historical raid nights. Confirm that calendar editing is
   unavailable and the interface warns that data is not synchronized. Do not
   treat this trial as validation of delegation or multi-client sync.
+- Inspect the month cells at narrow and wide window sizes. For existing dated
+  calendar sessions, check the day previews, overflow count, tooltips and
+  selected-day pagination; verify historical weekly schedules remain separate.
+  The current read-only trial cannot create test sessions.
 
 ## Evidence log
 
+- 2026-12-03 — Calendar month previews and pooled widget restoration passed
+  **55/55** across five focused suites under Fengari and Lua 5.4.6; 41
+  write-dependent cases in those suites remained blocked and were not run.
+  Synthetic tests do not validate actual Retail layout or client performance.
 - 2026-12-03 — An isolated snapshot of commit `68641ee` passed the full Lua
   5.4.6 suite: **2,357 passed, 0 failed across 286 files; 44 calendar-write
   scenarios blocked and not executed**. The earlier bounded-paging candidate

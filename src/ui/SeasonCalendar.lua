@@ -13,7 +13,8 @@
 -- Optional bounded provider, preferred over getProjection when present:
 --   options.getProjectionPage(firstISO, lastISO, selectedISO, page, 10) ->
 --   { status = "ready", timeBasis, counts = { [ISO] = positiveInteger }, total = N,
---     selectedTotal = M, page = P, occurrences = { the dense page rows } }.
+--     selectedTotal = M, page = P, occurrences = { the dense page rows },
+--     previews = { [ISO] = { up to two display rows } } }.
 -- counts cover the whole range and sum to total; M equals counts[selectedISO] or 0;
 -- P is page clamped to 1..ceil(M / 10) (1 when M is 0); occurrences hold exactly
 -- page P of the selected day in the order getProjection would supply. Any
@@ -31,6 +32,8 @@ local View = {}
 Dibs.SeasonCalendarView = View
 
 local PAGE_SIZE = 10
+local PREVIEW_SIZE = 2
+local CELL_HEIGHT = 88
 local WEEKDAYS = { "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday" }
 local STATUS_TEXT = {
   missing = "Calendar data missing.",
@@ -80,6 +83,31 @@ local function validCount(value)
   return type(value) == "number" and value >= 0 and value == math.floor(value) and value < math.huge
 end
 
+local function readPreviews(previews, counts, first, last)
+  if previews == nil then return {} end
+  if type(previews) ~= "table" then return nil end
+  local result = {}
+  for date, rows in pairs(previews) do
+    if not Dibs.RaidCalendar.ValidateDate(date) or date < first or date > last
+      or not counts[date] or type(rows) ~= "table" then return nil end
+    local expected = math.min(counts[date], PREVIEW_SIZE)
+    local count = 0
+    for key in pairs(rows) do
+      if type(key) ~= "number" or key < 1 or key > expected or key ~= math.floor(key) then return nil end
+      count = count + 1
+    end
+    if count ~= expected then return nil end
+    result[date] = {}
+    for index = 1, expected do
+      local occurrence = rows[index]
+      if type(occurrence) ~= "table" or occurrence.date ~= date then return nil end
+      result[date][index] = displayRow(occurrence)
+    end
+  end
+  for date in pairs(counts) do if not result[date] then return nil end end
+  return result
+end
+
 local function readProjectionPage(options, first, last, selectedDate, page)
   local ok, projection = pcall(options.getProjectionPage, first, last, selectedDate, page, PAGE_SIZE)
   if not ok then return projectionError("provider-exception") end
@@ -99,6 +127,8 @@ local function readProjectionPage(options, first, last, selectedDate, page)
   if sum ~= projection.total or projection.selectedTotal ~= (counts[selectedDate] or 0) then
     return projectionError("invalid-counts")
   end
+  local previews = readPreviews(projection.previews, counts, first, last)
+  if not previews then return projectionError("invalid-previews") end
   local selectedTotal = projection.selectedTotal
   local current = math.max(1, math.min(math.ceil(selectedTotal / PAGE_SIZE), page))
   if projection.page ~= current then return projectionError("invalid-page") end
@@ -112,7 +142,7 @@ local function readProjectionPage(options, first, last, selectedDate, page)
     keys = keys + 1
   end
   if keys ~= expected then return projectionError("invalid-occurrences") end
-  local result = { status = "ready", timeBasis = label(projection.timeBasis), counts = counts,
+  local result = { status = "ready", timeBasis = label(projection.timeBasis), counts = counts, previews = previews,
     total = projection.total, selectedTotal = selectedTotal, page = current, occurrences = {} }
   for index = 1, expected do
     local occurrence = projection.occurrences[index]
@@ -146,6 +176,71 @@ local function readProjection(options, first, last)
   return result
 end
 
+local function compact(value, limit)
+  value = tostring(value):gsub("[%c]", " ")
+  if #value <= limit then return value end
+  local last = limit - 3
+  while last > 0 do
+    local byte = value:byte(last + 1)
+    if not byte or byte < 128 or byte > 191 then break end
+    last = last - 1
+  end
+  return value:sub(1, last) .. "..."
+end
+
+local function dayText(cell, selectedDate, count, previews)
+  local heading = tostring(cell.day)
+  if not cell.inMonth then heading = "(" .. heading .. ")" end
+  if count then heading = heading .. " · " .. count end
+  if selectedDate == cell.date then heading = "[" .. heading .. "]" end
+  local lines, details = { heading }, {}
+  for _, occurrence in ipairs(previews or {}) do
+    local time = occurrence.timeLabel:match("^(%d%d:%d%d)") or occurrence.timeLabel
+    lines[#lines + 1] = compact(time .. " " .. occurrence.groupLabel, 16)
+    lines[#lines + 1] = compact(occurrence.instanceLabel .. " · " .. occurrence.difficultyLabel, 16)
+    details[#details + 1] = occurrence.timeLabel .. " — " .. occurrence.groupLabel
+      .. " — " .. occurrence.instanceLabel .. " — " .. occurrence.difficultyLabel
+  end
+  local remaining = (count or 0) - #(previews or {})
+  if remaining > 0 and previews and #previews > 0 then
+    lines[#lines + 1] = string.format(text("MORE", "+%d more"), remaining)
+  end
+  local help = text("SELECT_DAY", "Select day")
+  if #details > 0 then help = help .. "\n" .. table.concat(details, "\n") end
+  return table.concat(lines, "\n"), help
+end
+
+local function alignDayText(button)
+  local font = button and button.frame and button.frame.GetFontString and button.frame:GetFontString()
+  if not font or not font.GetNumPoints or not font.GetPoint or not font.ClearAllPoints or not font.SetPoint
+    or not font.GetJustifyH or not font.SetJustifyH or not font.GetJustifyV or not font.SetJustifyV then return end
+  local anchors = {}
+  for index = 1, font:GetNumPoints() do
+    local point, relativeTo, relativePoint, x, y = font:GetPoint(index)
+    anchors[index] = { point = point, relativeTo = relativeTo, relativePoint = relativePoint, x = x, y = y }
+  end
+  local horizontal, vertical = font:GetJustifyH(), font:GetJustifyV()
+  local wordWrap = font.GetWordWrap and font.SetWordWrap and font:GetWordWrap()
+  local onRelease = button.OnRelease
+  button.OnRelease = function(widget)
+    font:ClearAllPoints()
+    for _, anchor in ipairs(anchors) do
+      font:SetPoint(anchor.point, anchor.relativeTo, anchor.relativePoint, anchor.x, anchor.y)
+    end
+    font:SetJustifyH(horizontal)
+    font:SetJustifyV(vertical)
+    if wordWrap ~= nil then font:SetWordWrap(wordWrap) end
+    widget.OnRelease = onRelease
+    if onRelease then onRelease(widget) end
+  end
+  font:ClearAllPoints()
+  font:SetPoint("TOPLEFT", button.frame, "TOPLEFT", 5, -5)
+  font:SetPoint("BOTTOMRIGHT", button.frame, "BOTTOMRIGHT", -5, 5)
+  font:SetJustifyH("LEFT")
+  font:SetJustifyV("TOP")
+  if wordWrap ~= nil then font:SetWordWrap(false) end
+end
+
 function View.Render(shell, parent, state, options)
   local calendar, ui = Dibs.RaidCalendar, Dibs.AceGUI
   if not calendar or not ui then return nil, "dependencies-unavailable" end
@@ -159,16 +254,20 @@ function View.Render(shell, parent, state, options)
   local first, last = cells[1].date, cells[42].date
   local requestedPage = type(state.page) == "number" and state.page == state.page
     and math.floor(state.page) or 1
-  local projection, counts, selected, rangeTotal, pageRows
+  local projection, counts, previews, selected, rangeTotal, pageRows
   if type(options.getProjectionPage) == "function" then
     projection = readProjectionPage(options, first, last, state.selectedDate, math.max(1, requestedPage))
-    counts, selected = projection.counts or {}, projection.selectedTotal or 0
+    counts, previews, selected = projection.counts or {}, projection.previews or {}, projection.selectedTotal or 0
     rangeTotal, pageRows = projection.total or 0, projection.occurrences
   else
     projection = readProjection(options, first, last)
-    counts, pageRows = {}, {}
+    counts, previews, pageRows = {}, {}, {}
     for _, occurrence in ipairs(projection.occurrences or {}) do
       counts[occurrence.date] = (counts[occurrence.date] or 0) + 1
+      previews[occurrence.date] = previews[occurrence.date] or {}
+      if #previews[occurrence.date] < PREVIEW_SIZE then
+        previews[occurrence.date][#previews[occurrence.date] + 1] = occurrence
+      end
       if occurrence.date == state.selectedDate then pageRows[#pageRows + 1] = occurrence end
     end
     selected, rangeTotal = #pageRows, #(projection.occurrences or {})
@@ -211,17 +310,17 @@ function View.Render(shell, parent, state, options)
     local row = ui.AddInlineGroup(shell, parent)
     for column = 1, 7 do
       local cell = cells[week * 7 + column]
-      local dayText = tostring(cell.day)
-      if not cell.inMonth then dayText = "(" .. dayText .. ")" end
-      if counts[cell.date] then dayText = dayText .. " · " .. counts[cell.date] end
-      if state.selectedDate == cell.date then dayText = "[" .. dayText .. "]" end
-      local button = ui.AddButton(shell, row, dayText, function()
+      local caption, help = dayText(cell, state.selectedDate, counts[cell.date], previews[cell.date])
+      local button = ui.AddButton(shell, row, caption, function()
         state.selectedDate, state.page = cell.date, 1
         notify(options, "onSelectDay", cell.date)
         requestRefresh(options)
       end)
+      if button and button.SetAutoWidth then button:SetAutoWidth(false) end
+      if button and button.SetHeight then button:SetHeight(CELL_HEIGHT) end
       if button and button.SetRelativeWidth then button:SetRelativeWidth(1 / 7 - 0.0001) end
-      ui.AttachHelp(button, cell.date, text("SELECT_DAY", "Select day"))
+      alignDayText(button)
+      ui.AttachHelp(button, cell.date, help)
     end
   end
   ui.AddHeader(shell, parent, text("SESSIONS", "Sessions") .. " — " .. state.selectedDate)

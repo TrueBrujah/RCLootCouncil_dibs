@@ -9,7 +9,7 @@ missing Retail captures, not available images or validation evidence.
 
 ## Purpose and limits
 
-### Replying to an Officer — 0.9.1-dev.3 candidate
+### Replying to an Officer — 0.9.1-dev.4 candidate
 
 When a reviewer needs information about your report, My Dibs offers “Reply to an
 Officer” after the balance summary. It opens your own dossier without sending a
@@ -374,6 +374,8 @@ as confirmed. A preview alone does not allocate Dibs.
 ## Season calendar — local trial
 
 **Season calendar** displays data present on your client and shows historical
-raid nights separately. It does not change your Dibs. The calendar is not
+raid nights separately. Each day shows up to two previews; select it for the
+complete paginated list. Historical weekly patterns are not dated events.
+It does not change your Dibs. The calendar is not
 synchronized: a session missing here may exist on an Officer's client. Retail
 validation is still pending.

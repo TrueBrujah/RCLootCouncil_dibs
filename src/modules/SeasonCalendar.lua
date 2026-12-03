@@ -907,7 +907,9 @@ end
 -- Read-only bounded equivalent of ProjectMonth for display. It applies the same
 -- validation, failures and order, but retains only per-date counts and the
 -- smallest page * pageSize rows of selectedDate (never more than that day holds).
--- Returns { counts = { [date] = n }, total, selectedTotal, page, pageSize, rows },
+-- Returns { counts = { [date] = n }, previews = { [date] = first two rows },
+-- total, selectedTotal, page, pageSize, rows }, with at most 84 preview rows in
+-- ProjectMonth order; dates without rows are absent from counts and previews,
 -- where page is clamped to the last non-empty page (1 when the day is empty) and
 -- rows contains exactly that page, shaped as ProjectMonth rows.
 function Calendar.ProjectMonthPage(seasonId, year, month, weekStartsOn, selectedDate, page, pageSize)
@@ -917,7 +919,7 @@ function Calendar.ProjectMonthPage(seasonId, year, month, weekStartsOn, selected
   if not civil or type(civil.ValidateDate) ~= "function" then return nil, "CALENDAR_UNAVAILABLE" end
   if civil.ValidateDate(selectedDate) ~= true or type(page) ~= "number" or page ~= math.floor(page)
     or page < 1 or not integer(pageSize, 1, MAX_MONTH_ROWS) then return nil, "INVALID_INPUT" end
-  local counts, total, selectedTotal = {}, 0, 0
+  local counts, previews, total, selectedTotal = {}, {}, 0, 0
   local limit, heap, size = page * pageSize, {}, 0
   local function above(a, b)
     return monthRowLess(b, a)
@@ -934,6 +936,24 @@ function Calendar.ProjectMonthPage(seasonId, year, month, weekStartsOn, selected
     function(eventId, revision, seriesId, originalDate, date, groupId, instanceId, source)
       total = total + 1
       counts[date] = (counts[date] or 0) + 1
+      local day = previews[date]
+      if not day then
+        day = {}
+        previews[date] = day
+      end
+      local id, isEvent = eventId or seriesId, eventId ~= nil
+      local insertAt
+      if not day[1] or keyLess(id, isEvent, originalDate, day[1]) then
+        insertAt = 1
+      elseif not day[2] or keyLess(id, isEvent, originalDate, day[2]) then
+        insertAt = 2
+      end
+      if insertAt then
+        local row = monthRow(context, seasonId, eventId, revision, seriesId, originalDate, date,
+          groupId, instanceId, source)
+        if insertAt == 1 then day[2] = day[1] end
+        day[insertAt] = row
+      end
       if date ~= selectedDate then return end
       selectedTotal = selectedTotal + 1
       if size >= limit and not keyLess(eventId or seriesId, eventId ~= nil, originalDate, heap[1]) then
@@ -971,6 +991,6 @@ function Calendar.ProjectMonthPage(seasonId, year, month, weekStartsOn, selected
   for index = (current - 1) * pageSize + 1, math.min(current * pageSize, selectedTotal) do
     rows[#rows + 1] = heap[index]
   end
-  return { counts = counts, total = total, selectedTotal = selectedTotal, page = current,
+  return { counts = counts, previews = previews, total = total, selectedTotal = selectedTotal, page = current,
     pageSize = pageSize, rows = rows }
 end

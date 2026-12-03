@@ -98,8 +98,17 @@ describe("season calendar projection budgets", function()
     assert_not_nil(full, fullReason)
     assert_equal(#full, page.total)
     assert_true(#full >= seriesCount * 5, "synthetic month must expand every series")
-    local day = {}
-    for _, row in ipairs(full) do if row.date == "2026-03-01" then day[#day + 1] = row end end
+    local day, seen = {}, {}
+    for _, row in ipairs(full) do
+      if row.date == "2026-03-01" then day[#day + 1] = row end
+      seen[row.date] = (seen[row.date] or 0) + 1
+      if seen[row.date] <= 2 then
+        local preview = page.previews[row.date][seen[row.date]]
+        assert_not_nil(preview)
+        for key, value in pairs(row) do assert_equal(value, preview[key], key) end
+        for key in pairs(preview) do assert_not_nil(row[key], key) end
+      end
+    end
     assert_equal(#day, page.selectedTotal)
     assert_equal(math.ceil(#day / 10), page.page)
     local offset = (page.page - 1) * 10
@@ -110,11 +119,20 @@ describe("season calendar projection budgets", function()
       for key in pairs(row) do assert_not_nil(expected[key], key) end
     end
     local countKeys = 0
-    for _ in pairs(page.counts) do countKeys = countKeys + 1 end
+    local previewRows = 0
+    for date, count in pairs(page.counts) do
+      countKeys = countKeys + 1
+      assert_equal(count, seen[date])
+      assert_equal(math.min(2, count), #page.previews[date])
+      previewRows = previewRows + #page.previews[date]
+    end
+    for date in pairs(page.previews) do assert_not_nil(page.counts[date]) end
     assert_true(countKeys <= 42)
+    assert_true(previewRows <= 84)
+    if seriesCount >= 21 then assert_equal(84, previewRows) end
     assert_true(#page.rows <= 10)
     local tables = reachableTables(page, {})
-    assert_true(tables <= 2 + 10 + 1, "bounded page must not retain projected rows")
+    assert_true(tables <= 4 + 42 + 84 + 10, "bounded page must not retain projected rows")
     assert_true(reachableTables(full, {}) > tables)
     full, day = nil, nil
     io.write(string.format("METRIC calendar_month_page series=%d rows=%d page_tables=%d page_seconds=%.6f "

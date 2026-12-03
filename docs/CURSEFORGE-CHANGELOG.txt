@@ -1,8 +1,9 @@
-RCLootCouncil_dibs 0.9.1-dev.3
+RCLootCouncil_dibs 0.9.1-dev.4
 
 Unreleased working candidate; not a publication or completed Retail certification. The earlier 0.9.0 candidate was renumbered from 0.8.12 on 2026-11-18.
 
 Highlights
+- Shows bounded daily session previews and a paginated detail list in the read-only monthly calendar. Legacy schedules remain separate; writes and synchronization remain disabled.
 - Organizes direct season creation and draft editing into four steps; Guided Setup has no nested stepper.
 - Adds seasonal raid roster drafts, player registration, Officer review, and a read-only public roster.
 - Adds versioned season rules and raid status definitions, including Raider and Core Raider signup paths.

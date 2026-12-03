@@ -64,7 +64,9 @@
   instance, sa date, son heure et sa difficulté. Une journée sans séance et un
   calendrier indisponible MUST être distingués. Pour un horaire historique
   dépourvu de groupe ou d'instance, ces champs MUST être signalés comme inconnus
-  plutôt qu'inventés.
+  plutôt qu'inventés. La vue mensuelle présente les séances dans les cases des
+  journées; lorsqu'elles ne tiennent pas toutes, elle indique le nombre restant
+  et donne accès à la liste complète de la journée sélectionnée.
 - **FR-060**: Un GM/officier autorisé et les responsables délégués dans leur
   portée MUST pouvoir créer et modifier des séances ponctuelles et des séries
   hebdomadaires. Deux séances MAY avoir la même date et la même heure; aucun

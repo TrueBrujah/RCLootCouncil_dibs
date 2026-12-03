@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased — 0.9.1-dev.3 working candidate
+## Unreleased — 0.9.1-dev.4 working candidate
+
+- (2026-12-03) Make the read-only season calendar a larger monthly grid with
+  bounded day previews and a paginated detail list for easier browsing. Legacy
+  schedules remain separate; writes and synchronization stay disabled. No data
+  or protocol migration is required. Retail validation remains pending.
+
+## Historical — 0.9.1-dev.3 working candidate
 
 - (2026-12-03) Record full offline test results for the calendar candidate and
   guided season editor. The results do not certify Retail or enable calendar writes.

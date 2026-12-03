@@ -9,7 +9,7 @@ inventorient des images Retail manquantes, pas des preuves de validation.
 
 ## A quoi sert Dibs ?
 
-### Répondre à un officier — candidat 0.9.1-dev.3
+### Répondre à un officier — candidat 0.9.1-dev.4
 
 Quand un officier attend des informations sur votre signalement, Mes Dibs propose
 « Répondre à un officier » après le résumé du solde. Le raccourci ouvre votre dossier;
@@ -452,6 +452,8 @@ n'alloue aucun Dib.
 ## Calendrier de saison — essai local
 
 La vue **Calendrier de saison** affiche les données présentes sur votre client
-et les anciens horaires séparément. Elle ne modifie pas vos Dibs. Le calendrier
+et les anciens horaires séparément. Chaque journée montre jusqu'à deux aperçus ;
+sélectionnez-la pour voir la liste complète paginée. Les anciens horaires
+hebdomadaires ne sont pas des événements datés. Elle ne modifie pas vos Dibs. Le calendrier
 n'est pas synchronisé : une séance absente ici n'indique pas qu'elle n'existe
 pas chez un officier. Cette vue n'a pas encore été validée dans WoW Retail.

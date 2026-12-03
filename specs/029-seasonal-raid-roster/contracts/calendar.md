@@ -99,8 +99,11 @@ time basis, difficulty, group and instance; distinguish missing, stale and
 conflicted sync state from an empty calendar. Do not promise automatic DST or
 time-zone conversion without a verified WoW API and corresponding tests.
 With 1,000 sessions on one date, the view must still mount only 42 day selectors
-and at most ten session rows. The read-only month-page projection returns daily
-counts, totals and one selected-day page without retaining the whole month.
+and at most ten session rows. The read-only month-page projection returns daily counts, totals, up to two
+ordered previews per date and one selected-day page without retaining the whole
+month. Day cells show the previews and the number of additional sessions; the
+selected day retains its paginated complete list. Legacy weekly patterns stay
+separate and must not be presented as confirmed dated calendar events.
 Existing full projection APIs remain available; transient work may depend on the
 requested page and the number of sessions on that day. Mutation and audit storage must not repeatedly
 copy the complete history without a measured acceptable bound; capacity failures

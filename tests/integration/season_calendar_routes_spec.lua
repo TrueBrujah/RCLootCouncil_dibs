@@ -158,7 +158,7 @@ describe("Local season calendar routes", function()
   end)
 
   it("shows legacy weekly patterns separately without deriving calendar occurrences", function()
-    local dibs, db, frame, find = scene(false)
+    local dibs, db, frame, find, _, _, parent = scene(false)
     local legacy = { { weekday = 1, startTime = "20:30", durationMinutes = 180, timeZone = "Server", difficulty = "HEROIC" } }
     dibs.SeasonalRoster.ListSeasons = function() return { { seasonId = "s1", name = "One", raidSchedule = legacy } } end
     frame:Refresh()
@@ -168,6 +168,16 @@ describe("Local season calendar routes", function()
     assert_nil(db.seasonCalendar)
     assert_equal(1, #legacy)
     assert_equal("20:30", legacy[1].startTime)
+    local navigationIndex, legacyIndex
+    for index, child in ipairs(parent.children) do
+      if child.kind == "Label" and child.text == "Legacy raid nights (read only)" then legacyIndex = index end
+      for _, nested in ipairs(child.children or {}) do
+        if nested.kind == "Button" and nested.text == "Previous month" then navigationIndex = index end
+      end
+    end
+    assert_not_nil(navigationIndex)
+    assert_not_nil(legacyIndex)
+    assert_true(navigationIndex < legacyIndex)
     legacy[1].weekday = 8
     frame:Refresh()
     assert_not_nil(find("Label", "Legacy raid nights unavailable."))
@@ -185,6 +195,7 @@ describe("Local season calendar routes", function()
     _G.date = function() return nil end
     frame:Refresh()
     assert_not_nil(find("Label", "Synthetic clock error"))
+    assert_not_nil(find("Label", "Synthetic legacy"))
   end)
 
   writeDependentIt("bootstraps group and instance using actual protected services and preserves drafts per season", function()
