@@ -2,6 +2,9 @@
 
 ## Unreleased — 0.9.1-dev.3 working candidate
 
+- (2026-12-03) Record full offline test results for the calendar candidate and
+  guided season editor. The results do not certify Retail or enable calendar writes.
+
 - (2026-12-03) Organize direct season creation and draft editing into four
   ordered steps to reduce form clutter. Navigation preserves input and final
   save only creates or updates a draft; publication and activation stay separate.

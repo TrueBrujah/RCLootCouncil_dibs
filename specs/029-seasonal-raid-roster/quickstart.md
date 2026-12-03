@@ -59,6 +59,12 @@ to the uncommitted performance work).
 
 ## Evidence log
 
+- 2026-12-03 — An isolated snapshot of commit `68641ee` passed the full Lua
+  5.4.6 suite: **2,357 passed, 0 failed across 286 files; 44 calendar-write
+  scenarios blocked and not executed**. The earlier bounded-paging candidate
+  `586ecb4` passed the full Fengari suite: **2,356 passed, 0 failed across
+  286 files; the same 44 scenarios blocked**. These runs do not establish Retail
+  behavior or delegated synchronization.
 - 2026-11-15 — Initial focused service/UI/sync/performance pass before adding the oversized-identity transport regression: **85 passed, 0 failed (13 files)** under both Fengari and native Lua 5.1.5. The cohort integration covered 30 and 60 approved participants plus 900 unrelated guild characters, canonical initial allocations, previous-season preservation, a canonical spend, active rank drift, append-only apply and replay. The Lua 5.1.5 run exposed a test assertion relying on Lua's multiple-return behavior from `next`; the assertion was changed to compare deterministic ledger content hashes.
 - 2026-11-15 — Focused 13-file selection after adding precommit size validation for each immutable Main/Alt identity entity: **86 passed, 0 failed** with Fengari and native Lua 5.1.5. The 8,193-byte identity injection is refused without publishing any guild-bucket change. The compact activation-manifest wire representation fits the unchanged 8,192-byte limit for 30 and 60 approved participants; a focused sync test confirms the receiver expands it before validating and adopting the canonical manifest. Final native Lua 5.1.5 projection cold/warm-all-pages timings (seconds) were 20: 0.000/0.000; 60: 0.001/0.000; 500: 0.006/0.001; 1,000: 0.013/0.004. Timing values are local offline measurements and do not represent Retail CPU or heap usage.
 - 2026-12-02 — After bounded paging, the staged 17-file calendar and backup
