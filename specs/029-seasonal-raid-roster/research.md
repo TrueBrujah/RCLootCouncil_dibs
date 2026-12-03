@@ -45,6 +45,15 @@ No documented correlation was found in the cited source; this does not prove
 that every possible future client lacks one. Until a verifiable freshness
 mechanism is established, delegated remote acceptance must remain unavailable.
 
+**Additional API evidence, 2026-12-02**: The community-maintained Warcraft Wiki
+reports that [roster requests](https://warcraft.wiki.gg/wiki/API:C_GuildInfo.GuildRoster?oldid=6810412)
+may be ignored within ten seconds of a previous request and that
+[`GUILD_ROSTER_UPDATE`](https://warcraft.wiki.gg/wiki/Event:GUILD_ROSTER_UPDATE?oldid=6828577)
+also fires for other guild-data changes. These reports are not an official
+freshness guarantee and have not been verified in Retail. They reinforce why
+waiting for an arbitrary update after a request cannot establish request
+correlation or authorize a calendar operation.
+
 ### Canonical season identity
 
 **Decision**: Use one functional `seasonId` for the raid season. Keep season catalog, enrollment, rank allocation, and ledger records in their current owning modules when separation helps bounded transfers, but every record and activation manifest references the same canonical ID.
