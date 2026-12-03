@@ -8,7 +8,7 @@ Navigation labels are localized, and disabled modules can hide their pages.
 Screenshot paths marked pending identify missing Retail captures, not delivered
 images or proof of current-client validation.
 
-### Operational consolidation — 0.9.1-dev.2 candidate
+### Operational consolidation — 0.9.1-dev.3 candidate
 
 The dashboard shows service state and a contextual next action before activity and
 statistics. “Season available” is a data-availability statement, not a guarantee of
@@ -24,7 +24,7 @@ authority decision. Actual Retail interaction remains unverified (N16–N18).
 
 ## Purpose and limits
 
-### Progressive setup — 0.9.1-dev.2 candidate
+### Progressive setup — 0.9.1-dev.3 candidate
 
 A fresh guild installation exposes only **Guided Setup**. Choose a profile,
 review changes and configure the guild foundation with the required permissions;
@@ -644,6 +644,13 @@ does not publish or activate the season. Remote revisions never silently replace
 local input: stale saves are rejected and reloading is explicit. Collapsed-section
 state belongs to the current UI; persistence across client reloads applies only to
 the existing saved Guided Setup draft.
+
+Create a season or edit a draft in four ordered steps: **Basics** (name, required
+dates and signup categories), **Schedule** (optional end dates and raid nights),
+**Rules and settings**, then **Review and save draft**. Use **Back** and **Next**
+to move through the form; entered values remain in place. Correct any validation
+error on the step shown. Only the final save creates or updates the draft; it does
+not publish rules, open registration or activate the season.
 
 1. Enable the seasonal roster in **System > Modules**, then create a season
    draft with its start and registration-opening dates. Optional closing/end

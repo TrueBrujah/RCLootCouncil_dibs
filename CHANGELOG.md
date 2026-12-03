@@ -1,6 +1,14 @@
 # Changelog
 
-## Unreleased — 0.9.1-dev.2 working candidate
+## Unreleased — 0.9.1-dev.3 working candidate
+
+- (2026-12-03) Organize direct season creation and draft editing into four
+  ordered steps to reduce form clutter. Navigation preserves input and final
+  save only creates or updates a draft; publication and activation stay separate.
+  Guided Setup has no nested stepper. No SavedVariables or protocol migration.
+  Retail layout and screenshots remain unverified.
+
+## Historical — 0.9.1-dev.2 working candidate
 
 - (2026-12-03) Document reported roster request and update-event limitations
   to explain the calendar authority gate. This documentation change does not

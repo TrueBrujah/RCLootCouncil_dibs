@@ -31,6 +31,12 @@
 - La réconciliation de saison est distincte du rapprochement Main/Alt des soldes historiques. Elle compare les participants approuvés à l’allocation de cette saison, montre un aperçu avant écriture et ne réécrit jamais les transactions existantes.
 - Une saison brouillon n’est pas active. L’activation associe le roster approuvé et sa révision aux règles, allocations et ledger du même `seasonId`; un échec ne doit pas laisser un état partiellement actif.
 
+### Session 2026-12-01 — création et édition guidées
+
+- À la demande de l’utilisateur, la création directe d’une saison et l’édition d’un brouillon existant suivent le même parcours séquentiel en quatre étapes : informations et dates requises; dates facultatives et horaires; règlements et paramètres supplémentaires; récapitulatif et enregistrement explicite.
+- Le bouton précédent conserve les valeurs saisies; le formulaire ne saute pas automatiquement vers une autre étape. Une erreur de validation ramène à l’étape qui contient le champ concerné.
+- Guided Setup conserve ses étapes Choisir/Configurer/Vérifier et le même ordre de champs dans Configurer; aucun assistant imbriqué n’est ajouté. Enregistrer demeure une opération explicite de création ou de mise à jour du brouillon; cela ne publie pas les règles, n’ouvre pas les inscriptions et n’active pas la saison.
+
 ### Session 2026-12-01 — calendrier saisonnier et délégation limitée
 
 - Le calendrier est propre à Dibs et présente une vue mensuelle; il ne crée ni ne
@@ -140,12 +146,15 @@ puis modifier une occurrence sans changer les autres ni les données Dibs.
 
 ### Approved season presentation redesign — 2026-11-16
 
-- **FR-053**: Guided preparation, direct creation and draft editing MUST use a
-  consistent organization: essential identity, required dates and unified signup
-  categories/raid difficulties first; optional nights, end dates, rules and
-  supplementary parameters through explicit expandable sections with summaries.
-  Collapsing a section MUST preserve entered values; validation MUST reveal the
-  affected section. Required rules or activation blockers remain visible.
+- **FR-053**: Guided preparation, direct season creation and draft editing MUST
+  use the same field order: essential identity, required dates and unified signup
+  categories/raid difficulties; optional end dates and raid nights; rules and
+  supplementary parameters. Direct creation and draft editing MUST present these
+  fields in four ordered stages, ending with a review summary. Previous/next
+  navigation MUST preserve entered values. Validation MUST return to the stage
+  containing the affected field. The final save MUST remain explicit and MUST
+  only create or update a draft. Guided Setup retains its existing outer stages
+  and MUST NOT nest a second stepper inside Configure.
 - **FR-054**: Season management MUST prioritize the selected season and its
   relevant actions. New-season creation, revision history and technical catalog
   editing remain explicitly accessible without occupying the initial view in full.

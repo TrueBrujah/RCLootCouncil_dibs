@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "addonVersion": "0.9.1-dev.2",
+  "addonVersion": "0.9.1-dev.3",
   "concepts": [
     {
       "id": "guild.ledger.status",
@@ -350,7 +350,7 @@
       },
       "source": {
         "file": "src/ui/OfficerUI.lua",
-        "line": 1452,
+        "line": 1583,
         "symbol": "Dibs.OfficerUI.GetEligibilityProjection"
       }
     },

@@ -3,7 +3,7 @@ DO NOT EDIT MANUALLY.
 
 # Developer Documentation Reference
 
-Addon version: 0.9.1-dev.2
+Addon version: 0.9.1-dev.3
 
 ## Guild Ledger status
 
@@ -101,7 +101,7 @@ Source: [src/modules/Ledger.lua:1870](../../src/modules/Ledger.lua#L1870) - `Led
 **Francais:** Indique si une categorie de butin peut utiliser les Dibs selon la politique active, et pourquoi elle est bloquee ou a verifier.
 
 Scope: `guild-season` | Audit: `false` | Reason required: `false`
-Source: [src/ui/OfficerUI.lua:1452](../../src/ui/OfficerUI.lua#L1452) - `Dibs.OfficerUI.GetEligibilityProjection`
+Source: [src/ui/OfficerUI.lua:1583](../../src/ui/OfficerUI.lua#L1583) - `Dibs.OfficerUI.GetEligibilityProjection`
 
 ## Request audit timeline
 

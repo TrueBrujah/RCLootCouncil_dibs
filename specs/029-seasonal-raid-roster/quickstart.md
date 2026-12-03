@@ -16,10 +16,11 @@ Validation scenarios for implementation. Automated results below are limited to 
 10. **Sync**: two clients, authorized and unauthorized senders, partial/missing chunks, late dependency, replay, conflict, guild switch, offline catch-up, module disabled, max-size payload; incomplete data never becomes active.
 11. **Migration**: old Dibs and roster season IDs, aliases, enrollment revisions, and ledgers survive repeat migration; ambiguous associations request review and are not guessed.
 12. **UI/performance**: cold and warm page rendering, bounded pagination, narrow/wide window, repeated navigation, rule editor, roster review, activation preview. Separate measured CPU time and Lua heap snapshots from static estimates.
-13. **Calendar**: use two groups at the same time, a shared instance, punctual
+13. **Guided season form**: direct creation and existing draft edits use four ordered stages; Guided Setup keeps its existing outer stages and the same field order without a nested stepper. Previous/next retains input and does not write; invalid data routes to its stage; the form creates or updates a draft only on explicit final save. Existing separate copy-settings and rank-save actions remain explicit writes; saving the form does not publish or activate.
+14. **Calendar**: use two groups at the same time, a shared instance, punctual
     and weekly sessions, leap-day/month boundaries, this/future/all edits,
     exceptions, no end date and invalid input. Check bounded month projections.
-14. **Delegation and sync**: synthetic GM grant/revoke, delegated in-scope and
+15. **Delegation and sync**: synthetic GM grant/revoke, delegated in-scope and
     out-of-scope writes, spoofed actor, missing roster, replay, stale revision,
     concurrent branches, incompatible capability and old season preservation.
     Verify no enrollment, lifecycle, policy or ledger mutation.
@@ -27,6 +28,14 @@ Validation scenarios for implementation. Automated results below are limited to 
 ## Suggested focused test commands
 
 Discover exact test names and the repository's PowerShell test convention during implementation. Run only focused suites first, for example service/lifecycle, permissions, CharacterEligibility, ledger, SyncV2, PlayerUI and OfficerUI tests. Record exact commands and observed results in this file; do not mark any test complete before running it.
+
+**2026-12-02 — season editor:** Fengari, with `DIBS_TEST_FILES` set to
+`tests\integration\seasonal_roster_completion_ui_spec.lua;tests\integration\guided_setup_season_draft_ui_spec.lua;tests\integration\guided_setup_season_draft_spec.lua;tests\integration\seasonal_roster_guild_language_spec.lua;tests\integration\guided_setup_navigation_access_spec.lua`,
+using `npx.cmd --yes --package=fengari-node-cli fengari tests\run.lua`: 77 passed,
+0 failed. S09 and Retail layout/screenshots remain untested.
+An isolated HEAD-based candidate without unrelated worktree changes passed the
+same five suites: **75 passed, 0 failed** (two additional navigation tests belong
+to the uncommitted performance work).
 
 ## Retail two-client validation (release gate)
 
@@ -36,6 +45,7 @@ Discover exact test names and the repository's PowerShell test convention during
 - Confirm disabling the module blocks player/officer writes and received mutations without deleting season history.
 - Confirm out-of-guild character handling follows configured no-rank policy.
 - Test with RCLootCouncil installed and absent; Dibs authorization and core season workflow must remain available.
+- Inspect the four direct season-form stages in FR/EN at narrow and wide Retail window sizes. Capture the updated creation/edit flow for the Officer guides; confirm Back/Next preserves input and only the final save writes a draft. Verify Guided Setup remains a single Configure stage without nested navigation.
 - Capture UI timings and responsiveness on representative roster sizes. These checks require actual Retail clients and cannot be inferred from Fengari/static code.
 
 - Exercise the calendar with a GM, an explicitly delegated non-officer and a

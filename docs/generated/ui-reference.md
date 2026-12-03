@@ -65,7 +65,7 @@ Category: `governance` | Module: `OfficerUI` | Audience: gm, officer, player
 
 **English:** Shows whether a loot category may use Dibs under the active guild policy, and why a category is blocked or needs review.
 **Francais:** Indique si une categorie de butin peut utiliser les Dibs selon la politique active, et pourquoi elle est bloquee ou a verifier.
-Source: `src/ui/OfficerUI.lua:1452` (`Dibs.OfficerUI.GetEligibilityProjection`)
+Source: `src/ui/OfficerUI.lua:1583` (`Dibs.OfficerUI.GetEligibilityProjection`)
 
 ## Request audit timeline (`officer.audit.timeline`)
 

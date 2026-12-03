@@ -67,6 +67,14 @@ use the progressive setup projection documented in Feature 021; registration
 must remain available before accounting activation, and upgrade history stays
 accessible. Automated behavioral checks and a separate QA review precede the
 N01–N06 Retail campaign; no manual gate is closed by offline tests.
+**Approved guided season editor (2026-12-01)**: Direct season creation and
+existing draft editing use the same four ordered stages: required identity/dates/
+categories, optional dates/schedule, rules/additional settings, and review/save.
+Previous/next retains field values; validation navigates to the affected stage.
+Guided Setup keeps its existing outer stages and the same field order without a
+nested stepper. Final save only creates or updates a draft; publication,
+registration opening and activation remain separate. No domain, authority,
+persistence or sync contracts change.
 **Unified categories approval (2026-11-16)**: In new/draft forms, reuse the existing
 three difficulty checkboxes as the sole signup-category selector. Supply identical
 `categories` and `raidDifficulties` lists to existing create/update APIs; build the

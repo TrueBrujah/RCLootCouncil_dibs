@@ -9,7 +9,7 @@ manquantes ; ils ne constituent pas une validation du client actuel.
 
 ## A quoi sert Dibs ?
 
-### Consolidation de la gestion — candidat 0.9.1-dev.2
+### Consolidation de la gestion — candidat 0.9.1-dev.3
 
 Le tableau de bord présente d’abord l’état des services et une prochaine action,
 puis l’activité et les statistiques. « Saison disponible » décrit la disponibilité
@@ -25,7 +25,7 @@ Les sauvegardes locales partagent les fichiers SavedVariables : conserver une
 copie indépendante avant nettoyage. La récupération externe vierge n’est pas
 encore un parcours complet autorisé. Vérifications Retail : N16–N18.
 
-### Première installation et menus progressifs — candidat 0.9.1-dev.2
+### Première installation et menus progressifs — candidat 0.9.1-dev.3
 
 Une nouvelle installation montre uniquement **Guided Setup**. Choisissez un
 profil, examinez les changements puis configurez la fondation de guilde avec les
@@ -727,6 +727,14 @@ la saison. Une révision distante ne remplace pas silencieusement la saisie loca
 une sauvegarde périmée est refusée, et le rechargement est une action explicite.
 Les états repliés sont locaux à l'affichage; la reprise après rechargement du client
 utilise uniquement la persistance déjà prévue du brouillon Guided Setup.
+
+La création d'une saison et la modification d'un brouillon suivent quatre étapes :
+**Informations** (nom, dates requises et catégories), **Horaires** (dates de fin
+facultatives et soirées), **Règles et paramètres**, puis **Vérifier et enregistrer
+le brouillon**. **Précédent** et **Suivant** conservent les valeurs saisies. Une
+erreur de validation ramène à l'étape concernée. L'enregistrement final crée ou
+met à jour uniquement le brouillon; il ne publie pas les règles, n'ouvre pas les
+inscriptions et n'active pas la saison.
 
 1. Activez le module dans **System > Modules**. Creez un brouillon avec le debut
    de saison et d'inscription, puis revisez regles, statuts, criteres manuels

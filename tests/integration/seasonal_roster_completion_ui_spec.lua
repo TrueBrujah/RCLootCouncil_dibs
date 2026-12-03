@@ -23,6 +23,7 @@ local function capture(dibs)
   dibs.AceGUI.AddEditBox = function(_, _, text, callback)
     controls.edits[text] = callback; return { SetText = function() end }
   end
+  dibs.AceGUI.AddMultilineEditBox = dibs.AceGUI.AddEditBox
   dibs.AceGUI.AddCheckBox = function(_, _, text, value, callback)
     controls.checks[text] = callback; return {}
   end
@@ -42,6 +43,15 @@ end
 
 local function frame()
   return { Refresh = function(self) self.refreshes = (self.refreshes or 0) + 1 end }
+end
+
+local function advanceSeasonFormToReview(dibs, controls, render)
+  for _ = 1, 3 do
+    local nextStep = controls.buttons[dibs.L.SEASONAL_ROSTER_NEXT]
+    assert_not_nil(nextStep)
+    nextStep()
+    render()
+  end
 end
 
 describe("Seasonal roster completion UI", function()
@@ -317,10 +327,15 @@ describe("Seasonal roster completion UI", function()
     assert_true(created.ok, tostring(created.code))
     local seasons = dibs.SeasonalRoster.ListSeasons()
     local controls, view = capture(dibs), frame()
-    dibs.OfficerUI.RenderSeasonConfiguration({}, {}, view, seasons[1], seasons)
+    local function render()
+      dibs.OfficerUI.RenderSeasonConfiguration({}, {}, view, seasons[1], seasons)
+    end
+    render()
     view.seasonalRosterChangeReason = "Reviewed calendar"
     controls.edits[dibs.L.SEASONAL_ROSTER_NAME]("Edited season")
     controls.checks[dibs.L.SEASONAL_ROSTER_DIFFICULTY_NORMAL](true)
+    assert_nil(controls.buttons[dibs.L.SEASONAL_ROSTER_SAVE_CONFIGURATION])
+    advanceSeasonFormToReview(dibs, controls, render)
     controls.buttons[dibs.L.SEASONAL_ROSTER_SAVE_CONFIGURATION]()
     assert_equal(dibs.L.SEASONAL_ROSTER_DRAFT_SAVED, view.seasonalRosterMessage)
     assert_equal(active, dibs.GetCurrentSeasonId())
@@ -391,6 +406,9 @@ describe("Seasonal roster completion UI", function()
       assert_equal(1, expectedRevision)
       return { ok = false, code = "STALE_REVISION" }
     end
+    advanceSeasonFormToReview(dibs, controls, function()
+      dibs.OfficerUI.RenderSeasonConfiguration({}, {}, view, season)
+    end)
     controls.buttons[dibs.L.SEASONAL_ROSTER_SAVE_CONFIGURATION]()
     assert_equal(1, saves)
     assert_equal("Unsaved local rules", view.seasonConfig.raidRules)
@@ -448,6 +466,9 @@ describe("Seasonal roster completion UI", function()
       assert_equal(season.seasonId, id); assert_equal(1, revision)
       return { ok = true }
     end
+    advanceSeasonFormToReview(dibs, controls, function()
+      dibs.OfficerUI.RenderSeasonConfiguration({}, {}, view, season)
+    end)
     controls.buttons[dibs.L.SEASONAL_ROSTER_SAVE_CONFIGURATION]()
     assert_not_nil(saved)
     assert_equal("HEROIC", saved.categories[1])
@@ -464,22 +485,106 @@ describe("Seasonal roster completion UI", function()
     register_reset(function() _G.date, _G.time = originalDate, originalTime end)
     _G.date, _G.time = os.date, os.time
     local controls, view = capture(dibs), frame()
-    dibs.OfficerUI.RenderNewSeasonForm({}, {}, view)
+    local function render()
+      dibs.OfficerUI.RenderNewSeasonForm({}, {}, view)
+    end
+    render()
     assert_nil(controls.edits[dibs.L.SEASONAL_ROSTER_CATEGORIES])
+    assert_equal(1, view.seasonalRosterNewForm.seasonStep)
     view.seasonalRosterNewForm.name = "Direct draft"
     view.seasonalRosterNewForm.seasonalRosterNewStartDate = "2026-05-10"
     view.seasonalRosterNewForm.seasonalRosterNewRegistrationStartDate = "2026-05-01"
     controls.checks[dibs.L.SEASONAL_ROSTER_DIFFICULTY_MYTHIC](false)
-    local created
+    local created, createCalls = nil, 0
     dibs.SeasonalRoster.CreateSeason = function(input)
+      createCalls = createCalls + 1
       created = input; return { ok = true, value = "direct-draft" }
     end
+    controls.buttons[dibs.L.SEASONAL_ROSTER_NEXT]()
+    render()
+    assert_equal("Direct draft", view.seasonalRosterNewForm.name)
+    assert_equal(0, createCalls)
+    controls.buttons[dibs.L.SEASONAL_ROSTER_NEXT]()
+    render()
+    assert_equal(0, createCalls)
+    controls.buttons[dibs.L.SEASONAL_ROSTER_NEXT]()
+    render()
+    assert_equal(4, view.seasonalRosterNewForm.seasonStep)
+    assert_not_nil(controls.buttons[dibs.L.SEASONAL_ROSTER_CREATE])
+    assert_equal(0, createCalls)
     controls.buttons[dibs.L.SEASONAL_ROSTER_CREATE]()
+    assert_equal(1, createCalls)
     assert_equal("DRAFT", created.registrationState)
     assert_equal(1, #created.categories)
     assert_equal("HEROIC", created.categories[1])
     assert_equal("HEROIC", created.raidDifficulties[1])
     assert_equal(dibs.L.SEASONAL_ROSTER_DIFFICULTY_HEROIC, created.categoryCatalog[1].name)
+  end)
+
+  it("preserves direct draft fields while navigating and returns validation errors to their stages", function()
+    local dibs = load()
+    local originalDate, originalTime = _G.date, _G.time
+    register_reset(function() _G.date, _G.time = originalDate, originalTime end)
+    _G.date, _G.time = os.date, os.time
+    local controls, view = capture(dibs), frame()
+    local function render()
+      controls.buttons, controls.edits = {}, {}
+      dibs.OfficerUI.RenderNewSeasonForm({}, {}, view)
+    end
+    local calls = 0
+    dibs.SeasonalRoster.CreateSeason = function() calls = calls + 1; return { ok = true } end
+    render()
+    local draft = view.seasonalRosterNewForm
+    controls.edits[dibs.L.SEASONAL_ROSTER_NAME]("Retained name")
+    draft.seasonalRosterNewStartDate = "2026-05-10"
+    draft.seasonalRosterNewRegistrationStartDate = "2026-05-01"
+    assert_nil(controls.buttons[dibs.L.SEASONAL_ROSTER_CREATE])
+    controls.buttons[dibs.L.SEASONAL_ROSTER_NEXT](); render()
+    draft.scheduleRows = { { weekday = 3, startTime = "20:00" } }
+    controls.buttons[dibs.L.SEASONAL_ROSTER_NEXT](); render()
+    controls.edits[dibs.L.SEASONAL_ROSTER_RULES]("Retained rules")
+    controls.buttons[dibs.L.SEASONAL_ROSTER_PREVIOUS](); render()
+    assert_equal(2, draft.seasonStep)
+    assert_equal("20:00", draft.scheduleRows[1].startTime)
+    controls.buttons[dibs.L.SEASONAL_ROSTER_PREVIOUS](); render()
+    assert_equal("Retained name", draft.name)
+    assert_equal("Retained rules", draft.raidRules)
+    advanceSeasonFormToReview(dibs, controls, render)
+    assert_equal(0, calls)
+
+    draft.name, draft.raidRules = string.rep("a", 81), string.rep("r", 8001)
+    controls.buttons[dibs.L.SEASONAL_ROSTER_CREATE](); render()
+    assert_equal(1, draft.seasonStep)
+    assert_equal(0, calls)
+    draft.name = "Retained name"
+    advanceSeasonFormToReview(dibs, controls, render)
+
+    controls.buttons[dibs.L.SEASONAL_ROSTER_CREATE](); render()
+    assert_equal(3, draft.seasonStep)
+    assert_true(draft.sections.rules)
+    draft.raidRules = "Retained rules"
+    controls.buttons[dibs.L.SEASONAL_ROSTER_NEXT](); render()
+
+    draft.seasonalRosterNewEndDate = "2026-02-30"
+    controls.buttons[dibs.L.SEASONAL_ROSTER_CREATE](); render()
+    assert_equal(2, draft.seasonStep)
+    assert_true(draft.sections.optionalDates)
+    draft.seasonalRosterNewEndDate = ""
+    controls.buttons[dibs.L.SEASONAL_ROSTER_NEXT](); render()
+    controls.buttons[dibs.L.SEASONAL_ROSTER_NEXT](); render()
+
+    draft.scheduleRows[1].durationMinutes = 10
+    controls.buttons[dibs.L.SEASONAL_ROSTER_CREATE](); render()
+    assert_equal(2, draft.seasonStep)
+    assert_true(draft.sections.schedule)
+    draft.scheduleRows[1].durationMinutes = nil
+    controls.buttons[dibs.L.SEASONAL_ROSTER_NEXT](); render()
+    controls.edits[dibs.L.SEASONAL_ROSTER_TIME_ZONE](string.rep("z", 65))
+    controls.buttons[dibs.L.SEASONAL_ROSTER_NEXT](); render()
+    controls.buttons[dibs.L.SEASONAL_ROSTER_CREATE](); render()
+    assert_equal(3, draft.seasonStep)
+    assert_true(draft.sections.extra)
+    assert_equal(0, calls)
   end)
 
   it("blocks draft publication until its displayed choices are saved and hides the competing catalog", function()
@@ -542,7 +647,7 @@ describe("Seasonal roster completion UI", function()
     assert_nil(window.seasonalRosterCreateButton)
     local toggle = window.seasonalRosterNewSeasonButton
     toggle.callbacks.OnClick(toggle, "OnClick")
-    assert_not_nil(window.seasonalRosterCreateButton)
+    assert_nil(window.seasonalRosterCreateButton)
     local draft = window.seasonalRosterNewForm
     draft.nameControl.callbacks.OnTextChanged(draft.nameControl, "OnTextChanged", "Unfinished local season")
     toggle = window.seasonalRosterNewSeasonButton

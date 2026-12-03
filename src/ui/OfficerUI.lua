@@ -733,16 +733,20 @@ end
 
 function Dibs.OfficerUI.RevealSeasonFormError(state, key)
   state.sections = state.sections or {}
-  if key then state.sections[key] = true
-  else
-    for _, section in ipairs({ "optionalDates", "schedule", "rules", "extra" }) do state.sections[section] = true end
+  local stage = 1
+  if key == "optionalDates" or key == "schedule" then stage = 2
+  elseif key == "rules" or key == "extra" then stage = 3 end
+  if key == "optionalDates" or key == "schedule" or key == "rules" or key == "extra" then
+    state.sections[key] = true
   end
+  state.seasonStep = stage
 end
 
 function Dibs.OfficerUI.BuildSeasonFormInput(state)
   local labels = Dibs.L or {}
   local categories = seasonRegistrationSelection(state)
   if #categories == 0 then
+    Dibs.OfficerUI.RevealSeasonFormError(state, "basics")
     return nil, labels.SEASONAL_ROSTER_CATEGORY_REQUIRED or "Select at least one raid category."
   end
   local input = { name = state.name or "", categories = categories, raidRules = state.raidRules or "",
@@ -774,7 +778,7 @@ function Dibs.OfficerUI.BuildSeasonFormInput(state)
       state[prefix .. "Hour"] or (entry[3] and "00" or "23"),
       state[prefix .. "Minute"] or (entry[3] and "00" or "59"), entry[3])
     if reason then
-      if not entry[3] then Dibs.OfficerUI.RevealSeasonFormError(state, "optionalDates") end
+      Dibs.OfficerUI.RevealSeasonFormError(state, entry[3] and "basics" or "optionalDates")
       return nil, Dibs.OfficerUI.SeasonalText(reason)
     end
     input[entry[2]] = value
@@ -798,14 +802,44 @@ function Dibs.OfficerUI.BuildSeasonFormInput(state)
   if Dibs.SeasonalRoster and Dibs.SeasonalRoster.ValidateSeasonInput then
     local valid, validationReason = Dibs.SeasonalRoster.ValidateSeasonInput(input, true)
     if not valid then
-      Dibs.OfficerUI.RevealSeasonFormError(state)
+      local field = validationReason == "REGISTRATION_EXCEEDS_SEASON_END" and "optionalDates"
+        or validationReason == "REGISTRATION_MUST_PRECEDE_SEASON" and "basics"
+        or validationReason == "CATEGORY_REQUIRED" and "basics"
+      if not field then
+        -- The domain uses INVALID_INPUT for several fields. Probe each group
+        -- against valid defaults so even multiple errors return to the first one.
+        for _, group in ipairs({
+          { "basics", { "name" } },
+          { "extra", { "description" } },
+          { "rules", { "raidRules" } },
+          { "extra", { "promotionPolicy", "noRankPolicy" } },
+          { "basics", { "categories", "categoryCatalog", "raidDifficulties" } },
+          { "basics", { "startAt", "registrationStartAt" } },
+          { "optionalDates", { "endAt", "registrationEndAt" } },
+          { "schedule", { "raidSchedule" } },
+        }) do
+          local probe = { name = "Season", categories = { "NORMAL" } }
+          for _, key in ipairs(group[2]) do probe[key] = input[key] end
+          if not Dibs.SeasonalRoster.ValidateSeasonInput(probe, false) then
+            field = group[1]
+            if field == "schedule" and state.timeZoneChanged then
+              local zoneProbe = { name = "Season", categories = { "NORMAL" },
+                raidSchedule = { { weekday = 1, startTime = "20:00", timeZone = state.timeZone } } }
+              if not Dibs.SeasonalRoster.ValidateSeasonInput(zoneProbe, false) then field = "extra" end
+            end
+            break
+          end
+        end
+      end
+      field = field or "extra"
+      Dibs.OfficerUI.RevealSeasonFormError(state, field)
       return nil, Dibs.OfficerUI.SeasonalText(validationReason)
     end
   end
   return input
 end
 
-function Dibs.OfficerUI.RenderSeasonForm(shell, parent, frame, state, renderExtra)
+function Dibs.OfficerUI.RenderSeasonForm(shell, parent, frame, state, renderExtra, stepwise)
   local ui, labels = Dibs.AceGUI, Dibs.L or {}
   local function changed() if state.onDraftChanged then state.onDraftChanged() end end
   local function edit(key, label, target, multiline)
@@ -823,72 +857,164 @@ function Dibs.OfficerUI.RenderSeasonForm(shell, parent, frame, state, renderExtr
     if control and control.SetFullWidth then control:SetFullWidth(true) end
     return control
   end
-  ui.AddLabel(shell, parent, labels.SEASONAL_ROSTER_REQUIRED_HELP or "* Required. Saving a draft does not publish or activate it.", true)
-  state.nameControl = edit("name", labels.SEASONAL_ROSTER_NAME, parent)
-  renderSeasonDateTimePicker(shell, parent, state, "Start", labels.SEASONAL_ROSTER_START_DATE, "00", "00")
-  renderSeasonDateTimePicker(shell, parent, state, "RegistrationStart", labels.SEASONAL_ROSTER_REGISTRATION_START, "00", "00")
-  ui.AddLabel(shell, parent, labels.SEASONAL_ROSTER_DATETIME_HELP, true)
-  ui.AddLabel(shell, parent, labels.SEASONAL_ROSTER_REGISTRATION_DATES_HELP, true)
-  Dibs.OfficerUI.RenderRaidDifficultySelector(shell, parent, frame, state, true)
-  ui.AddLabel(shell, parent, labels.SEASONAL_ROSTER_CATEGORIES_HELP, true)
-  local dates = {}
-  for _, field in ipairs({ "End", "RegistrationEnd" }) do
-    local prefix = "seasonalRosterNew" .. field
-    dates[#dates + 1] = (field == "End" and labels.SEASONAL_ROSTER_END_DATE or labels.SEASONAL_ROSTER_REGISTRATION_END)
-      .. ": " .. ((state[prefix .. "Date"] or "") ~= "" and (state[prefix .. "Date"] .. " "
-        .. (state[prefix .. "Hour"] or "23") .. ":" .. (state[prefix .. "Minute"] or "59"))
-        or (labels.SEASONAL_ROSTER_NOT_SET or "Not set"))
+  local stages = {
+    labels.SEASONAL_ROSTER_STEP_BASICS or "1. Basics",
+    labels.SEASONAL_ROSTER_STEP_SCHEDULE or "2. Schedule",
+    labels.SEASONAL_ROSTER_STEP_RULES or "3. Rules and settings",
+    labels.SEASONAL_ROSTER_STEP_REVIEW or "4. Review",
+  }
+  local stage = stepwise and math.max(1, math.min(4, tonumber(state.seasonStep) or 1)) or 0
+  if stepwise then
+    state.seasonStep = stage
+    ui.AddHeader(shell, parent, string.format(labels.SEASONAL_ROSTER_STEP_PROGRESS or "Step %d of 4 — %s",
+      stage, stages[stage]))
   end
-  local optionalDates = Dibs.OfficerUI.RenderSeasonDisclosure(shell, parent, frame, state, "optionalDates",
-    labels.SEASONAL_ROSTER_OPTIONAL_DATES or "Optional end dates", table.concat(dates, " • "))
-  if optionalDates then
-    renderSeasonDateTimePicker(shell, optionalDates, state, "End", labels.SEASONAL_ROSTER_END_DATE, "23", "59")
-    renderSeasonDateTimePicker(shell, optionalDates, state, "RegistrationEnd", labels.SEASONAL_ROSTER_REGISTRATION_END, "23", "59")
+  ui.AddLabel(shell, parent, labels.SEASONAL_ROSTER_REQUIRED_HELP or
+    "* Required. Saving a draft does not publish or activate it.", true)
+
+  if stage == 1 or stage == 0 then
+    state.nameControl = edit("name", labels.SEASONAL_ROSTER_NAME, parent)
+    renderSeasonDateTimePicker(shell, parent, state, "Start", labels.SEASONAL_ROSTER_START_DATE, "00", "00")
+    renderSeasonDateTimePicker(shell, parent, state, "RegistrationStart", labels.SEASONAL_ROSTER_REGISTRATION_START, "00", "00")
+    ui.AddLabel(shell, parent, labels.SEASONAL_ROSTER_DATETIME_HELP, true)
+    ui.AddLabel(shell, parent, labels.SEASONAL_ROSTER_REGISTRATION_DATES_HELP, true)
+    Dibs.OfficerUI.RenderRaidDifficultySelector(shell, parent, frame, state, true)
+    ui.AddLabel(shell, parent, labels.SEASONAL_ROSTER_CATEGORIES_HELP, true)
   end
-  local nights = {}
-  local weekdays = { "SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY" }
-  for _, row in ipairs(state.scheduleRows or {}) do
-    nights[#nights + 1] = tostring(labels["SEASONAL_ROSTER_DAY_" .. (weekdays[tonumber(row.weekday)] or "")]
-        or labels.SEASONAL_ROSTER_NOT_SET) .. " " .. tostring(row.startTime or "")
-      .. " — " .. (labels["SEASONAL_ROSTER_DIFFICULTY_" .. (row.difficulty or "UNSPECIFIED")] or row.difficulty or "")
-      .. (row.durationMinutes and (" / " .. tostring(row.durationMinutes) .. " min") or "")
-      .. ((row.timeZone or state.timeZone or "") ~= "" and (" / " .. (row.timeZone or state.timeZone)) or "")
-  end
-  state.scheduleControls, state.addScheduleNight = {}, nil
-  local schedule = Dibs.OfficerUI.RenderSeasonDisclosure(shell, parent, frame, state, "schedule",
-    labels.SEASONAL_ROSTER_SCHEDULE, #nights > 0 and table.concat(nights, " • ")
-      or labels.SEASONAL_ROSTER_NO_NIGHTS or "No raid nights specified")
-  if schedule then
-    Dibs.OfficerUI.RenderRaidScheduleEditor(shell, schedule, frame, state, true)
-  end
-  local rulesText = state.raidRules or ""
-  local rules = Dibs.OfficerUI.RenderSeasonDisclosure(shell, parent, frame, state, "rules", labels.SEASONAL_ROSTER_RULES,
-    rulesText:match("%S") and rulesText or (labels.SEASONAL_ROSTER_RULES_MISSING
-      or "No rules entered. Rules must be configured before registration can open."))
-  state.rulesControl = rules and edit("raidRules", labels.SEASONAL_ROSTER_RULES, rules, true) or nil
-  local extraSummary = { state.description or "", labels.SEASONAL_ROSTER_TIME_ZONE .. ": "
-    .. ((state.timeZone or "") ~= "" and state.timeZone or labels.SEASONAL_ROSTER_NOT_SET) }
-  if state.promotionPolicy and state.promotionPolicy ~= "" then extraSummary[#extraSummary + 1] = state.promotionPolicy end
-  if state.noRankMode then
-    extraSummary[#extraSummary + 1] = labels["SEASONAL_ROSTER_NO_RANK_" .. state.noRankMode] or state.noRankMode
-    if state.noRankMode == "FIXED" then extraSummary[#extraSummary + 1] = tostring(state.noRankAllocation or "") end
-  end
-  local extra = Dibs.OfficerUI.RenderSeasonDisclosure(shell, parent, frame, state, "extra",
-    labels.SEASONAL_ROSTER_EXTRA_SETTINGS or "Additional settings", table.concat(extraSummary, " • "))
-  if extra then
-    edit("timeZone", labels.SEASONAL_ROSTER_TIME_ZONE, extra)
-    if state.description ~= nil then edit("description", labels.SEASONAL_ROSTER_DESCRIPTION, extra) end
-    if state.promotionPolicy ~= nil then
-      edit("promotionPolicy", labels.SEASONAL_ROSTER_CORE_POLICY, extra, true)
-      ui.AddLabel(shell, extra, labels.SEASONAL_ROSTER_NO_RANK_HELP, true)
-      local options = {}
-      for _, mode in ipairs({ "UNCONFIGURED", "EXCLUDE", "FIXED" }) do options[mode] = labels["SEASONAL_ROSTER_NO_RANK_" .. mode] end
-      local mode = ui.AddDropdown(shell, extra, labels.SEASONAL_ROSTER_NO_RANK_POLICY, options,
-        function(value) state.noRankMode = value; changed(); frame:Refresh() end, 360)
-      ui.SetValue(mode, state.noRankMode)
-      if state.noRankMode == "FIXED" then edit("noRankAllocation", labels.SEASONAL_ROSTER_NO_RANK_ALLOCATION, extra) end
+  if stage == 2 or stage == 0 then
+    local dates = {}
+    for _, field in ipairs({ "End", "RegistrationEnd" }) do
+      local prefix = "seasonalRosterNew" .. field
+      dates[#dates + 1] = (field == "End" and labels.SEASONAL_ROSTER_END_DATE or labels.SEASONAL_ROSTER_REGISTRATION_END)
+        .. ": " .. ((state[prefix .. "Date"] or "") ~= "" and (state[prefix .. "Date"] .. " "
+          .. (state[prefix .. "Hour"] or "23") .. ":" .. (state[prefix .. "Minute"] or "59"))
+          or (labels.SEASONAL_ROSTER_NOT_SET or "Not set"))
     end
-    if renderExtra then renderExtra(extra) end
+    local optionalDates = Dibs.OfficerUI.RenderSeasonDisclosure(shell, parent, frame, state, "optionalDates",
+      labels.SEASONAL_ROSTER_OPTIONAL_DATES or "Optional end dates", table.concat(dates, " • "))
+    if optionalDates then
+      renderSeasonDateTimePicker(shell, optionalDates, state, "End", labels.SEASONAL_ROSTER_END_DATE, "23", "59")
+      renderSeasonDateTimePicker(shell, optionalDates, state, "RegistrationEnd", labels.SEASONAL_ROSTER_REGISTRATION_END, "23", "59")
+    end
+    local nights = {}
+    local weekdays = { "SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY" }
+    for _, row in ipairs(state.scheduleRows or {}) do
+      nights[#nights + 1] = tostring(labels["SEASONAL_ROSTER_DAY_" .. (weekdays[tonumber(row.weekday)] or "")]
+          or labels.SEASONAL_ROSTER_NOT_SET) .. " " .. tostring(row.startTime or "")
+        .. " — " .. (labels["SEASONAL_ROSTER_DIFFICULTY_" .. (row.difficulty or "UNSPECIFIED")] or row.difficulty or "")
+        .. (row.durationMinutes and (" / " .. tostring(row.durationMinutes) .. " min") or "")
+        .. ((row.timeZone or state.timeZone or "") ~= "" and (" / " .. (row.timeZone or state.timeZone)) or "")
+    end
+    state.scheduleControls, state.addScheduleNight = {}, nil
+    local schedule = Dibs.OfficerUI.RenderSeasonDisclosure(shell, parent, frame, state, "schedule",
+      labels.SEASONAL_ROSTER_SCHEDULE, #nights > 0 and table.concat(nights, " • ")
+        or labels.SEASONAL_ROSTER_NO_NIGHTS or "No raid nights specified")
+    if schedule then Dibs.OfficerUI.RenderRaidScheduleEditor(shell, schedule, frame, state, true) end
+  end
+  if stage == 3 or stage == 0 then
+    local rulesText = state.raidRules or ""
+    local rules = Dibs.OfficerUI.RenderSeasonDisclosure(shell, parent, frame, state, "rules", labels.SEASONAL_ROSTER_RULES,
+      rulesText:match("%S") and rulesText or (labels.SEASONAL_ROSTER_RULES_MISSING
+        or "No rules entered. Rules must be configured before registration can open."))
+    state.rulesControl = rules and edit("raidRules", labels.SEASONAL_ROSTER_RULES, rules, true) or nil
+    local extraSummary = { state.description or "", labels.SEASONAL_ROSTER_TIME_ZONE .. ": "
+      .. ((state.timeZone or "") ~= "" and state.timeZone or labels.SEASONAL_ROSTER_NOT_SET) }
+    if state.promotionPolicy and state.promotionPolicy ~= "" then extraSummary[#extraSummary + 1] = state.promotionPolicy end
+    if state.noRankMode then
+      extraSummary[#extraSummary + 1] = labels["SEASONAL_ROSTER_NO_RANK_" .. state.noRankMode] or state.noRankMode
+      if state.noRankMode == "FIXED" then extraSummary[#extraSummary + 1] = tostring(state.noRankAllocation or "") end
+    end
+    local extra = Dibs.OfficerUI.RenderSeasonDisclosure(shell, parent, frame, state, "extra",
+      labels.SEASONAL_ROSTER_EXTRA_SETTINGS or "Additional settings", table.concat(extraSummary, " • "))
+    if extra then
+      edit("timeZone", labels.SEASONAL_ROSTER_TIME_ZONE, extra)
+      if state.description ~= nil then edit("description", labels.SEASONAL_ROSTER_DESCRIPTION, extra) end
+      if state.promotionPolicy ~= nil then
+        edit("promotionPolicy", labels.SEASONAL_ROSTER_CORE_POLICY, extra, true)
+        ui.AddLabel(shell, extra, labels.SEASONAL_ROSTER_NO_RANK_HELP, true)
+        local options = {}
+        for _, mode in ipairs({ "UNCONFIGURED", "EXCLUDE", "FIXED" }) do options[mode] = labels["SEASONAL_ROSTER_NO_RANK_" .. mode] end
+        local mode = ui.AddDropdown(shell, extra, labels.SEASONAL_ROSTER_NO_RANK_POLICY, options,
+          function(value) state.noRankMode = value; changed(); frame:Refresh() end, 360)
+        ui.SetValue(mode, state.noRankMode)
+        if state.noRankMode == "FIXED" then edit("noRankAllocation", labels.SEASONAL_ROSTER_NO_RANK_ALLOCATION, extra) end
+      end
+      if renderExtra then renderExtra(extra) end
+    end
+  end
+  if stage == 4 then
+    local notSet = labels.SEASONAL_ROSTER_NOT_SET or "Not set"
+    local function dateSummary(field, required)
+      local prefix = "seasonalRosterNew" .. field
+      local day = state[prefix .. "Date"] or ""
+      if day == "" then return notSet end
+      return day .. " " .. (state[prefix .. "Hour"] or (required and "00" or "23"))
+        .. ":" .. (state[prefix .. "Minute"] or (required and "00" or "59"))
+    end
+    local categories = {}
+    for _, id in ipairs(seasonRegistrationSelection(state)) do
+      categories[#categories + 1] = labels["SEASONAL_ROSTER_DIFFICULTY_" .. id] or id
+    end
+    local nights = {}
+    local weekdays = { "SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY" }
+    for _, row in ipairs(state.scheduleRows or {}) do
+      nights[#nights + 1] = tostring(labels["SEASONAL_ROSTER_DAY_" .. (weekdays[tonumber(row.weekday)] or "")]
+          or labels.SEASONAL_ROSTER_NOT_SET) .. " " .. tostring(row.startTime or "")
+        .. " — " .. (labels["SEASONAL_ROSTER_DIFFICULTY_" .. (row.difficulty or "UNSPECIFIED")] or row.difficulty or "")
+    end
+    local rulesSet = (state.raidRules or ""):match("%S") ~= nil
+    ui.AddHeader(shell, parent, labels.SEASONAL_ROSTER_REVIEW_TITLE or "Review season draft")
+    local function reviewLine(label, value)
+      local text = type(value) == "string" and value:match("^%s*(.-)%s*$") or value
+      if text == "" then text = nil end
+      ui.AddLabel(shell, parent, tostring(label or "") .. ": " .. tostring(text or notSet), true)
+    end
+    reviewLine(labels.SEASONAL_ROSTER_NAME, state.name)
+    reviewLine(labels.SEASONAL_ROSTER_START_DATE, dateSummary("Start", true))
+    reviewLine(labels.SEASONAL_ROSTER_REGISTRATION_START, dateSummary("RegistrationStart", true))
+    reviewLine(labels.SEASONAL_ROSTER_END_DATE, dateSummary("End", false))
+    reviewLine(labels.SEASONAL_ROSTER_REGISTRATION_END, dateSummary("RegistrationEnd", false))
+    reviewLine(labels.SEASONAL_ROSTER_CATEGORIES, #categories > 0 and table.concat(categories, ", ") or notSet)
+    reviewLine(labels.SEASONAL_ROSTER_SCHEDULE, #nights > 0 and table.concat(nights, ", ")
+      or labels.SEASONAL_ROSTER_NO_NIGHTS or notSet)
+    reviewLine(labels.SEASONAL_ROSTER_RULES, rulesSet and (labels.SEASONAL_ROSTER_REVIEW_ENTERED or "Entered")
+      or (labels.SEASONAL_ROSTER_REVIEW_NOT_SET or "Not entered"))
+    reviewLine(labels.SEASONAL_ROSTER_TIME_ZONE, state.timeZone)
+    if state.description ~= nil then reviewLine(labels.SEASONAL_ROSTER_DESCRIPTION, state.description) end
+    if state.promotionPolicy ~= nil then reviewLine(labels.SEASONAL_ROSTER_CORE_POLICY, state.promotionPolicy) end
+    if state.noRankMode then
+      reviewLine(labels.SEASONAL_ROSTER_NO_RANK_POLICY,
+        labels["SEASONAL_ROSTER_NO_RANK_" .. state.noRankMode] or state.noRankMode)
+      if state.noRankMode == "FIXED" then
+        reviewLine(labels.SEASONAL_ROSTER_NO_RANK_ALLOCATION, state.noRankAllocation)
+      end
+    end
+    ui.AddLabel(shell, parent, labels.SEASONAL_ROSTER_REVIEW_DRAFT_ONLY
+      or "Saving only creates or updates a draft. It does not publish, open registration or activate the season.", true)
+  end
+
+  if stage > 0 then
+    local navigation = ui.AddInlineGroup(shell, parent)
+    if stage > 1 then
+      ui.AddButton(shell, navigation, labels.SEASONAL_ROSTER_PREVIOUS or "Previous", function()
+        state.seasonStep = stage - 1
+        changed()
+        frame:Refresh()
+      end, 140)
+    end
+    if stage < 4 then
+      ui.AddButton(shell, navigation, labels.SEASONAL_ROSTER_NEXT or "Next", function()
+        state.sections = state.sections or {}
+        local defaults = stage + 1 == 2 and { "optionalDates", "schedule" }
+          or stage + 1 == 3 and { "rules", "extra" } or {}
+        for _, key in ipairs(defaults) do
+          if state.sections[key] == nil then state.sections[key] = true end
+        end
+        state.seasonStep = stage + 1
+        changed()
+        frame:Refresh()
+      end, 140)
+    end
   end
 end
 
@@ -909,20 +1035,23 @@ function Dibs.OfficerUI.RenderNewSeasonForm(shell, parent, frame)
     end
   end
   local state = frame.seasonalRosterNewForm
-  Dibs.OfficerUI.RenderSeasonForm(shell, parent, frame, state)
-  frame.seasonalRosterCreateButton = ui.AddButton(shell, parent, labels.SEASONAL_ROSTER_CREATE, function()
-    local input, failure = Dibs.OfficerUI.BuildSeasonFormInput(state)
-    if not input then frame.seasonalRosterMessage = failure; frame:Refresh(); return end
-    input.registrationState = "DRAFT"
-    local result = Dibs.SeasonalRoster.CreateSeason(input, Dibs.NewId("seasonal-create"))
-    frame.seasonalRosterMessage = result.ok and labels.SEASONAL_ROSTER_CREATED
-      or (labels.SEASONAL_ROSTER_SAVE_FAILED or "") .. Dibs.OfficerUI.SeasonalText(result.code)
-    if result.ok then
-      frame.seasonalRosterSeasonId = result.value
-      frame.seasonalRosterShowNewSeason, frame.seasonalRosterNewForm = false, nil
-    else Dibs.OfficerUI.RevealSeasonFormError(state) end
-    frame:Refresh()
-  end, 260)
+  Dibs.OfficerUI.RenderSeasonForm(shell, parent, frame, state, nil, true)
+  frame.seasonalRosterCreateButton = nil
+  if state.seasonStep == 4 then
+    frame.seasonalRosterCreateButton = ui.AddButton(shell, parent, labels.SEASONAL_ROSTER_CREATE, function()
+      local input, failure = Dibs.OfficerUI.BuildSeasonFormInput(state)
+      if not input then frame.seasonalRosterMessage = failure; frame:Refresh(); return end
+      input.registrationState = "DRAFT"
+      local result = Dibs.SeasonalRoster.CreateSeason(input, Dibs.NewId("seasonal-create"))
+      frame.seasonalRosterMessage = result.ok and labels.SEASONAL_ROSTER_CREATED
+        or (labels.SEASONAL_ROSTER_SAVE_FAILED or "") .. Dibs.OfficerUI.SeasonalText(result.code)
+      if result.ok then
+        frame.seasonalRosterSeasonId = result.value
+        frame.seasonalRosterShowNewSeason, frame.seasonalRosterNewForm = false, nil
+      end
+      frame:Refresh()
+    end, 260)
+  end
 end
 
 function Dibs.OfficerUI.RenderSeasonConfiguration(shell, parent, frame, season, seasons)
@@ -976,17 +1105,19 @@ function Dibs.OfficerUI.RenderSeasonConfiguration(shell, parent, frame, season, 
       frame:Refresh()
     end, 240)
     Dibs.OfficerUI.RenderSeasonRankConfiguration(shell, extra, frame, season)
-  end)
-  ui.AddButton(shell, parent, labels.SEASONAL_ROSTER_SAVE_CONFIGURATION, function()
-    local patch, failure = Dibs.OfficerUI.BuildSeasonFormInput(config)
-    if not patch then frame.seasonalRosterMessage = failure; frame:Refresh(); return end
-    patch.endAt, patch.registrationEndAt = patch.endAt or false, patch.registrationEndAt or false
-    local result = Dibs.SeasonalRoster.UpdateDraft(season.seasonId, patch, config.revision,
-      Dibs.NewId("season-dates"), frame.seasonalRosterChangeReason or "")
-    frame.seasonalRosterMessage = result.ok and labels.SEASONAL_ROSTER_DRAFT_SAVED or Dibs.OfficerUI.SeasonalText(result.code)
-    if result.ok then frame.seasonConfig = nil else Dibs.OfficerUI.RevealSeasonFormError(config) end
-    frame:Refresh()
-  end, 260)
+  end, true)
+  if config.seasonStep == 4 then
+    ui.AddButton(shell, parent, labels.SEASONAL_ROSTER_SAVE_CONFIGURATION, function()
+      local patch, failure = Dibs.OfficerUI.BuildSeasonFormInput(config)
+      if not patch then frame.seasonalRosterMessage = failure; frame:Refresh(); return end
+      patch.endAt, patch.registrationEndAt = patch.endAt or false, patch.registrationEndAt or false
+      local result = Dibs.SeasonalRoster.UpdateDraft(season.seasonId, patch, config.revision,
+        Dibs.NewId("season-dates"), frame.seasonalRosterChangeReason or "")
+      frame.seasonalRosterMessage = result.ok and labels.SEASONAL_ROSTER_DRAFT_SAVED or Dibs.OfficerUI.SeasonalText(result.code)
+      if result.ok then frame.seasonConfig = nil end
+      frame:Refresh()
+    end, 260)
+  end
 end
 
 function Dibs.OfficerUI.RenderSeasonRankConfiguration(shell, parent, frame, season)

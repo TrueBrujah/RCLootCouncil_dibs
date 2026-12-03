@@ -232,6 +232,23 @@ serially; T063 depends on both. No schema, rules library or DST engine is added.
   **42/42**. Consolidated **383/383 on 36 suites under Lua 5.1.5 and Fengari**.
   Production roster/chronology rules unchanged; T053 and N19 remain open.
 
+## Approved guided season editor — 2026-12-01
+
+- [ ] T068 Replace the dense shared season form with four ordered stages for
+  direct creation and existing draft edits:
+  required basics; optional dates and raid nights; rules/additional settings;
+  review and explicit draft save. Preserve entered values when moving backward
+  or forward, route validation errors to the relevant stage, and keep service
+  writes behind the final explicit save. Keep Guided Setup's existing outer
+  stages, using the same field order without nesting another stepper. Add
+  focused Officer UI regressions, update EN/FR guides, and record a pending
+  Retail screenshot/layout check.
+  No lifecycle, authority, publication, registration, activation, schema, or
+  synchronization semantics may change.
+  **2026-12-02:** implementation and five targeted Fengari suites pass
+  (77/77 in the worktree; 75/75 in an isolated candidate without unrelated
+  changes); Retail S09 and screenshots remain untested, so this task stays open.
+
 ## Automated completion checkpoint — 2026-11-15
 
 ### Approved interface simplification — 2026-11-15

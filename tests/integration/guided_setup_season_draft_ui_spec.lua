@@ -31,7 +31,7 @@ local function setup(profile)
   dibs.Wizard.SetSelectedProfileId(profile or "progression")
   dibs.Wizard.SetCurrentStage("configure")
   local window = dibs.OfficerUI.CreateWindow("wizard")
-  return dibs, window, function() buttons[dibs.L.WIZARD_APPLY or "Apply this setup"]() end
+  return dibs, window, function() buttons[dibs.L.WIZARD_APPLY or "Apply this setup"]() end, buttons
 end
 
 local function enabledDraft(window)
@@ -65,12 +65,14 @@ end
 
 describe("Guided Setup inline season draft UI", function()
   it("keeps selection, opting in, editing and previewing out of SavedVariables", function()
-    local dibs, window = setup()
+    local dibs, window, _, buttons = setup()
     local before = dibs.DeepCopy(dibs.GetDB())
     assert_false(window.turnkeySeasonDraft.enabled == true)
     assert_nil(dibs.OfficerUI.BuildWizardSeasonOptions(window))
     local draft = fillDraft(dibs, window)
     window:Refresh()
+    assert_nil(buttons[dibs.L.SEASONAL_ROSTER_NEXT])
+    assert_nil(buttons[dibs.L.SEASONAL_ROSTER_PREVIOUS])
     local options = assert_not_nil(dibs.OfficerUI.BuildWizardSeasonOptions(window))
     assert_equal("Guild progression 2026", options.seasonDraft.name)
     assert_equal(draft.operationId, options.seasonOperationId)

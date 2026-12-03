@@ -3,7 +3,7 @@ DO NOT EDIT MANUALLY.
 
 # Guild Master Documentation Reference
 
-Addon version: 0.9.1-dev.2
+Addon version: 0.9.1-dev.3
 
 ## Guild Ledger status
 
