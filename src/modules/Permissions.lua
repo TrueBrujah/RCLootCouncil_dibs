@@ -56,6 +56,7 @@ local ADMIN_ACTIONS = {
   ["settings.modify"] = true,
   ["installation.mode.set"] = true,
   ["season.create"] = true,
+  ["season.calendar.write"] = true,
   ["season.draft.edit"] = true,
   ["season.registration.manage"] = true,
   ["season.enrollment.review"] = true,

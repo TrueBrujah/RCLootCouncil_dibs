@@ -6,6 +6,34 @@
 
 Make one canonical raid season the owner of its registration window, rules and policy versions, approved roster, Main/Alt snapshot, rank allocations, reconciliation, Dibs ledger, and archive state. Keep those records in their existing domain modules where practical, but use the same `seasonId` and a revisioned activation manifest to prevent a roster, ruleset, and ledger from referring to different seasons. Preparation and registration never change the active ledger. A verified GM/Officer previews and explicitly activates a ready season. Season allocation and reconciliation process only approved participants, not every guild character.
 
+## Calendar extension — 2026-12-01
+
+The approved calendar extends this feature rather than creating a second season.
+It introduces independently identified groups, instances, weekly series, dated
+occurrences, exceptions, assignments and GM-issued scoped delegations. Calendar
+state is separate from the existing season revision and ledger: it cannot edit
+enrollment status, allocations or lifecycle. A monthly projection generates only
+the requested visible interval; same-time events remain distinct.
+
+The legacy seven-entry `raidSchedule` remains unchanged and readable. Do not
+silently convert it to named groups or materialize an unbounded recurrence. The
+new versioned calendar records require capability-negotiated, bounded transfer,
+current actual-sender authority and explicit revision conflict handling. A
+client without the calendar capability must not be presented as synchronized.
+The calendar uses civil dates and a clearly identified time basis, not assumed
+cross-time-zone conversion. Existing data are preserved on failed import,
+unknown schema, stale mutation and incompatible peers.
+
+Principle XI was amended to 2.9.0 with explicit user approval on 2026-12-01.
+The exception grants only scoped scheduling and group-assignment authority;
+canonical season and Dibs administration remain GM/Officer-only. The detailed
+security, conflict and compatibility guarantees in `contracts/calendar.md` are
+implementation gates, not claims that the feature has already been delivered.
+The current Blizzard documentation does not establish correlation between a
+guild-roster request and update. Consequently the roster-freshness gate and
+delegated remote acceptance remain blocked until a verifiable mechanism exists;
+do not infer fresh authority from a cached roster or an unsolicited event.
+
 ## Technical Context
 
 **Approved date validation (2026-11-16)**: Enforce FR-058 for creation, explicit

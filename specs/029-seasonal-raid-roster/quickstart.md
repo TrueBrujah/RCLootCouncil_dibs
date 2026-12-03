@@ -16,6 +16,13 @@ Validation scenarios for implementation. Automated results below are limited to 
 10. **Sync**: two clients, authorized and unauthorized senders, partial/missing chunks, late dependency, replay, conflict, guild switch, offline catch-up, module disabled, max-size payload; incomplete data never becomes active.
 11. **Migration**: old Dibs and roster season IDs, aliases, enrollment revisions, and ledgers survive repeat migration; ambiguous associations request review and are not guessed.
 12. **UI/performance**: cold and warm page rendering, bounded pagination, narrow/wide window, repeated navigation, rule editor, roster review, activation preview. Separate measured CPU time and Lua heap snapshots from static estimates.
+13. **Calendar**: use two groups at the same time, a shared instance, punctual
+    and weekly sessions, leap-day/month boundaries, this/future/all edits,
+    exceptions, no end date and invalid input. Check bounded month projections.
+14. **Delegation and sync**: synthetic GM grant/revoke, delegated in-scope and
+    out-of-scope writes, spoofed actor, missing roster, replay, stale revision,
+    concurrent branches, incompatible capability and old season preservation.
+    Verify no enrollment, lifecycle, policy or ledger mutation.
 
 ## Suggested focused test commands
 
@@ -31,10 +38,112 @@ Discover exact test names and the repository's PowerShell test convention during
 - Test with RCLootCouncil installed and absent; Dibs authorization and core season workflow must remain available.
 - Capture UI timings and responsiveness on representative roster sizes. These checks require actual Retail clients and cannot be inferred from Fengari/static code.
 
+- Exercise the calendar with a GM, an explicitly delegated non-officer and a
+  normal member; verify scope, revocation, simultaneous sessions, narrow/wide
+  layouts, offline catch-up and visible time basis. Do not use a production guild.
+- For the current read-only local trial, use synthetic data in a controlled
+  guild: open **Season calendar**, select a raid season and inspect existing
+  local data and historical raid nights. Confirm that calendar editing is
+  unavailable and the interface warns that data is not synchronized. Do not
+  treat this trial as validation of delegation or multi-client sync.
+
 ## Evidence log
 
 - 2026-11-15 — Initial focused service/UI/sync/performance pass before adding the oversized-identity transport regression: **85 passed, 0 failed (13 files)** under both Fengari and native Lua 5.1.5. The cohort integration covered 30 and 60 approved participants plus 900 unrelated guild characters, canonical initial allocations, previous-season preservation, a canonical spend, active rank drift, append-only apply and replay. The Lua 5.1.5 run exposed a test assertion relying on Lua's multiple-return behavior from `next`; the assertion was changed to compare deterministic ledger content hashes.
 - 2026-11-15 — Focused 13-file selection after adding precommit size validation for each immutable Main/Alt identity entity: **86 passed, 0 failed** with Fengari and native Lua 5.1.5. The 8,193-byte identity injection is refused without publishing any guild-bucket change. The compact activation-manifest wire representation fits the unchanged 8,192-byte limit for 30 and 60 approved participants; a focused sync test confirms the receiver expands it before validating and adopting the canonical manifest. Final native Lua 5.1.5 projection cold/warm-all-pages timings (seconds) were 20: 0.000/0.000; 60: 0.001/0.000; 500: 0.006/0.001; 1,000: 0.013/0.004. Timing values are local offline measurements and do not represent Retail CPU or heap usage.
+- 2026-12-02 — Before the later full-import fix, a 16-file calendar
+  and backup selection ran in Fengari and Lua 5.4.6: **177 passed, 0 failed;
+  44 write-dependent scenarios blocked and not executed**. The blocked scenarios
+  remain in the test sources until local writes become safely available. The
+  staged snapshot separately passed the 12-file calendar selection (134 tests)
+  and four restore suites (43 tests) in Lua 5.4.6.
+- 2026-12-02 — After the full-import fix, the migration and backup UI selections
+  passed **33/33** in Lua 5.4.6 and Fengari, including French and English import
+  and restore messages at preview and confirmation. An earlier staged snapshot
+  passed 31/31 before the final two message tests were added.
+- 2026-12-02 — The staged candidate passed **191/191** across 17 calendar,
+  backup, UI and loading suites in Lua 5.4.6; **44 write-dependent scenarios
+  remained blocked and were not executed**. Documentation check passed with ten
+  existing orphan-help-key warnings; 71 staged first-party Lua sources passed
+  syntax compilation with Lua 5.4.6.
+- 2026-12-02 — A preceding staged snapshot passed the full Lua 5.4.6 suite:
+  **2,348 passed, 0 failed across 286 files; 44 write-dependent scenarios
+  blocked**. Two later UI message tests were validated in the targeted run above.
+  An earlier working-tree run was stopped after concurrent edits caused transient
+  source-loading errors; it is not release evidence.
+- 2026-12-02 — Before the authority-freshness safety gate, the 13-suite calendar
+  selection passed **179/179** in Fengari and Lua 5.4.6, including protected local
+  routes for recurrence scopes and assignment editing. These results do not
+  validate the later read-only behavior. An earlier run reported 168/177 because the new
+  English unknown-outcome translation differed from the tested fallback; the
+  translation was aligned and the selection rerun. These are offline tests.
+- 2026-12-02 — SavedVariables recovery, calendar migration, backup/import and
+  import atomicity passed **45/45** across four Fengari suites. A preceding
+  invocation referenced a nonexistent `import_export_spec.lua` and did not
+  complete; the corrected run used existing suites.
+- 2026-12-02 — The assignment view, protected integration route and TOC
+  integrity selection passed **25/25** under Fengari. The first run exposed
+  an incomplete synthetic roster fixture (24/25); after supplying its required
+  schema fields, the same selection passed. Actual Retail behavior remains
+  unverified.
+- 2026-12-02 — A worst-case synthetic 42-day recurrence projection retained
+  approximately **36 MiB** in offline Lua. The UI limits mounted rows but still
+  materializes the full projection; this is not a Retail memory measurement.
+  A native count-and-page projection with stable ordering and invalidation is
+  needed before large-scale performance can be claimed.
+- 2026-12-02 — After local route integration, an 11-file Fengari selection
+  reported **162 passed / 1 failed**. The French weekly-editor assertion still
+  expected its English fallback after the French label was added; the assertion
+  was corrected, and a final rerun remains required.
+- 2026-12-02 — Version-family synchronization status and guild Loot Rules
+  suites passed **31/31** in Fengari with candidate `0.9.1-dev.1`. No Retail
+  compatibility or network behavior is inferred.
+- 2026-12-02 — Ten calendar date, domain, grant-scope, legacy, UI, editor,
+  controller, migration, transport and performance suites passed **117/117**
+  under Fengari. Transport tests verify rejection of remote commits, not
+  functional replication. French controller labels were rendered using the
+  actual locale. The UI was not yet mounted during this run.
+- 2026-12-02 — Calendar migration, existing backup/restore, backup/import and
+  import atomicity suites passed **29/29** under Fengari. Full restore preserves
+  an existing local calendar and reports it; a full import containing calendar
+  data is explicitly rejected pending safe conflict handling. Retail backup
+  and recovery have not been tested.
+- 2026-12-01 — Civil-date calendar projection only: `DIBS_TEST_FILES=tests\unit\raid_calendar_spec.lua`
+  with `npx.cmd --yes --package=fengari-node-cli fengari tests\run.lua` passed
+  **12/12** after enforcing the 42-day projection bound. This isolated module is
+  not loaded by the addon and does not validate scheduling, delegation or Retail.
+- 2026-12-01 — `tests\unit\raid_calendar_spec.lua` and
+  `tests\integration\season_calendar_ui_spec.lua` passed **23/23** under Fengari,
+  including a render through the existing AceGUI/Midnight helpers and WoW
+  doubles. The view remains unmounted and Retail layout is not validated.
+- A subsequent focused rerun passed **24/24**, including 1,000 synthetic
+  same-day sessions with 42 day selectors and at most ten displayed rows.
+  This bounds mounted controls, not Retail CPU or heap consumption.
+- 2026-12-01 — `tests\unit\raid_calendar_spec.lua`,
+  `tests\unit\season_calendar_spec.lua` and
+  `tests\integration\season_calendar_ui_spec.lua` passed **50/50** with
+  Fengari and **50/50** with Lua 5.4.6.
+  The domain and view are prototypes not loaded by the addon; remote operations
+  remain rejected, and history-copy costs have not been measured.
+- A follow-up removed full-store copying on each mutation; **52/52** passed
+  under both Fengari and Lua 5.4.6. Tests verify prior audit entries and replay
+  survive and that a read-only transition before commit leaves an existing
+  store unchanged. End-to-end timing and heap costs remain unmeasured.
+- The French calendar labels and English fallback are covered in a subsequent
+  run of those same three suites: **53/53** under each runtime. This does not
+  establish that the unfinished view is usable in Retail.
+- 2026-12-02 — Six isolated date, domain, legacy, calendar view, event editor
+  and performance suites passed **74/74** under Fengari and Lua 5.4.6.
+  `tests\performance\season_calendar_perf_spec.lua` then passed **2/2** in
+  native Lua 5.4.6 with `DIBS_CALENDAR_MEASURE_HEAP=1`: for 20 and 1,000
+  synthetic events, respectively, measured projection times were 0.001 and
+  0.004 seconds, transient heap deltas 58.76 and 732.63 KiB, and retained heap
+  deltas 8.13 and 445.74 KiB. These are local offline measurements, not Retail
+  timings or peak-memory guarantees. The new components remain unmounted.
+- 2026-12-01 — The existing permissions, seasonal roster sync and persistence
+  recovery suites passed **51/51** under Fengari. An earlier attempt referenced
+  a non-existent `seasonal_roster_migration_spec.lua` and failed to load; the
+  rerun used the existing `persistence_recovery_spec.lua` instead.
 - 2026-11-15 — Activation transport and audit follow-up: SyncV2 suite **18 passed, 0 failed**; runtime audit **16 passed, 0 failed**; combined runtime/UI/EncounterJournal audit regressions **27 passed, 0 failed**. Coverage includes canonical author provenance, separate identity snapshot entity validation, manifest-first/last adoption, missing dependency retries, capability negotiation, wrong-guild/non-officer/module-disabled refusal, partial chunks and replay.
 - 2026-11-15 — Native Lua 5.1.5 compilation, using `tests/powershell/Test-DibsLua51Compilation.ps1 -LuacPath <verified luac51.exe>`: **108 source files passed**, including the final service, UI and SyncV2 sources. `git diff --check` reported no whitespace errors; only existing LF/CRLF normalization warnings were printed.
 - 2026-11-15 — UI validation on stable files: **15 dedicated seasonal completion/module-gate tests passed** (13 UI completion tests and 2 module-gate tests), plus **65 related PlayerUI/OfficerUI/FeatureRegistry/responsive regressions passed**. The UI additions cover lifecycle/config editing, disabled read-only history, owner-bound Main/Alt review with stale-revision refusal, balance correction confirmation, activation confirmation, and reconciliation preview/apply. Retail rendering remains unobserved.

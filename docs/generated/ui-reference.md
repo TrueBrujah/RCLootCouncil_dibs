@@ -33,7 +33,7 @@ Category: `ledger` | Module: `ProtectedActions` | Audience: gm, officer
 
 **English:** Guild Master and authorized Officers can adjust a member's current-season balance. Each change records actor, target, reason, previous balance, and resulting balance in audit history.
 **Francais:** Le maitre de guilde et les officiers autorises peuvent ajuster le solde de la saison pour un membre. L'historique conserve l'auteur, la cible, la raison et les soldes avant/apres.
-Source: `src/modules/ProtectedActions.lua:283` (`executeLedgerAdjust`)
+Source: `src/modules/ProtectedActions.lua:284` (`executeLedgerAdjust`)
 
 ## Adjustment reason (`ledger.adjust.reason`)
 
@@ -65,7 +65,7 @@ Category: `governance` | Module: `OfficerUI` | Audience: gm, officer, player
 
 **English:** Shows whether a loot category may use Dibs under the active guild policy, and why a category is blocked or needs review.
 **Francais:** Indique si une categorie de butin peut utiliser les Dibs selon la politique active, et pourquoi elle est bloquee ou a verifier.
-Source: `src/ui/OfficerUI.lua:1451` (`Dibs.OfficerUI.GetEligibilityProjection`)
+Source: `src/ui/OfficerUI.lua:1452` (`Dibs.OfficerUI.GetEligibilityProjection`)
 
 ## Request audit timeline (`officer.audit.timeline`)
 
@@ -97,7 +97,7 @@ Category: `setup` | Module: `PlayerUI` | Audience: player
 
 **English:** Explains whether your personal Dibs information is available. If features are limited or unavailable, retry later or contact an Officer; RCLootCouncil is optional and Standalone mode can remain available.
 **Francais:** Indique si vos informations Dibs personnelles sont disponibles. Si certaines fonctions sont limitees ou indisponibles, reessayez plus tard ou contactez un officier; RCLootCouncil est optionnel et le mode Standalone peut rester disponible.
-Source: `src/ui/PlayerUI.lua:660` (`Dibs.PlayerUI.GetStatusPresentation`)
+Source: `src/ui/PlayerUI.lua:1021` (`Dibs.PlayerUI.GetStatusPresentation`)
 
 ## Announcement channels (`predibs.announcement.channels`)
 
@@ -129,7 +129,7 @@ Category: `rank-rules` | Module: `ProtectedActions` | Audience: gm, officer
 
 **English:** Starting Dibs assigned to a guild rank for the selected season. Changing the rule does not rewrite older ledger entries.
 **Francais:** Dibs attribues au depart a un rang de guilde pour la saison selectionnee. Changer la regle ne reecrit pas les anciennes transactions.
-Source: `src/modules/ProtectedActions.lua:157` (`executeRankSet`)
+Source: `src/modules/ProtectedActions.lua:158` (`executeRankSet`)
 
 ## Rank Allocation Reconciliation (`rank.reconciliation`)
 
@@ -137,7 +137,7 @@ Category: `rank-rules` | Module: `ProtectedActions` | Audience: gm, officer
 
 **English:** Positive differences require an explicit, reasoned top-up through the canonical ledger. Existing allocations are never removed or converted to debt when a member's expected allocation decreases.
 **Francais:** Un ecart positif exige un complement explicite, motive et enregistre dans le registre canonique. Une baisse d'allocation attendue ne retire jamais les allocations existantes et ne cree aucune dette.
-Source: `src/modules/ProtectedActions.lua:184` (`executeRankReconcile`)
+Source: `src/modules/ProtectedActions.lua:185` (`executeRankReconcile`)
 
 ## RCLootCouncil history review (`rclootcouncil.history.reconciliation`)
 
@@ -186,7 +186,7 @@ Category: `synchronization` | Module: `SyncV2` | Audience: gm, officer
 **English:** GM/Officer only. Asks online updated guild clients to announce their available data and request missing revisions. Preserves ledgers, validates existing authority and hashes, and never resolves conflicts by overwriting data. Offline members catch up when they reconnect. Limited to once per minute; unavailable in combat, sandbox and Independent Raid.
 **Francais:** GM/Officier seulement. Demande aux clients de guilde a jour et en ligne d'annoncer leurs donnees disponibles et de demander les revisions manquantes. Preserve les ledgers et valide les droits et empreintes existants, sans ecraser les conflits. Les absents rattrapent a leur reconnexion. Une fois par minute; indisponible en combat, sandbox et raid independant.
 **Technical reference:** Synchronization page: Fix synchronization and Verify again locally; Repair peer or Resynchronize guild (GM/Officer). Force clear only resets a local indicator.
-Source: `src/modules/SyncV2.lua:516` (`Sync.RepairGuild`)
+Source: `src/modules/SyncV2.lua:520` (`Sync.RepairGuild`)
 
 ## Synchronization peer status (`sync.peer.status`)
 
@@ -194,7 +194,7 @@ Category: `synchronization` | Module: `SyncV2` | Audience: gm, officer
 
 **English:** Peer status is based on the latest response observed by this client; an offline or unresponsive member may show stale synchronization details.
 **Francais:** L'etat d'un membre depend de sa derniere reponse observee; un joueur absent ou sans reponse peut afficher des donnees de synchronisation anciennes.
-Source: `src/modules/SyncV2.lua:641` (`Sync.GetPeerStatuses`)
+Source: `src/modules/SyncV2.lua:645` (`Sync.GetPeerStatuses`)
 
 ## SyncV2 Protocol State (`sync.protocol.state`)
 
@@ -203,7 +203,7 @@ Category: `protocol` | Module: `SyncV2` | Audience: developer
 **English:** Diagnostics may show protocol state such as V2_ENFORCED, ledgerEpoch, and hashes. These identifiers help troubleshooting; ordinary setup uses the status and next action.
 **Francais:** Les diagnostics peuvent afficher des etats de protocole comme V2_ENFORCED, ledgerEpoch et les empreintes. Ils servent au depannage; la configuration normale utilise les statuts et actions indiquees.
 **Technical reference:** SyncV2 may report LEGACY_LOCAL before cutover, CUTOVER_PREPARED while writer compatibility is prepared, or V2_ENFORCED after approved enforcement. ledgerEpoch identifies the active canonical ledger generation; legacyBaselineHash identifies the approved historical baseline.
-Source: `src/modules/SyncV2.lua:1259` (`Sync.SetProtocolState`)
+Source: `src/modules/SyncV2.lua:1263` (`Sync.SetProtocolState`)
 
 ## Raid Relay service (`sync.raid.relay`)
 
@@ -228,7 +228,7 @@ Category: `synchronization` | Module: `SyncV2` | Audience: gm, officer, player
 **English:** Rechecks every recorded reason, clears those already resolved, then requests the missing data from online peers. Keep an up-to-date Officer online while it runs.
 **Francais:** Reverifie chaque raison enregistree, efface celles deja resolues, puis demande les donnees manquantes aux pairs en ligne. Gardez un Officier a jour en ligne pendant l'operation.
 **Technical reference:** Synchronization page: Fix synchronization and Verify again locally; Repair peer or Resynchronize guild (GM/Officer). Force clear only resets a local indicator.
-Source: `src/modules/SyncV2.lua:4019` (`Sync.RequestResync`)
+Source: `src/modules/SyncV2.lua:4148` (`Sync.RequestResync`)
 
 ## Synchronization (`sync.status`)
 
@@ -236,4 +236,4 @@ Category: `synchronization` | Module: `SyncV2` | Audience: gm, officer, player
 
 **English:** Shows whether this client can exchange current guild Dibs state. Unavailable or behind clients may be unable to apply canonical updates.
 **Francais:** Indique si ce client peut echanger l'etat Dibs actuel de la guilde. Un client indisponible ou en retard peut ne pas appliquer les mises a jour canoniques.
-Source: `src/modules/SyncV2.lua:556` (`Sync.GetStatus`)
+Source: `src/modules/SyncV2.lua:560` (`Sync.GetStatus`)

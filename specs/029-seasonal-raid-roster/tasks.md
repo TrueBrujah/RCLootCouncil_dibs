@@ -244,3 +244,32 @@ serially; T063 depends on both. No schema, rules library or DST engine is added.
 - Offline Lua 5.1.5 compilation: **108 addon source files passed**, using the project compilation script and an explicit compiler path. Retail two-client validation remains unchecked under T053.
 - The native Lua 5.1.5 focused rerun also passed **85 tests across the same 13 files**, including owner-bound enrollment history and all activation, reconciliation, convergence, UI, gating, cohort and performance cases.
 - An earlier all-tests native Lua 5.1 run had **1,589 passed and 266 failed (244 files)**, largely due pre-existing gaps in unrelated canonical-dispute fixtures/APIs and Lua harness compatibility. It is recorded in `quickstart.md` and is not represented as a passing full-suite run.
+
+## User Story 9: Seasonal calendar and scoped delegation
+
+**Independent test**: Multiple groups share an instance and overlap without
+blocking; a delegate manages only authorized groups; recurrence exceptions and
+concurrent revisions preserve history and never mutate the ledger.
+
+- [x] T069 [US9] Implement and test bounded Gregorian month/weekly civil-date projections in `src/modules/RaidCalendar.lua` and `tests/unit/raid_calendar_spec.lua`. **2026-12-01: 12/12 Fengari; TOC integration is recorded in T075.**
+- [ ] T070 [US9] Implement and test season-scoped groups, instances, punctual events, weekly series, exceptions and assignments in `src/modules/SeasonCalendar.lua` and `tests/unit/season_calendar_spec.lua`. The model exists, but local writes remain blocked until current guild authority can be verified.
+- [ ] T071 [US9] Add GM-only grant/revoke and actual-sender scope validation for local and received calendar operations in `src/modules/SeasonCalendar.lua`, `src/modules/Permissions.lua`, and `tests/unit/season_calendar_spec.lua`.
+- [ ] T072 [US9] Implement this-occurrence, future-series and whole-series edits with explicit exception conflicts in `src/modules/SeasonCalendar.lua` and `tests/unit/season_calendar_spec.lua`. The edit logic exists, but local writes are blocked pending verifiable authority. Future splits with later exceptions are refused rather than silently reassigned.
+- [ ] T073 [US9] Add versioned persistence and non-destructive legacy/future-schema handling in `src/Core.lua`, `src/modules/SeasonCalendar.lua`, and `tests/integration/season_calendar_migration_spec.lua`.
+- [ ] T074 [US9] Add capability-negotiated bounded synchronization, verified receiver authority, revision conflicts and replay tests in `src/modules/SyncV2.lua` and `tests/integration/season_calendar_sync_spec.lua`.
+- [x] T075 [US9] Integrate the calendar modules into `src/RCLootCouncil_dibs.toc` and add loading coverage in `tests/integration/toc_load_spec.lua`. **2026-12-02:** TOC and local route tests passed under Fengari; this does not establish delegation, sync or Retail readiness.
+- [ ] T076 [US9] Build localized month navigation, day details, group/instance and session editors in `src/ui/OfficerUI.lua`, `src/ui/PlayerUI.lua`, `src/locales/enUS.lua`, and `src/locales/frFR.lua`; add `tests/integration/season_calendar_ui_spec.lua`.
+- [ ] T077 [US9] Update the Officer and Player guides, `docs/developer/saved-variables.md`, `docs/developer/sync-protocol.md`, `CHANGELOG.md`, and Retail scenarios in `specs/029-seasonal-raid-roster/quickstart.md`.
+- [ ] T078 [US9] Run targeted recurrence, security, migration, sync, UI and existing seasonal regressions, plus `git diff --check`; record exact evidence in `specs/029-seasonal-raid-roster/quickstart.md`.
+- [ ] T079 [US9] Complete the multiclient Retail calendar, delegation, sync and layout scenarios in `specs/029-seasonal-raid-roster/quickstart.md`; retain this task open until actually performed.
+- [ ] T080 [US9] Implement direct current-GM attestation, pending delegated proposals and safe catch-up without third-party author impersonation in `src/modules/SyncV2.lua`, `src/modules/SeasonCalendar.lua`, and `tests/integration/season_calendar_sync_spec.lua`.
+- [ ] T081 [US9] Measure bounded 42-day projection work and memory, verify historical schedule display, and record results in `tests/performance/season_calendar_perf_spec.lua` and `specs/029-seasonal-raid-roster/quickstart.md`.
+- [ ] T082 [US9] Integrate the novice-friendly season preparation workflow without nesting a stepper inside Guided Setup in `src/ui/OfficerUI.lua` and `tests/integration/seasonal_roster_completion_ui_spec.lua`.
+- [ ] T083 [US9] Establish server-confirmed roster freshness before accepting grants, revocations and GM attestations; reject cache-only, unavailable, invalidated and ambiguous refreshes in `src/modules/Identity.lua`, `src/modules/SyncV2.lua`, and `tests/integration/season_calendar_sync_spec.lua`.
+
+**Dependencies**: T069 and initial T070 are independent. T071–T074 depend on a
+reviewed domain contract; T072 and T073 depend on T070. T074 depends on T071 and
+T073. T080 and T083 are part of the T074 sync acceptance gate. T075 follows stable module APIs.
+T076 and T082 depend on T070–T075; T077, T078 and T081 follow implementation;
+T079 requires actual Retail clients. Only mark completed tasks after their
+focused validation succeeds.

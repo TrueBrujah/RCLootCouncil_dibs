@@ -9,7 +9,7 @@ missing Retail captures, not available images or validation evidence.
 
 ## Purpose and limits
 
-### Replying to an Officer — 0.9.0 candidate
+### Replying to an Officer — 0.9.1-dev.1 candidate
 
 When a reviewer needs information about your report, My Dibs offers “Reply to an
 Officer” after the balance summary. It opens your own dossier without sending a
@@ -370,3 +370,10 @@ Changing seasons reloads the selected season's registration before saving.
 When the module is disabled, its history is preserved and writes are blocked.
 An incomplete synchronization must be resolved before an activation is treated
 as confirmed. A preview alone does not allocate Dibs.
+
+## Season calendar — local trial
+
+**Season calendar** displays data present on your client and shows historical
+raid nights separately. It does not change your Dibs. The calendar is not
+synchronized: a session missing here may exist on an Officer's client. Retail
+validation is still pending.

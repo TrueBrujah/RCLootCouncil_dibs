@@ -59,6 +59,10 @@ local function keepNewerSharedState(db, live)
       kept[#kept + 1] = chain.key
     end
   end
+  if live.seasonCalendar ~= nil then
+    db.seasonCalendar = live.seasonCalendar
+    kept[#kept + 1] = "seasonCalendar"
+  end
   if type(live.ledgers) == "table" then
     if type(db.ledgers) ~= "table" then db.ledgers = {} end
     for ledgerId, ledger in pairs(live.ledgers) do
@@ -147,6 +151,57 @@ local function validateSnapshot(snapshot)
   if snapshot.payloadChecksum then
     local actual = payloadChecksum(snapshot.payload)
     if not actual or actual ~= snapshot.payloadChecksum then return nil, "SNAPSHOT_CHECKSUM_MISMATCH" end
+  end
+  return true
+end
+local function validateCalendarRestore(snapshot, db)
+  if snapshot.scope ~= "full"
+    or (db.seasonCalendar == nil and snapshot.payload.seasonCalendar == nil) then return true end
+  -- Neither a retained calendar nor a recovered one may be paired with another
+  -- roster history. Until there is a reference-aware merge, refuse the restore.
+  local encode = Dibs.ImportExport and Dibs.ImportExport.Encode
+  local liveRoster, restoredRoster = db.seasonalRoster, snapshot.payload.seasonalRoster
+  if type(encode) ~= "function" or type(liveRoster) ~= "table"
+    or type(restoredRoster) ~= "table" then return nil, "CALENDAR_RESTORE_REFERENCES_CONFLICT" end
+  local liveText, restoredText = encode(liveRoster), encode(restoredRoster)
+  if not liveText or not restoredText or liveText ~= restoredText then
+    return nil, "CALENDAR_RESTORE_REFERENCES_CONFLICT"
+  end
+  local calendar = db.seasonCalendar
+  if calendar == nil then calendar = snapshot.payload.seasonCalendar end
+  if type(calendar) ~= "table" or calendar.schema ~= 1 or calendar.guildKey ~= Dibs.currentGuildKey
+    or type(calendar.seasons) ~= "table" or type(liveRoster.seasons) ~= "table"
+    or type(calendar.operations) ~= "table" or type(calendar.audit) ~= "table"
+    or not encode(calendar) then return nil, "CALENDAR_RESTORE_REFERENCES_CONFLICT" end
+  -- Include historical assignments in the operation and audit indexes, not just
+  -- the current projection. Encoding rejects cycles and excessive depth.
+  local function referencesMatch(value, seasonId)
+    if type(value) ~= "table" then return true end
+    if value.seasonId ~= nil then
+      if type(value.seasonId) ~= "string" then return false end
+      if seasonId ~= nil and value.seasonId ~= seasonId then return false end
+      seasonId = value.seasonId
+    end
+    local season = seasonId ~= nil and liveRoster.seasons[seasonId]
+    if seasonId ~= nil and (type(season) ~= "table" or season.seasonId ~= seasonId) then return false end
+    if value.enrollmentId ~= nil then
+      if type(value.enrollmentId) ~= "string" then return false end
+      local enrollment = type(season) == "table" and type(season.enrollments) == "table"
+        and season.enrollments[value.enrollmentId]
+      if type(enrollment) ~= "table" or enrollment.enrollmentId ~= value.enrollmentId
+        or enrollment.seasonId ~= seasonId then return false end
+    end
+    for _, child in pairs(value) do
+      if not referencesMatch(child, seasonId) then return false end
+    end
+    return true
+  end
+  for seasonId, season in pairs(calendar.seasons) do
+    if type(season) ~= "table" or type(liveRoster.seasons[seasonId]) ~= "table"
+      or not referencesMatch(season, seasonId) then return nil, "CALENDAR_RESTORE_REFERENCES_CONFLICT" end
+  end
+  if not referencesMatch(calendar.operations) or not referencesMatch(calendar.audit) then
+    return nil, "CALENDAR_RESTORE_REFERENCES_CONFLICT"
   end
   return true
 end
@@ -323,6 +378,8 @@ function M.PreviewRestore(snapshotId, actor)
   local snapshot = M.Get(snapshotId); if not snapshot then return nil, "SNAPSHOT_NOT_FOUND" end
   if not authorized(snapshot.scope, actor) then return nil, "GUILD_ADMIN_REQUIRED" end
   local valid, validationReason = validateSnapshot(snapshot); if not valid then return nil, validationReason end
+  local compatible, calendarReason = validateCalendarRestore(snapshot, Dibs.GetDB())
+  if not compatible then return nil, calendarReason end
   local preview = { previewId = Dibs.NewId("restore"), snapshotId = snapshotId, targetScope = snapshot.scope, strategy = "replace", additions = 0, changes = { "declared scope: " .. snapshot.scope }, omissions = {}, conflicts = {}, migrations = {}, sensitiveFields = snapshot.scope == "full" and { "ledger", "player identities" } or {}, expectedLedgerImpact = { replace = snapshot.scope == "full" and 1 or 0 }, createdAt = time(), actor = Dibs.Permissions and Dibs.Permissions.CanonicalPlayerId and Dibs.Permissions.CanonicalPlayerId(actor) or Dibs.GetPlayerName(), decision = "pending" }
   local db = ensure(); if type(db.pendingRestores) ~= "table" then db.pendingRestores = {} end
   db.pendingRestores[preview.previewId] = { preview = preview, snapshotId = snapshotId }
@@ -348,6 +405,8 @@ function M.Restore(previewId, confirm, reason, actor)
   if not snapshot then return nil, "SNAPSHOT_NOT_FOUND" end
   if not authorized(snapshot.scope, actor) then return nil, "GUILD_ADMIN_REQUIRED" end
   local valid, validationReason = validateSnapshot(snapshot); if not valid then return nil, validationReason end
+  local compatible, calendarReason = validateCalendarRestore(snapshot, db)
+  if not compatible then return nil, calendarReason end
   local safety, safetyReason = M.Create(snapshot.scope, "before-restore:" .. tostring(snapshot.snapshotId), actor); if not safety then return nil, safetyReason end
   local payload = snapshot.payload or {}
   local keptLocal = {}

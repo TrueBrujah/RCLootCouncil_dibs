@@ -2,6 +2,30 @@
 
 This is a planning contract. Existing persisted objects are migrated additively; field names below describe logical ownership, not a mandatory one-table storage rewrite.
 
+## Calendar extension — planned
+
+- **Group and instance**: independent stable IDs, season ID, display name and
+  lifecycle state. A group can use many instances and an instance many groups;
+  events refer to both IDs rather than relying on display names.
+- **Series**: stable ID, season/group/instance IDs, start civil date, optional
+  inclusive end date, weekday, local wall-clock time, duration and difficulty.
+  The explicit time basis travels with the record; no implicit timezone or DST
+  conversion is claimed.
+- **Occurrence**: a single dated event, or a deterministic `(series ID, original
+  civil date)` reference with an optional cancellation/replacement exception.
+  Exceptions retain the original date even when the displayed date changes.
+- **Assignment**: group-scoped reference to an existing seasonal participant;
+  it does not change enrollment, person identity, rank, eligibility or balances.
+- **Delegation**: guild, season, exact group/raid scope, member identity, issuer,
+  revision and active/revoked state. Only the current verified GM grants/revokes;
+  absence, stale authorization or unverifiable sender denies a mutation.
+- **Operations**: stable operation ID, expected entity revision, actual author,
+  explicit edit scope, payload and audit metadata. Replays are idempotent;
+  concurrent incompatible revisions remain visible conflicts, not last-write-wins.
+- **Legacy schedules**: remain stored exactly as before. Calendar projection may
+  display their original recurrence with an explicit legacy label; it must not
+  invent group, instance, delegation or participant identity.
+
 ## Season
 
 - `seasonId`: stable guild-scoped canonical ID; shared by all seasonal records.

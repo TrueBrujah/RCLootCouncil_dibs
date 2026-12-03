@@ -19,6 +19,366 @@ Related docs: docs/player/README.md.
 local Dibs = _G.Dibs
 Dibs.PlayerUI = Dibs.PlayerUI or {}
 
+local calendarStatesByActor = {}
+
+local function calendarText(key, fallback)
+  local value = Dibs.L and Dibs.L[key]
+  return type(value) == "string" and value ~= "" and value or fallback
+end
+
+local function renderLegacyRaidSchedule(shell, parent, season)
+  local ui, labels = Dibs.AceGUI, Dibs.L or {}
+  ui.AddHeader(shell, parent, calendarText("SEASON_CALENDAR_LEGACY_TITLE", "Legacy raid nights (read only)"))
+  ui.AddLabel(shell, parent, calendarText("SEASON_CALENDAR_LEGACY_HELP",
+    "Weekly patterns from the selected season, separate from the local calendar. No dates or time-zone conversion."), true)
+  local schedule = season.raidSchedule
+  if type(schedule) ~= "table" then
+    ui.AddLabel(shell, parent, calendarText("SEASON_CALENDAR_LEGACY_UNAVAILABLE", "Legacy raid nights unavailable."), true); return
+  end
+  local count = 0
+  for index in pairs(schedule) do
+    if type(index) ~= "number" or index ~= math.floor(index) or index < 1 or index > 7 then
+      ui.AddLabel(shell, parent, calendarText("SEASON_CALENDAR_LEGACY_UNAVAILABLE", "Legacy raid nights unavailable."), true); return
+    end
+    count = count + 1
+  end
+  for index = 1, count do
+    local entry = schedule[index]
+    if type(entry) ~= "table" or type(entry.weekday) ~= "number"
+      or entry.weekday ~= math.floor(entry.weekday) or entry.weekday < 1 or entry.weekday > 7
+      or type(entry.startTime) ~= "string" or not entry.startTime:match("^%d%d:%d%d$")
+      or (entry.durationMinutes ~= nil and type(entry.durationMinutes) ~= "number")
+      or (entry.timeZone ~= nil and type(entry.timeZone) ~= "string")
+      or (entry.difficulty ~= nil and type(entry.difficulty) ~= "string") then
+      ui.AddLabel(shell, parent, calendarText("SEASON_CALENDAR_LEGACY_UNAVAILABLE", "Legacy raid nights unavailable."), true); return
+    end
+  end
+  if count == 0 then
+    ui.AddLabel(shell, parent, calendarText("SEASON_CALENDAR_LEGACY_EMPTY", "No legacy raid nights returned for this season."), true); return
+  end
+  local weekdays = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" }
+  for _, entry in ipairs(schedule) do
+    local isoDay = (entry.weekday + 5) % 7 + 1
+    local day = labels["SEASON_CALENDAR_WEEKDAY_" .. isoDay] or weekdays[entry.weekday]
+    local zone = entry.timeZone and entry.timeZone ~= "" and entry.timeZone or (labels.SEASON_CALENDAR_UNKNOWN or "Unknown")
+    local difficulty = entry.difficulty and entry.difficulty ~= "" and entry.difficulty or (labels.SEASON_CALENDAR_UNKNOWN or "Unknown")
+    local duration = entry.durationMinutes and tostring(entry.durationMinutes) .. " " .. calendarText("SEASON_CALENDAR_MINUTES_SHORT", "min")
+      or calendarText("SEASON_CALENDAR_UNKNOWN", "Unknown")
+    ui.AddLabel(shell, parent, day .. " — " .. entry.startTime .. " — " .. duration .. " — " .. zone .. " — " .. difficulty, true)
+  end
+end
+
+-- Shared presentation adapter: the calendar service remains the sole source of
+-- records and the protected command boundary remains the sole mutation path.
+function Dibs.PlayerUI.RenderSeasonCalendar(shell, parent, frame, editable)
+  local ui, service, roster = Dibs.AceGUI, Dibs.SeasonCalendar, Dibs.SeasonalRoster
+  local labels = Dibs.L or {}
+  ui.AddHeading(shell, parent, calendarText("SEASON_CALENDAR_TITLE", "Season calendar"))
+  if editable then
+    ui.AddLabel(shell, parent, calendarText("SEASON_CALENDAR_WRITE_UNAVAILABLE",
+      "Calendar editing is unavailable because current guild authority cannot be verified."), true)
+    editable = false
+  end
+  local function localWarning()
+    ui.AddLabel(shell, parent, calendarText("SEASON_CALENDAR_CONTROLLER_LOCAL_ONLY",
+      "LOCAL ONLY — synchronization unavailable."), true)
+  end
+  if not editable then localWarning() end
+  ui.AddLabel(shell, parent, calendarText("SEASON_CALENDAR_NO_LEDGER",
+    "This calendar does not change Dibs balances."), true)
+  if not roster or type(roster.ListSeasons) ~= "function" or not service
+    or type(service.GetChoices) ~= "function" or type(service.ProjectMonth) ~= "function"
+    or not Dibs.SeasonCalendarController or not Dibs.SeasonCalendarView then
+    if editable then localWarning() end
+    ui.AddLabel(shell, parent, calendarText("SEASON_CALENDAR_UNAVAILABLE", "Calendar unavailable."), true); return
+  end
+  local ok, seasons, reason = pcall(roster.ListSeasons)
+  if not ok or type(seasons) ~= "table" then
+    if editable then localWarning() end
+    ui.AddLabel(shell, parent, calendarText("SEASON_CALENDAR_SEASONS_UNAVAILABLE", "Season list unavailable: ")
+      .. tostring(ok and reason or "ERROR"), true); return
+  end
+  local values, selected = {}, nil
+  for _, season in ipairs(seasons) do
+    if type(season.seasonId) == "string" then
+      values[season.seasonId] = tostring(season.name or calendarText("SEASON_CALENDAR_UNKNOWN", "Unknown"))
+      if not selected or frame.calendarSeasonId == season.seasonId then selected = season end
+    end
+  end
+  if not selected then
+    if editable then localWarning() end
+    ui.AddLabel(shell, parent, calendarText("SEASON_CALENDAR_NO_SEASONS", "No raid seasons available."), true); return
+  end
+  frame.calendarSeasonId = selected.seasonId
+  local initializing = true
+  local dropdown = ui.AddDropdown(shell, parent, labels.SEASONAL_ROSTER_SEASON or "Season", values, function(value)
+    if initializing or not values[value] then return end
+    frame.calendarSeasonId = value
+    frame.calendarFailure = nil
+    frame:Refresh()
+  end, 300)
+  ui.SetValue(dropdown, selected.seasonId)
+  initializing = false
+  renderLegacyRaidSchedule(shell, parent, selected)
+  if type(Dibs.GetGuildKey) ~= "function" or type(Dibs.GetPlayerName) ~= "function" then
+    ui.AddLabel(shell, parent, calendarText("SEASON_CALENDAR_UNAVAILABLE", "Calendar unavailable."), true); return
+  end
+  local scopeOk, guildKey, actor = pcall(function() return Dibs.GetGuildKey(), Dibs.GetPlayerName() end)
+  if not scopeOk or type(guildKey) ~= "string" or guildKey == ""
+    or type(actor) ~= "string" or actor == "" then
+    ui.AddLabel(shell, parent, calendarText("SEASON_CALENDAR_UNAVAILABLE", "Calendar unavailable."), true); return
+  end
+  local actorScope = guildKey .. "\0" .. actor
+  calendarStatesByActor[actorScope] = calendarStatesByActor[actorScope] or {}
+  frame.calendarStates = calendarStatesByActor[actorScope]
+  local state = frame.calendarStates[selected.seasonId]
+  if not state then
+    local clockOk, today = pcall(function() return type(date) == "function" and date("*t") end)
+    if not clockOk or type(today) ~= "table" then
+      if editable then localWarning() end
+      ui.AddLabel(shell, parent, calendarText("SEASON_CALENDAR_CLOCK_UNAVAILABLE",
+        "Current date unavailable; calendar cannot be opened."), true); return
+    end
+    state, reason = Dibs.SeasonCalendarController.NewState(today.year, today.month)
+    if not state then
+      if editable then localWarning() end
+      ui.AddLabel(shell, parent, calendarText("SEASON_CALENDAR_DATE_UNAVAILABLE",
+        "Calendar date unavailable: ") .. tostring(reason), true); return
+    end
+    frame.calendarStates[selected.seasonId] = state
+  end
+  local seasonId = selected.seasonId
+  local function code(value)
+    return type(value) == "string" and value:match("^[%w_%-]+$") and value or "UNKNOWN_ERROR"
+  end
+  local function choices()
+    local called, result, failure = pcall(service.GetChoices, seasonId)
+    if not called then return nil, "ERROR" end
+    return result, failure
+  end
+  local initial, choiceReason = choices()
+  local function monthForRange(first, last)
+    if type(first) ~= "string" then return nil end
+    local year, month = first:match("^(%d%d%d%d)%-(%d%d)%-")
+    year, month = tonumber(year), tonumber(month)
+    if not year or not month then return nil end
+    for offset = 0, 1 do
+      local candidate = Dibs.RaidCalendar.NavigateMonth(year, month, offset)
+      local grid = candidate and Dibs.RaidCalendar.GetMonthGrid(candidate.year, candidate.month, 1)
+      if grid and grid[1].date == first and grid[42].date == last then return candidate end
+    end
+  end
+  local function projection(first, last)
+    local month = monthForRange(first, last)
+    if not month then frame.calendarFailure = "INVALID_RANGE"; return { status = "error" } end
+    local currentChoices, choiceFailure = choices()
+    local called, rows, failure = pcall(service.ProjectMonth, seasonId, month.year, month.month, 1)
+    if not called then rows, failure = nil, "ERROR" end
+    if not currentChoices or not rows then
+      local why = not currentChoices and choiceFailure or failure
+      frame.calendarFailure = code(why)
+      if choiceFailure == "CALENDAR_NOT_INITIALIZED" and failure == "CALENDAR_NOT_INITIALIZED" then
+        return { status = "missing" }
+      end
+      return { status = "error" }
+    end
+    frame.calendarFailure = nil
+    local occurrences = {}
+    for _, row in ipairs(rows) do
+      occurrences[#occurrences + 1] = {
+        date = row.date, groupLabel = currentChoices.groups[row.groupId],
+        instanceLabel = currentChoices.instances[row.instanceId],
+        timeLabel = tostring(row.time or calendarText("SEASON_CALENDAR_UNKNOWN", "Unknown")) .. " ("
+          .. tostring(row.timeBasis or calendarText("SEASON_CALENDAR_UNKNOWN", "Unknown")) .. ")",
+        difficultyLabel = row.difficulty,
+      }
+    end
+    return { status = "ready", timeBasis = calendarText("SEASON_CALENDAR_PER_SESSION_TIME_BASIS",
+      "Shown per session; no conversion"), occurrences = occurrences }
+  end
+  local function shortName(name)
+    if type(name) ~= "string" or not name:match("%S") then return nil end
+    if #name <= 60 then return name end
+    local last = 60
+    while last > 0 do
+      local byte = name:byte(last + 1)
+      if not byte or byte < 128 or byte > 191 then break end
+      last = last - 1
+    end
+    return name:sub(1, last) .. "..."
+  end
+  local function eventPage(day, page, size)
+    local target = state.screen == "editor" and state.editTarget
+    local year, month = state.calendar.year, state.calendar.month
+    if target and target.date == day then year, month = target.year, target.month end
+    local grid = Dibs.RaidCalendar.GetMonthGrid(year, month, 1)
+    if not grid then return { status = "error" } end
+    if day < grid[1].date or day > grid[42].date then return { status = "unavailable" } end
+    local status = projection(grid[1].date, grid[42].date)
+    if status.status ~= "ready" then return { status = status.status } end
+    local called, rows = pcall(service.ProjectMonth, seasonId, year, month, 1)
+    if not called or type(rows) ~= "table" then return { status = "error" } end
+    local eventChoices = choices()
+    if not eventChoices or type(eventChoices.groups) ~= "table" or type(eventChoices.instances) ~= "table" then
+      return { status = "error" }
+    end
+    local filtered = {}
+    for _, row in ipairs(rows) do
+      if row.eventId and row.date == day then
+        local group, instance = shortName(eventChoices.groups[row.groupId]), shortName(eventChoices.instances[row.instanceId])
+        if not group or not instance then return { status = "error" } end
+        filtered[#filtered + 1] = { id = row.eventId, revision = row.revision,
+          label = tostring(row.time or calendarText("SEASON_CALENDAR_UNKNOWN", "Unknown")) .. " — " .. group .. " — " .. instance,
+          data = { groupId = row.groupId, instanceId = row.instanceId, date = row.date,
+            time = row.time, timeBasis = row.timeBasis, duration = row.duration, difficulty = row.difficulty } }
+      end
+    end
+    local events = {}
+    for index = (page - 1) * size + 1, math.min(page * size, #filtered) do events[#events + 1] = filtered[index] end
+    return { status = "ready", total = #filtered, events = events }
+  end
+  local function recurringPage(day, page, size)
+    local year, month = state.calendar.year, state.calendar.month
+    local grid = Dibs.RaidCalendar.GetMonthGrid(year, month, 1)
+    if not grid or day < grid[1].date or day > grid[42].date then return { status = "unavailable" } end
+    local current = choices()
+    local called, rows = pcall(service.ProjectSeriesMonth, seasonId, year, month, 1)
+    if not current or not called or type(rows) ~= "table" then return { status = "error" } end
+    local filtered = {}
+    for _, row in ipairs(rows) do
+      if row.date == day then
+        local group, instance = shortName(current.groups[row.groupId]), shortName(current.instances[row.instanceId])
+        if not group or not instance then return { status = "error" } end
+        filtered[#filtered + 1] = { seriesId = row.seriesId, originalDate = row.originalDate,
+          date = row.date, label = row.time .. " — " .. group .. " — " .. instance }
+      end
+    end
+    local items = {}
+    for index = (page - 1) * size + 1, math.min(page * size, #filtered) do items[#items + 1] = filtered[index] end
+    return { status = "ready", total = #filtered, items = items }
+  end
+  local function recurringDetail(seriesId, originalDate)
+    local called, details = pcall(service.GetSeriesDetails, seasonId, seriesId, originalDate)
+    if not called or type(details) ~= "table" then return { status = "unavailable" } end
+    local rule, exception = details.series.data, details.exception
+    if exception and exception.data.cancelled then return { status = "unavailable" } end
+    local effective = exception and exception.data or rule
+    return { status = "ready", guildKey = details.series.guildKey, seasonId = details.series.seasonId,
+      seriesId = seriesId, originalDate = originalDate, seriesRevision = details.series.revision,
+      exceptionState = exception and "present" or "absent", occurrenceRevision = exception and exception.revision or 0,
+      series = rule, occurrence = { groupId = rule.groupId, instanceId = rule.instanceId,
+        date = exception and effective.date or originalDate, time = effective.time, timeBasis = effective.timeBasis,
+        duration = effective.duration, difficulty = effective.difficulty } }
+  end
+  local function submit(kind, id, revision, data, exceptionGuard)
+    if frame.calendarSeasonId ~= seasonId then return false, "SEASON_CHANGED" end
+    local actions = Dibs.ProtectedActions
+    if not actions or type(actions.Execute) ~= "function" then return false, "CALENDAR_UNAVAILABLE" end
+    local result = actions.Execute("season.calendar.write", nil, { seasonId = seasonId,
+      entityType = kind, entityId = id, expectedRevision = revision, data = data, exceptionGuard = exceptionGuard })
+    return result and result.ok == true, result and result.reasonCode or "CALENDAR_ERROR"
+  end
+  if editable then
+    local assignments = Dibs.SeasonCalendarAssignments
+    if state.assignments and state.assignments.pending then frame.calendarAssignmentsMode = true end
+    if frame.calendarAssignmentsMode then
+      localWarning()
+      ui.AddButton(shell, parent, calendarText("SEASON_CALENDAR_ASSIGNMENTS_BACK", "Back to calendar"), function()
+        if state.assignments and state.assignments.pending then return end
+        frame.calendarAssignmentsMode = false
+        frame:Refresh()
+      end)
+      if not assignments or type(assignments.Render) ~= "function"
+        or type(service.GetAssignments) ~= "function" or type(roster.GetOfficerEnrollments) ~= "function" then
+        ui.AddLabel(shell, parent, calendarText("SEASON_CALENDAR_ASSIGNMENTS_UNAVAILABLE", "Assignments unavailable."), true)
+        return
+      end
+      state.assignments = state.assignments or {}
+      local function getAssignmentSnapshot()
+        if frame.calendarSeasonId ~= seasonId then return { status = "stale" } end
+        local current, currentReason = choices()
+        if not current then
+          return { status = currentReason == "CALENDAR_NOT_INITIALIZED" and "missing" or "unavailable" }
+        end
+        local records = service.GetAssignments(seasonId)
+        local enrollments = roster.GetOfficerEnrollments(seasonId)
+        if type(records) ~= "table" or type(enrollments) ~= "table" then return { status = "unavailable" } end
+        local names, rows = {}, {}
+        for _, enrollment in ipairs(enrollments) do
+          if type(enrollment.enrollmentId) ~= "string" or type(enrollment.character) ~= "string" then
+            return { status = "error" }
+          end
+          names[enrollment.enrollmentId] = enrollment.character
+        end
+        for _, record in ipairs(records) do
+          rows[#rows + 1] = { id = record.id, revision = record.revision,
+            groupId = record.data.groupId, enrollmentId = record.data.enrollmentId, active = record.data.active }
+        end
+        return { status = "ready", groups = current.groups, enrollments = names, assignments = rows }
+      end
+      local function submitAssignment(operation)
+        return submit("ASSIGNMENT", operation.entityId, operation.expectedRevision, operation.data)
+      end
+      local rendered = assignments.Render(shell, parent, state.assignments, {
+        getSnapshot = getAssignmentSnapshot, onRefresh = function() frame:Refresh() end,
+        onCreate = submitAssignment, onSetActive = submitAssignment,
+      })
+      if not rendered then
+        ui.AddLabel(shell, parent, calendarText("SEASON_CALENDAR_ASSIGNMENTS_UNAVAILABLE", "Assignments unavailable."), true)
+      end
+      return
+    end
+    ui.AddButton(shell, parent, calendarText("SEASON_CALENDAR_ASSIGNMENTS_TITLE", "Group assignments"), function()
+      if state.pending or (state.editor and state.editor.pending) then return end
+      frame.calendarAssignmentsMode = true
+      frame:Refresh()
+    end)
+  end
+  local options = { groups = initial and initial.groups or {}, instances = initial and initial.instances or {},
+    getProjection = projection, getEventPage = eventPage, onRefresh = function() frame:Refresh() end }
+  if editable then
+    options.onCreateGroup = function(name) return submit("GROUP", nil, 0, { name = name }) end
+    options.onCreateInstance = function(name) return submit("INSTANCE", nil, 0, { name = name }) end
+    options.onCreateEvent = function(data) return submit("EVENT", nil, 0, data) end
+    options.onCreateSeries = function(data) return submit("SERIES", nil, 0, data) end
+    options.onEditEvent = function(id, revision, data) return submit("EVENT", id, revision, data) end
+    options.onCancelEvent = function(id, revision) return submit("EVENT_CANCEL", id, revision, {}) end
+    if type(service.ProjectSeriesMonth) == "function" and type(service.GetSeriesDetails) == "function" then
+      options.getRecurringPage, options.getRecurringDetail = recurringPage, recurringDetail
+      options.onEditOccurrence = function(request)
+        if frame.calendarSeasonId ~= request.seasonId or type(Dibs.GetGuildKey) ~= "function"
+          or Dibs.GetGuildKey() ~= request.guildKey then
+          return false, "GUILD_SCOPE_CHANGED"
+        end
+        local data = { seriesId = request.seriesId, seriesRevision = request.seriesRevision,
+          originalDate = request.originalDate, cancelled = false, date = request.data.date,
+          time = request.data.time, timeBasis = request.data.timeBasis,
+          duration = request.data.duration, difficulty = request.data.difficulty }
+        return submit("OCCURRENCE", request.seriesId .. "#" .. request.originalDate, request.occurrenceRevision, data)
+      end
+      local function editSeries(request, future)
+        if frame.calendarSeasonId ~= request.seasonId or type(Dibs.GetGuildKey) ~= "function"
+          or Dibs.GetGuildKey() ~= request.guildKey then return false, "GUILD_SCOPE_CHANGED" end
+        local guard = { seriesId = request.seriesId, originalDate = request.originalDate,
+          expectedRevision = request.occurrenceRevision }
+        local data = future and { cutDate = request.originalDate, successor = request.data } or request.data
+        return submit(future and "SERIES_FUTURE" or "SERIES", request.seriesId, request.seriesRevision, data, guard)
+      end
+      options.onEditFuture = function(request) return editSeries(request, true) end
+      options.onEditSeries = function(request) return editSeries(request, false) end
+    end
+  end
+  local rendered, renderReason
+  if editable then rendered, renderReason = Dibs.SeasonCalendarController.Render(shell, parent, state, options)
+  else rendered, renderReason = Dibs.SeasonCalendarView.Render(shell, parent, state.calendar, options) end
+  if not rendered then ui.AddLabel(shell, parent, calendarText("SEASON_CALENDAR_UNAVAILABLE_REASON",
+    "Calendar unavailable: ") .. code(renderReason), true) end
+  if frame.calendarFailure then ui.AddLabel(shell, parent, calendarText("SEASON_CALENDAR_STATUS",
+    "Calendar status: ") .. frame.calendarFailure, true)
+  elseif not initial and choiceReason then ui.AddLabel(shell, parent, calendarText("SEASON_CALENDAR_STATUS",
+    "Calendar status: ") .. code(choiceReason), true) end
+end
+
 function Dibs.PlayerUI.RenderSeasonIdentity(shell, parent, frame, season)
   local ui, labels, service = Dibs.AceGUI, Dibs.L or {}, Dibs.SeasonalRoster
   ui.AddHeader(shell, parent, labels.SEASONAL_ROSTER_IDENTITY)
@@ -272,6 +632,7 @@ local PLAYER_NAV_TREE = {
   { text = helpText.PLAYER_NAV_HISTORY or "History", value = "history" },
   { text = helpText.PLAYER_VAULT_TITLE or "Great Vault", value = "vault" },
   { text = (Dibs.L or {}).PLAYER_NAV_SEASONAL_ROSTER or "Raid Roster", value = "seasonal-roster", module = "seasonalRoster" },
+  { text = (Dibs.L or {}).SEASON_CALENDAR_TITLE or "Season calendar", value = "season-calendar", module = "seasonalRoster" },
   { text = helpText.MINIMAP_SETTINGS_NAV or "Preferences", value = "preferences" },
   { text = helpText.PLAYER_NAV_DIAGNOSTICS or "Diagnostics", value = "diagnostics" },
 }
@@ -296,7 +657,7 @@ function Dibs.PlayerUI.GetNavigation()
         visible = dependencies.seasonConfigured and dependencies.ranksPublished and dependencies.ledgerReady
       elseif entry.value == "requests" then visible = routes.disputes == true
       elseif entry.value == "history" then visible = access.preservedHistory == true or dependencies.ledgerReady == true
-      elseif entry.value == "seasonal-roster" then
+      elseif entry.value == "seasonal-roster" or entry.value == "season-calendar" then
         visible = routes.seasonalRoster == true and (dependencies.rosterConfigured == true or access.preservedHistory == true)
       elseif entry.value == "vault" then visible = access.foundationReady == true or routes.vault == true end
     end
@@ -1895,6 +2256,12 @@ local function createAceWindow()
     end
     if self.playerTab == "vault" then
       renderVaultHistory(shell, tabs, self, playerContentWidthHint())
+      finishLayoutBatch()
+      return
+    end
+    if self.playerTab == "season-calendar" then
+      local page = Dibs.AceGUI.AddScrollableList(shell, tabs, 600) or tabs
+      Dibs.PlayerUI.RenderSeasonCalendar(shell, page, self, false)
       finishLayoutBatch()
       return
     end

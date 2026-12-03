@@ -8,7 +8,7 @@ Navigation labels are localized, and disabled modules can hide their pages.
 Screenshot paths marked pending identify missing Retail captures, not delivered
 images or proof of current-client validation.
 
-### Operational consolidation — 0.9.0 candidate
+### Operational consolidation — 0.9.1-dev.1 candidate
 
 The dashboard shows service state and a contextual next action before activity and
 statistics. “Season available” is a data-availability statement, not a guarantee of
@@ -24,7 +24,7 @@ authority decision. Actual Retail interaction remains unverified (N16–N18).
 
 ## Purpose and limits
 
-### Progressive setup — 0.9.0 candidate
+### Progressive setup — 0.9.1-dev.1 candidate
 
 A fresh guild installation exposes only **Guided Setup**. Choose a profile,
 review changes and configure the guild foundation with the required permissions;
@@ -60,6 +60,22 @@ raid nights, promotion rules or allocations. Invalid input stays on Configure.
 The result links to Seasonal Roster for review; publishing, opening registration
 and activating remain explicit steps. Existing raid seasons are preserved, and a
 disabled Seasonal Roster module is not enabled by this action.
+
+### Season calendar — local trial
+
+In **Season calendar**, select a season to inspect locally stored calendar data.
+Historical raid nights appear separately, read-only.
+
+**Data stays on this client and is not synchronized.** Other players will not
+automatically see this calendar. Calendar edits and delegation are unavailable:
+the current guild roster cannot prove that administrative authority is fresh.
+Check overlaps and season boundaries yourself; this trial does not check them. Large calendars
+may consume substantial memory. Retail validation is pending; do not use this as the guild's
+authoritative calendar.
+
+A full backup restore is refused if the calendar and seasonal roster histories or
+references are incompatible. A full import cannot replace the roster with a
+different one while a local calendar exists. Review both before recovery.
 
 Real-client checks: [N01–N12](../audits/0.8.12-TESTS-RETAIL-FR.md).
 

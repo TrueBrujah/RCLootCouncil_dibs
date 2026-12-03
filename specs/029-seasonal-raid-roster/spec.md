@@ -31,7 +31,93 @@
 - La réconciliation de saison est distincte du rapprochement Main/Alt des soldes historiques. Elle compare les participants approuvés à l’allocation de cette saison, montre un aperçu avant écriture et ne réécrit jamais les transactions existantes.
 - Une saison brouillon n’est pas active. L’activation associe le roster approuvé et sa révision aux règles, allocations et ledger du même `seasonId`; un échec ne doit pas laisser un état partiellement actif.
 
+### Session 2026-12-01 — calendrier saisonnier et délégation limitée
+
+- Le calendrier est propre à Dibs et présente une vue mensuelle; il ne crée ni ne
+  modifie automatiquement les événements du calendrier Blizzard.
+- Une saison peut contenir plusieurs groupes et instances. Un groupe peut jouer
+  plusieurs instances et plusieurs groupes peuvent jouer la même instance. Les
+  inscriptions demeurent saisonnières; les responsables répartissent ensuite les
+  participants. Les événements simultanés sont permis, sans blocage de chevauchement.
+- Les séances peuvent être ponctuelles ou hebdomadaires récurrentes; chacune
+  indique sa date, son heure, sa durée, son instance, son groupe et sa difficulté.
+  La modification d'une série propose cette séance, les séances futures ou toute
+  la série. La date de fin de saison demeure facultative.
+- Le GM peut désigner des responsables non officiers par raid ou groupe. Ils
+  peuvent uniquement gérer l'horaire et les affectations des entités désignées;
+  ils n'acquièrent aucun droit sur le ledger, les comptes Dibs, les inscriptions,
+  les autres groupes, les règles ni le cycle de vie de la saison.
+- L'utilisateur a expressément approuvé le 2026-12-01 l'exception opérationnelle
+  limitée au principe XI de la constitution; elle ne modifie pas les droits de
+  gestion Dibs. La réception synchronisée revalide l'auteur et la portée.
+
+### Calendrier saisonnier — exigences approuvées
+
+- **FR-059**: Les membres MUST pouvoir consulter un calendrier mensuel de la
+  saison, naviguer entre les mois et voir pour chaque séance son groupe, son
+  instance, sa date, son heure et sa difficulté. Une journée sans séance et un
+  calendrier indisponible MUST être distingués. Pour un horaire historique
+  dépourvu de groupe ou d'instance, ces champs MUST être signalés comme inconnus
+  plutôt qu'inventés.
+- **FR-060**: Un GM/officier autorisé et les responsables délégués dans leur
+  portée MUST pouvoir créer et modifier des séances ponctuelles et des séries
+  hebdomadaires. Deux séances MAY avoir la même date et la même heure; aucun
+  chevauchement ne MUST bloquer leur enregistrement.
+- **FR-061**: Modifier une série MUST proposer les portées « cette séance »,
+  « cette séance et les suivantes » et « toute la série ». Les exceptions
+  individuelles et les séances antérieures MUST rester identifiables; une
+  modification ne MUST NOT les effacer silencieusement.
+- **FR-062**: Les groupes, instances, séries et séances MUST posséder des
+  identités stables et rester liés à leur saison. Un groupe MAY être associé à
+  plusieurs instances et une instance à plusieurs groupes. Les affectations ne
+  modifient pas l'inscription saisonnière ni l'éligibilité ou le solde Dibs.
+- **FR-063**: Seul le GM actuel MUST pouvoir accorder ou révoquer une délégation
+  opérationnelle explicite. À chaque écriture et réception, l'identité réelle,
+  la guilde, la saison, la portée et l'autorisation courante MUST être vérifiées.
+  Une autorité inconnue, périmée ou hors portée MUST être refusée.
+- **FR-064**: Les délégués MUST NOT modifier les inscriptions, statuts,
+  attributions Dibs, règles de guilde, transactions, autorisations, calendrier
+  d'un autre groupe ou cycle de vie de la saison. Les décisions antérieures,
+  comptes et historiques MUST rester inchangés.
+- **FR-065**: La synchronisation MUST détecter les révisions périmées, branches
+  concurrentes, clients incompatibles et dépendances manquantes; elle MUST
+  préserver les données locales et signaler explicitement les conflits au lieu
+  d'écraser silencieusement une modification.
+- **FR-066**: Les saisons et horaires historiques MUST rester lisibles et
+  inchangés. Leur présentation en calendrier MUST NOT inventer de groupe,
+  responsable, participant ou instance; toute migration MUST être non destructive
+  et réexécutable.
+- **FR-067**: La saisie MUST distinguer dates invalides, fuseau utilisé et états
+  de sauvegarde. Les occurrences MUST être produites de façon bornée pour la
+  période affichée, y compris si la saison n'a aucune date de fin.
+- **FR-068**: L'interface de préparation MUST guider un GM novice avec des
+  explications simples, un récapitulatif et une sauvegarde explicite. Sauvegarder
+  un brouillon MUST NOT ouvrir les inscriptions, publier les règles, activer la
+  saison ou modifier un ledger.
+
 ## User Scenarios & Testing *(mandatory)*
+
+### User Story 9 — Calendrier de saison et responsables (Priority: P1)
+
+Comme GM, responsable ou joueur, je veux voir les raids sur un calendrier mensuel
+et gérer uniquement les séances qui relèvent de mon autorité.
+
+**Independent Test**: Dans une saison synthétique, créer deux groupes et une
+instance commune, planifier au même moment une séance ponctuelle et une série,
+puis modifier une occurrence sans changer les autres ni les données Dibs.
+
+1. **Given** deux groupes autorisés au même horaire, **When** leurs séances sont
+   enregistrées, **Then** les deux apparaissent séparément le jour concerné.
+2. **Given** une série hebdomadaire, **When** une occurrence est déplacée,
+   **Then** sa date d'origine reste identifiable et les autres restent inchangées.
+3. **Given** un responsable désigné par le GM, **When** il modifie son groupe,
+   **Then** l'action est auditée; une écriture hors portée ou après révocation
+   est refusée localement et à la réception.
+4. **Given** des modifications concurrentes ou une version incompatible,
+   **When** la synchronisation ne peut pas les concilier, **Then** les données
+   existantes sont conservées et le conflit est visible.
+5. **Given** une ancienne saison avec un horaire historique, **When** un client
+   mis à jour l'ouvre, **Then** l'horaire demeure lisible sans inventer d'équipe.
 
 ### Approved guild-neutral configuration revision — 2026-11-15
 
@@ -48,8 +134,9 @@
   remain supported without migration.
   Each scheduled night may independently specify Normal, Heroic or Mythic, or leave
   the difficulty unspecified. Existing schedules without difficulty data MUST remain
-  valid. Preserve per-entry duration/time zone, service validation and the seven-entry
-  bound. Adding/editing UI rows must not publish or activate a season.
+  valid. Preserve per-entry duration/time zone and service validation. The seven-entry
+  bound remains applicable to the legacy schedule; FR-059–FR-068 define the separate
+  calendar model. Adding/editing UI rows must not publish or activate a season.
 
 ### Approved season presentation redesign — 2026-11-16
 
@@ -235,7 +322,7 @@ Comme GM/officier autorisé, je veux comparer l’allocation attendue au ledger 
 - **FR-007**: Le produit MUST NOT inférer une relation Main/Alt depuis une ressemblance de nom, de classe ou une identité Battle.net non accessible à l’addon.
 - **FR-008**: Le joueur MUST pouvoir consulter la liste des inscrits en lecture seule, avec les seules informations de roster nécessaires à la préparation de la saison.
 - **FR-009**: Le produit MUST fournir aux GM et officiers autorisés une interface de gestion distincte de la vue joueur pour examiner, corriger, retirer ou annuler les inscriptions et voir les détails administratifs pertinents.
-- **FR-010**: Les écritures de gestion MUST vérifier l’identité et le rôle GM/officier réels dans la guilde courante selon le système de permissions existant; chef de raid, assistant, autorité de butin ou conseil RCLootCouncil ne MUST NOT accorder ce droit.
+- **FR-010**: Les écritures de gestion MUST vérifier l’identité et le rôle GM/officier réels dans la guilde courante selon le système de permissions existant; chef de raid, assistant, autorité de butin ou conseil RCLootCouncil ne MUST NOT accorder ce droit. La délégation opérationnelle limitée du calendrier suit exclusivement FR-063 et FR-064.
 - **FR-011**: L’autorisation administrative MUST échouer si le roster de guilde est absent, périmé ou ambigu.
 - **FR-012**: Chaque saison, inscription, relation Main/Alt, demande de changement et décision administrative MUST posséder une identité stable et conserver un historique traçable des créations, modifications, approbations, rejets, retraits et annulations.
 - **FR-013**: Les statistiques MUST présenter la composition des inscriptions par rôle, classe, type d’armure et catégorie de roster, selon les options configurées dans la saison.

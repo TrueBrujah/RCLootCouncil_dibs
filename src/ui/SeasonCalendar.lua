@@ -1,4 +1,4 @@
--- Unmounted, read-only Midnight component; load after RaidCalendar and AceGUI.
+-- Read-only Midnight component; load after RaidCalendar and AceGUI.
 -- Public namespace: Dibs.SeasonCalendarView (never the SeasonCalendar service).
 -- Render(shell, parent, state, options) owns only state.year/month/selectedDate/page.
 -- The caller owns/reuses state, releases the old parent's children, and rerenders

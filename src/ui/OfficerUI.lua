@@ -1054,6 +1054,7 @@ local OFFICER_NAV_TREE = {
   { section = "GUILD SETUP", text = "Guild Setup Checks", labelKey = "OFFICER_NAV_GUILD_SETUP_CHECKS_LABEL", value = "guildSetup" },
   { section = "GUILD SETUP", text = "Guild Ledgers", labelKey = "OFFICER_NAV_GUILD_LEDGERS_LABEL", value = "installation" },
   { section = "GUILD SETUP", text = "Seasonal Roster", labelKey = "OFFICER_NAV_SEASONAL_ROSTER_LABEL", value = "seasonalRoster", module = "seasonalRoster" },
+  { section = "GUILD SETUP", text = "Season calendar", labelKey = "SEASON_CALENDAR_TITLE", value = "seasonCalendar", module = "seasonalRoster" },
   { section = "DIBS", text = "Automatic Dibs", value = "automaticDibs" },
   { section = "DIBS", text = "Dibs Administration", value = "dibsAdmin" },
   { section = "DIBS", text = "History", value = "history" },
@@ -1110,7 +1111,7 @@ local function getOfficerNavigationTree(dbOverride, access)
     and Dibs.Wizard.GetNavigationAccess(nil, dbOverride)) or { routes = { wizard = true } }
   for _, entry in ipairs(OFFICER_NAV_TREE) do
     if ((entry.value ~= "developer" and entry.value ~= "debug") or developerEnabled)
-      and access.routes[entry.value] == true
+      and access.routes[entry.value == "seasonCalendar" and "seasonalRoster" or entry.value] == true
       and (entry.value == "seasonalRoster" or moduleEnabled(entry.module, dbOverride)) then
       table.insert(tree, { section = entry.section, text = labels[entry.labelKey] or entry.text, value = entry.value })
     end
@@ -1152,7 +1153,7 @@ end
 local function officerRouteVisible(route, dbOverride, access)
   access = access or (Dibs.Wizard and Dibs.Wizard.GetNavigationAccess
     and Dibs.Wizard.GetNavigationAccess(nil, dbOverride)) or { routes = { wizard = true } }
-  if not access.routes[route] then return false end
+  if not access.routes[route == "seasonCalendar" and "seasonalRoster" or route] then return false end
   if route == "developer" or route == "debug" then
     if Dibs.DeveloperMode and Dibs.DeveloperMode.IsEnabled then
       if Dibs.DeveloperMode.IsEnabled() == true then return true end
@@ -6941,11 +6942,11 @@ local function createAceWindow(initialRoute, deferInitialRender)
     end
     local routeModules = {
       disputes = "requests", preDibs = "preDibs", preDibRequests = "preDibs", announcements = "announcements",
-      integration = "rclootcouncil", eligibility = "lootEligibility", seasonalRoster = "seasonalRoster",
+      integration = "rclootcouncil", eligibility = "lootEligibility", seasonalRoster = "seasonalRoster", seasonCalendar = "seasonalRoster",
     }
     local disabledModule = routeModules[self.activeTab]
     if disabledModule and not moduleEnabled(disabledModule, routeDB) then
-      if disabledModule == "seasonalRoster" then
+      if disabledModule == "seasonalRoster" and self.activeTab == "seasonalRoster" then
         Dibs.OfficerUI.RenderPreservedSeasonHistory(shell, tabs, self)
         return
       end
@@ -6960,7 +6961,7 @@ local function createAceWindow(initialRoute, deferInitialRender)
       or self.activeTab == "eligibility" or self.activeTab == "preDibs"
       or self.activeTab == "announcements" or self.activeTab == "settings"
       or self.activeTab == "modules" or self.activeTab == "diagnostics"
-      or self.activeTab == "seasonalRoster"
+      or self.activeTab == "seasonalRoster" or self.activeTab == "seasonCalendar"
     if routeNeedsScroll then
       local routeScroll = Dibs.AceGUI.AddScrollableList(shell, tabs, 680)
       if routeScroll then
@@ -6982,6 +6983,10 @@ local function createAceWindow(initialRoute, deferInitialRender)
     routeTitles.setup = (Dibs.L and Dibs.L.DOC_SETUP_ASSISTANT_LABEL) or "Raid Readiness"
     if self.activeTab == "statistics" then
       renderStatisticsPage(self, currentId, tabs, routeDB)
+      return
+    end
+    if self.activeTab == "seasonCalendar" then
+      Dibs.PlayerUI.RenderSeasonCalendar(shell, tabs, self, true)
       return
     end
     if self.activeTab == "seasonalRoster" then

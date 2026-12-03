@@ -1,5 +1,7 @@
 # Public Roadmap
 
+Le candidat source actuel est **0.9.1-dev.1** ; les statuts historiques ci-dessous ne certifient pas ce candidat.
+
 Revue documentaire : 2026-10-16. Cette page distingue le code implemente,
 les validations Retail restantes et les idees non approuvees. Un statut termine
 ne signifie pas une certification Retail ni une publication de tous les

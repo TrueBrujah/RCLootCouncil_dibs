@@ -5,6 +5,46 @@
 
 ## Decisions
 
+### Calendar and delegated operations — 2026-12-01
+
+**Decision**: Implement a Dibs-owned monthly calendar, separate calendar records
+and explicit GM-issued scoped operational delegations. Retain the existing
+seasonal signup and legacy weekly schedule without automatic conversion. Permit
+simultaneous events, and distinguish occurrence, future-series and whole-series
+edits. Apply calendar authority and scope at both mutation and receipt.
+
+**Rationale**: The existing schedule is limited to seven weekly entries and
+rejects identical day/time keys. Existing guild-wide season permissions and
+sync cannot safely represent scoped delegates. Blizzard's calendar does not
+provide an already verified mapping to the Dibs season and authority contracts.
+
+**Alternatives considered**: Store every event in `raidSchedule` (breaks its
+legacy bounds and semantics); rely on Blizzard calendar events as authority
+(permission and integration limitations); accept claimed sender roles or
+last-write-wins (unsafe); materialize an endless recurrence (unbounded memory).
+All are rejected.
+
+**Time basis**: Store calendar date and wall-clock time with an explicit basis.
+The existing time-zone text is descriptive rather than a verified conversion
+engine, so the interface must not claim automatic time-zone/DST conversion.
+Retail validation remains required.
+
+**Delegation freshness**: Require a verified current GM to serialize delegated
+proposals and directly attest commits and catch-up. With no signatures or
+online trusted authority, an offline client cannot prove that a grant has not
+been revoked. Pending work must remain pending when that verification is
+unavailable; accepting cached grants or trusting relayed claimed authors was
+rejected. This deliberately sacrifices offline write availability, not data.
+
+**Roster freshness limitation**: Blizzard's generated
+[GuildInfo API documentation](https://raw.githubusercontent.com/Gethe/wow-ui-source/live/Interface/AddOns/Blizzard_APIDocumentationGenerated/GuildInfoDocumentation.lua)
+does not document a request identifier, revision, or freshness guarantee for
+`C_GuildInfo.GuildRoster` and `GUILD_ROSTER_UPDATE`. A local roster refresh or
+an arbitrary update event therefore does not prove that a sender remains GM.
+No documented correlation was found in the cited source; this does not prove
+that every possible future client lacks one. Until a verifiable freshness
+mechanism is established, delegated remote acceptance must remain unavailable.
+
 ### Canonical season identity
 
 **Decision**: Use one functional `seasonId` for the raid season. Keep season catalog, enrollment, rank allocation, and ledger records in their current owning modules when separation helps bounded transfers, but every record and activation manifest references the same canonical ID.

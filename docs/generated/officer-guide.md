@@ -3,7 +3,7 @@ DO NOT EDIT MANUALLY.
 
 # Officer Documentation Reference
 
-Addon version: 0.9.0
+Addon version: 0.9.1-dev.1
 
 ## Guild Ledger status
 

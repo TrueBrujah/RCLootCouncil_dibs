@@ -3,7 +3,7 @@ DO NOT EDIT MANUALLY.
 
 # Developer Documentation Reference
 
-Addon version: 0.9.0
+Addon version: 0.9.1-dev.1
 
 ## Guild Ledger status
 
@@ -52,7 +52,7 @@ Source: [src/modules/Installation.lua:463](../../src/modules/Installation.lua#L4
 
 Scope: `guild-season` | Audit: `true` | Reason required: `true`
 Permission: `ledger.adjust`
-Source: [src/modules/ProtectedActions.lua:283](../../src/modules/ProtectedActions.lua#L283) - `executeLedgerAdjust`
+Source: [src/modules/ProtectedActions.lua:284](../../src/modules/ProtectedActions.lua#L284) - `executeLedgerAdjust`
 
 ## Adjustment reason
 
@@ -101,7 +101,7 @@ Source: [src/modules/Ledger.lua:1870](../../src/modules/Ledger.lua#L1870) - `Led
 **Francais:** Indique si une categorie de butin peut utiliser les Dibs selon la politique active, et pourquoi elle est bloquee ou a verifier.
 
 Scope: `guild-season` | Audit: `false` | Reason required: `false`
-Source: [src/ui/OfficerUI.lua:1451](../../src/ui/OfficerUI.lua#L1451) - `Dibs.OfficerUI.GetEligibilityProjection`
+Source: [src/ui/OfficerUI.lua:1452](../../src/ui/OfficerUI.lua#L1452) - `Dibs.OfficerUI.GetEligibilityProjection`
 
 ## Request audit timeline
 
@@ -149,7 +149,7 @@ Source: [src/modules/Readiness.lua:226](../../src/modules/Readiness.lua#L226) - 
 **Francais:** Indique si vos informations Dibs personnelles sont disponibles. Si certaines fonctions sont limitees ou indisponibles, reessayez plus tard ou contactez un officier; RCLootCouncil est optionnel et le mode Standalone peut rester disponible.
 
 Scope: `guild` | Audit: `false` | Reason required: `false`
-Source: [src/ui/PlayerUI.lua:660](../../src/ui/PlayerUI.lua#L660) - `Dibs.PlayerUI.GetStatusPresentation`
+Source: [src/ui/PlayerUI.lua:1021](../../src/ui/PlayerUI.lua#L1021) - `Dibs.PlayerUI.GetStatusPresentation`
 
 ## Announcement channels
 
@@ -198,7 +198,7 @@ Source: [src/modules/PreDibs.lua:814](../../src/modules/PreDibs.lua#L814) - `Dib
 
 Scope: `guild-season` | Audit: `false` | Reason required: `false`
 Permission: `rank.set`
-Source: [src/modules/ProtectedActions.lua:157](../../src/modules/ProtectedActions.lua#L157) - `executeRankSet`
+Source: [src/modules/ProtectedActions.lua:158](../../src/modules/ProtectedActions.lua#L158) - `executeRankSet`
 
 ## Rank Allocation Reconciliation
 
@@ -211,7 +211,7 @@ Source: [src/modules/ProtectedActions.lua:157](../../src/modules/ProtectedAction
 
 Scope: `guild-season` | Audit: `true` | Reason required: `true`
 Permission: `rank.reconcile`
-Source: [src/modules/ProtectedActions.lua:184](../../src/modules/ProtectedActions.lua#L184) - `executeRankReconcile`
+Source: [src/modules/ProtectedActions.lua:185](../../src/modules/ProtectedActions.lua#L185) - `executeRankReconcile`
 
 ## RCLootCouncil history review
 
@@ -286,7 +286,7 @@ Source: [src/modules/Governance.lua:549](../../src/modules/Governance.lua#L549) 
 **Reference technique:** Page Synchronisation : Reparer la synchronisation et Verifier de nouveau localement; Reparer le pair ou Resynchroniser la guilde (GM/Officier). Forcer la remise a zero efface seulement un indicateur local.
 
 Scope: `guild` | Audit: `false` | Reason required: `false`
-Source: [src/modules/SyncV2.lua:516](../../src/modules/SyncV2.lua#L516) - `Sync.RepairGuild`
+Source: [src/modules/SyncV2.lua:520](../../src/modules/SyncV2.lua#L520) - `Sync.RepairGuild`
 
 ## Synchronization peer status
 
@@ -298,7 +298,7 @@ Source: [src/modules/SyncV2.lua:516](../../src/modules/SyncV2.lua#L516) - `Sync.
 **Francais:** L'etat d'un membre depend de sa derniere reponse observee; un joueur absent ou sans reponse peut afficher des donnees de synchronisation anciennes.
 
 Scope: `guild` | Audit: `false` | Reason required: `false`
-Source: [src/modules/SyncV2.lua:641](../../src/modules/SyncV2.lua#L641) - `Sync.GetPeerStatuses`
+Source: [src/modules/SyncV2.lua:645](../../src/modules/SyncV2.lua#L645) - `Sync.GetPeerStatuses`
 
 ## SyncV2 Protocol State
 
@@ -313,7 +313,7 @@ Source: [src/modules/SyncV2.lua:641](../../src/modules/SyncV2.lua#L641) - `Sync.
 **Reference technique:** SyncV2 peut indiquer LEGACY_LOCAL avant le changement, CUTOVER_PREPARED pendant la preparation de compatibilite des ecrivains, ou V2_ENFORCED apres activation approuvee. ledgerEpoch identifie la generation active du registre canonique; legacyBaselineHash identifie la base historique approuvee.
 
 Scope: `guild` | Audit: `false` | Reason required: `false`
-Source: [src/modules/SyncV2.lua:1259](../../src/modules/SyncV2.lua#L1259) - `Sync.SetProtocolState`
+Source: [src/modules/SyncV2.lua:1263](../../src/modules/SyncV2.lua#L1263) - `Sync.SetProtocolState`
 
 ## Raid Relay service
 
@@ -352,7 +352,7 @@ Source: [src/modules/RaidRelay.lua:105](../../src/modules/RaidRelay.lua#L105) - 
 **Reference technique:** Page Synchronisation : Reparer la synchronisation et Verifier de nouveau localement; Reparer le pair ou Resynchroniser la guilde (GM/Officier). Forcer la remise a zero efface seulement un indicateur local.
 
 Scope: `character-local` | Audit: `false` | Reason required: `false`
-Source: [src/modules/SyncV2.lua:4019](../../src/modules/SyncV2.lua#L4019) - `Sync.RequestResync`
+Source: [src/modules/SyncV2.lua:4148](../../src/modules/SyncV2.lua#L4148) - `Sync.RequestResync`
 
 ## Synchronization
 
@@ -364,4 +364,4 @@ Source: [src/modules/SyncV2.lua:4019](../../src/modules/SyncV2.lua#L4019) - `Syn
 **Francais:** Indique si ce client peut echanger l'etat Dibs actuel de la guilde. Un client indisponible ou en retard peut ne pas appliquer les mises a jour canoniques.
 
 Scope: `guild` | Audit: `false` | Reason required: `false`
-Source: [src/modules/SyncV2.lua:556](../../src/modules/SyncV2.lua#L556) - `Sync.GetStatus`
+Source: [src/modules/SyncV2.lua:560](../../src/modules/SyncV2.lua#L560) - `Sync.GetStatus`

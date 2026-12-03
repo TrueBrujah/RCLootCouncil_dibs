@@ -9,7 +9,7 @@ manquantes ; ils ne constituent pas une validation du client actuel.
 
 ## A quoi sert Dibs ?
 
-### Consolidation de la gestion — candidat 0.9.0
+### Consolidation de la gestion — candidat 0.9.1-dev.1
 
 Le tableau de bord présente d’abord l’état des services et une prochaine action,
 puis l’activité et les statistiques. « Saison disponible » décrit la disponibilité
@@ -25,7 +25,7 @@ Les sauvegardes locales partagent les fichiers SavedVariables : conserver une
 copie indépendante avant nettoyage. La récupération externe vierge n’est pas
 encore un parcours complet autorisé. Vérifications Retail : N16–N18.
 
-### Première installation et menus progressifs — candidat 0.9.0
+### Première installation et menus progressifs — candidat 0.9.1-dev.1
 
 Une nouvelle installation montre uniquement **Guided Setup**. Choisissez un
 profil, examinez les changements puis configurez la fondation de guilde avec les
@@ -91,6 +91,24 @@ Dibs n'est deviné. Une saisie invalide reste dans Configurer. Le résultat prop
 d'ouvrir le roster saisonnier : publication, ouverture des inscriptions et
 activation restent explicites. Les saisons existantes sont conservées; un module
 de roster désactivé ne sera pas activé par ce parcours.
+
+### Calendrier de saison — essai local
+
+Dans **Calendrier de saison**, choisissez une saison pour consulter les données
+locales. Les horaires historiques sont affichés séparément en lecture seule.
+
+**Attention : les données restent sur ce client et ne sont pas synchronisées.**
+Les autres joueurs ne verront pas automatiquement ce calendrier. Les modifications
+et la délégation sont indisponibles : le roster de guilde ne permet pas de prouver
+que l'autorité administrative est à jour. Vérifiez les chevauchements et les dates de la saison :
+ce parcours ne les contrôle pas encore. Il n'a pas encore été validé dans WoW
+Retail ; un calendrier volumineux peut consommer beaucoup de mémoire. Ne
+l'utilisez pas comme calendrier de guilde de référence.
+
+Une restauration complète est refusée si les historiques ou références du
+calendrier et du roster saisonnier sont incompatibles. Examinez les deux avant
+de tenter une récupération. Une importation complète ne peut pas remplacer le
+roster par un autre tant qu'un calendrier local existe.
 
 ## 2. Premiere configuration
 

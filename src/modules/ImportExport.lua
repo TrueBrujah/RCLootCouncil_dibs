@@ -378,6 +378,17 @@ local function sameCanonicalValue(first, second, seen)
   return true
 end
 
+local function validateCalendarImport(payload, db)
+  if payload.seasonCalendar ~= nil then return nil, "CALENDAR_IMPORT_UNAVAILABLE" end
+  if db.seasonCalendar == nil or payload.seasonalRoster == nil then return true end
+  if type(db.seasonalRoster) ~= "table" or type(payload.seasonalRoster) ~= "table" then
+    return nil, "CALENDAR_IMPORT_ROSTER_CONFLICT"
+  end
+  local current, incoming = encodeValue(db.seasonalRoster), encodeValue(payload.seasonalRoster)
+  if not current or not incoming or current ~= incoming then return nil, "CALENDAR_IMPORT_ROSTER_CONFLICT" end
+  return true
+end
+
 -- Import packages are diagnostic/compatibility inputs, never a second writer
 -- for the canonical ledger chain. An operation may be present only when the
 -- exact immutable commit is already in local history; unseen commits require
@@ -469,7 +480,12 @@ function M.Preview(text, targetScope, strategy, actor)
   if package.scope ~= "full" and strategy == "append" then return nil, "INVALID_STRATEGY" end
   if not roleAllowed(targetScope, actor) then return nil, "GUILD_ADMIN_REQUIRED" end
   if package.scope == "full" and package.sourceGuild ~= Dibs.currentGuildKey then return nil, "CROSS_GUILD_FULL_BLOCKED" end
-  local db = Dibs.GetDB(); local current = targetScope == "local" and (db.settings or {}) or db
+  local db = Dibs.GetDB()
+  if package.scope == "full" and type(package.payload) == "table" then
+    local compatible, calendarReason = validateCalendarImport(package.payload, db)
+    if not compatible then return nil, calendarReason end
+  end
+  local current = targetScope == "local" and (db.settings or {}) or db
   local preview = { previewId = Dibs.NewId("preview"), packageId = package.checksum, targetScope = targetScope, strategy = strategy, additions = 0, changes = {}, omissions = {}, conflicts = {}, migrations = {}, sensitiveFields = package.sensitivity == "sensitive" and { "player identities", "ledger history" } or {}, expectedLedgerImpact = { additions = package.scope == "full" and count(package.payload.ledger and package.payload.ledger.transactions or {}) or 0, duplicates = 0 }, createdAt = time(), actor = Dibs.Permissions and Dibs.Permissions.CanonicalPlayerId and Dibs.Permissions.CanonicalPlayerId(actor) or Dibs.GetPlayerName(), decision = "pending" }
   if package.scope == "full" then
     preview.recoveryClass = "LEGACY_DIAGNOSTIC_ONLY"
@@ -593,6 +609,10 @@ function M.Apply(previewId, confirm, reason, actor)
   if not roleAllowed(preview.targetScope, actor) then return nil, "GUILD_ADMIN_REQUIRED" end
   local payload = package and package.payload
   if type(payload) ~= "table" then return nil, "INVALID_PAYLOAD" end
+  if package.scope == "full" then
+    local compatible, calendarReason = validateCalendarImport(payload, db)
+    if not compatible then return nil, calendarReason end
+  end
   local mapFields = package.scope == "local" and { "presentation", "profile" }
     or package.scope == "guild" and { "settings", "rankRules", "seasons", "profiles" }
     or { "ledger", "preDibs", "seasons", "settings", "rankRules", "profiles" }

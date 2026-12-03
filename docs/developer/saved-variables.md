@@ -105,6 +105,20 @@ transactions. `sync` state is always kept. A `guild` restore skips `seasons` onc
 catalog revision has been published. The kept parts are returned in
 `preview.keptLocal`, and sync catches up the remaining gap.
 
+Calendar synchronization and conflict resolution are not yet available. A full
+restore preserves an existing local `seasonCalendar` and reports it in
+`keptLocal`; when no local calendar exists, it restores the snapshot copy.
+When either copy exists, preview and confirmation reject the restore with
+`CALENDAR_RESTORE_REFERENCES_CONFLICT` unless the live and snapshot seasonal
+rosters match and all calendar season and enrollment references, including
+history, are valid. Unknown calendar schemas are also rejected.
+Full imports containing `seasonCalendar` are rejected with
+`CALENDAR_IMPORT_UNAVAILABLE` rather than silently replacing calendar history.
+When a local calendar exists, a full import may replace its seasonal roster only
+with an identical roster; preview and confirmation otherwise reject it with
+`CALENDAR_IMPORT_ROSTER_CONFLICT`. An omitted roster leaves the local one intact.
+Full backups still retain the calendar for local recovery.
+
 ## Hidden local factory reset
 
 `/dibs factoryreset` (not listed in `/dibs help`) arms a 60-second window;

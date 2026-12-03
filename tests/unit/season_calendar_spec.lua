@@ -1,3 +1,8 @@
+-- The runner has no skip primitive. Keep write-dependent scenarios registered
+-- only when the real module reports availability; otherwise report each as
+-- BLOCKED rather than counting an unexecuted assertion as a passing test.
+local writeDependentIt = require("helpers.calendar_write_test")
+
 describe("Season calendar local operational subset", function()
   local old, db, calendar, player, members, enabled, readOnly, guildName, guildKey
   local function copy(value)
@@ -41,6 +46,29 @@ describe("Season calendar local operational subset", function()
     return operation("OCCURRENCE", "s1#" .. original, 0, opId, {
       seriesId = "s1", seriesRevision = 1, originalDate = original, cancelled = false,
       date = date, time = "21:00", timeBasis = "server", duration = 120, difficulty = "NORMAL" })
+  end
+  local function weeklyRule()
+    return { groupId = "g1", instanceId = "i1", startDate = "2026-03-01", weekday = 7,
+      time = "20:30", timeBasis = "server", duration = 180, difficulty = "HEROIC" }
+  end
+  local function fixtureRecord(id, data, revision)
+    return { guildKey = "realm:guild", seasonId = "season-1", id = id,
+      revision = revision or 1, data = copy(data) }
+  end
+  local function fixtureReferences()
+    db.seasonCalendar = { schema = 1, guildKey = "realm:guild", seasons = {
+      ["season-1"] = { groups = { g1 = fixtureRecord("g1", { name = "g1" }) },
+        instances = { i1 = fixtureRecord("i1", { name = "Raid" }) }, events = {} },
+    }, operations = {}, audit = {}, operationCount = 0 }
+  end
+  local function fixtureSeries()
+    fixtureReferences()
+    db.seasonCalendar.seasons["season-1"].series = { s1 = fixtureRecord("s1", weeklyRule()) }
+  end
+  local function fixtureOccurrence(id, data)
+    local season = db.seasonCalendar.seasons["season-1"]
+    season.occurrences = season.occurrences or {}
+    season.occurrences[id] = fixtureRecord(id, data)
   end
 
   before_each(function()
@@ -86,33 +114,82 @@ describe("Season calendar local operational subset", function()
     end
   end)
 
-  it("uses the actual local roster actor and configured officer rank, not claims", function()
-    local op = group("g1", "op1")
-    op.author = "Gm-Realm"
-    reject("INVALID_OPERATION", op)
-    op.author = nil
-    player = "Player-Realm"
-    reject("GUILD_ADMIN_REQUIRED", op)
-    assert_nil(db.seasonCalendar)
-    player = "Officer-Realm"
-    apply(op)
-    assert_equal("officer-realm", db.seasonCalendar.audit[1].actor)
-    assert_equal("realm:guild", db.seasonCalendar.audit[1].guildKey)
-    assert_equal("season-1", db.seasonCalendar.audit[1].seasonId)
+  it("reports local writes unavailable regardless of the cached role", function()
+    for _, name in ipairs({ "Gm-Realm", "Officer-Realm", "Player-Realm" }) do
+      player = name
+      assert_true(_G.Dibs.Identity.RefreshRoster())
+      local available, reason = calendar.GetLocalWriteAvailability()
+      assert_false(available)
+      assert_equal("ROSTER_FRESHNESS_UNAVAILABLE", reason)
+      reject("ROSTER_FRESHNESS_UNAVAILABLE", group("g1", "op1"))
+      assert_nil(db.seasonCalendar)
+    end
   end)
 
-  it("fails closed if roster authority, guild, persistence or feature availability is unknown", function()
+  it("denies writes even when roster, guild, persistence or feature availability is unknown", function()
     local op = group("g1", "op1")
     _G.GetNumGuildMembers = nil
-    reject("AUTHORITY_UNAVAILABLE", op)
+    reject("ROSTER_FRESHNESS_UNAVAILABLE", op)
     _G.GetNumGuildMembers = function() return #members end
     enabled = false
-    reject("MODULE_DISABLED", op)
+    reject("ROSTER_FRESHNESS_UNAVAILABLE", op)
     enabled, readOnly = true, true
-    reject("PERSISTENCE_READ_ONLY", op)
+    reject("ROSTER_FRESHNESS_UNAVAILABLE", op)
     readOnly, guildName = false, nil
-    reject("GUILD_UNAVAILABLE", op)
+    reject("ROSTER_FRESHNESS_UNAVAILABLE", op)
     assert_nil(db.seasonCalendar)
+  end)
+
+  it("rejects stale privileged actors and replays without changing an existing calendar", function()
+    local first = group("g1", "op1")
+    db.seasonCalendar = { schema = 1, guildKey = guildKey, operationCount = 1,
+      seasons = { ["season-1"] = { groups = { g1 = {
+        guildKey = guildKey, seasonId = "season-1", id = "g1", revision = 1, data = { name = "g1" },
+      } }, instances = {}, events = {} } },
+      operations = { op1 = { actor = "gm-realm", operation = copy(first) } },
+      audit = { { operationId = "op1", actor = "gm-realm", revision = 1 } } }
+    local original = db.seasonCalendar
+    local snapshot = copy(db)
+    local function same(a, b)
+      if type(a) ~= type(b) then return false end
+      if type(a) ~= "table" then return a == b end
+      for key, value in pairs(a) do if not same(value, b[key]) then return false end end
+      for key in pairs(b) do if a[key] == nil then return false end end
+      return true
+    end
+    for _, entry in ipairs({ { "Gm-Realm", "gm" }, { "Officer-Realm", "officer" } }) do
+      player = entry[1]
+      assert_true(_G.Dibs.Identity.RefreshRoster())
+      -- A demotion need not be reflected in the API's cached roster.
+      assert_equal(entry[2], _G.Dibs.Permissions.GetGuildRole(player))
+      reject("ROSTER_FRESHNESS_UNAVAILABLE", first)
+      reject("ROSTER_FRESHNESS_UNAVAILABLE", group("g2", "op2"))
+    end
+    calendar.GetLocalWriteAvailability = function() return true end
+    reject("ROSTER_FRESHNESS_UNAVAILABLE", group("g2", "op2"))
+    assert_true(db.seasonCalendar == original)
+    assert_true(same(snapshot, db))
+  end)
+
+  it("still projects an existing calendar without enabling writes", function()
+    local function record(id, data)
+      return { id = id, guildKey = guildKey, seasonId = "season-1", revision = 1, data = data }
+    end
+    db.seasonCalendar = { schema = 1, guildKey = guildKey, operationCount = 0, operations = {}, audit = {},
+      seasons = { ["season-1"] = {
+        groups = { g1 = record("g1", { name = "Group" }) },
+        instances = { i1 = record("i1", { name = "Raid" }) },
+        events = { e1 = record("e1", event("e1", "op").data) },
+      } } }
+    local choices = assert(calendar.GetChoices("season-1"))
+    assert_equal("Group", choices.groups.g1)
+    local rows = assert(calendar.ProjectMonth("season-1", 2026, 2))
+    assert_equal(1, #rows)
+    assert_equal("e1", rows[1].eventId)
+    rows[1].date = "2026-03-01"
+    assert_equal("2026-02-28", db.seasonCalendar.seasons["season-1"].events.e1.data.date)
+    reject("ROSTER_FRESHNESS_UNAVAILABLE", event("e2", "op2"))
+    assert_nil(db.seasonCalendar.seasons["season-1"].events.e2)
   end)
 
   it("rejects all remote actors without verifiable freshness, including stale privileged roster entries", function()
@@ -123,11 +200,14 @@ describe("Season calendar local operational subset", function()
     assert_true(_G.Dibs.Identity.RefreshRoster())
     assert_equal("gm", _G.Dibs.Permissions.GetGuildRole("Gm-Realm"))
     -- The API still returns the former GM and officer; no server freshness proof exists.
-    for _, sender in ipairs({ "Gm-Realm", "Officer-Realm", "Player-Realm" }) do
+    for _, sender in ipairs({ "Gm-Realm", "Officer-Realm" }) do
       result, reason = calendar.ValidateReceivedOperation(op, sender)
       assert_nil(result)
       assert_equal("ROSTER_FRESHNESS_UNAVAILABLE", reason)
     end
+    result, reason = calendar.ValidateReceivedOperation(op, "Player-Realm")
+    assert_nil(result)
+    assert_equal("GUILD_ADMIN_REQUIRED", reason)
     local malformed = copy(op)
     malformed.author = "Gm-Realm"
     result, reason = calendar.ValidateReceivedOperation(malformed, "Gm-Realm")
@@ -139,14 +219,30 @@ describe("Season calendar local operational subset", function()
     assert_nil(result)
     assert_equal("INVALID_DATA", reason)
     assert_nil(db.seasonCalendar)
-    apply(op)
     result, reason = calendar.ValidateReceivedOperation(op, "Gm-Realm")
     assert_nil(result)
     assert_equal("ROSTER_FRESHNESS_UNAVAILABLE", reason)
-    assert_equal(1, #db.seasonCalendar.audit)
+    assert_nil(db.seasonCalendar)
   end)
 
-  it("retains revisions and audit history and rejects stale or divergent replay", function()
+  it("fails closed on unavailable or ambiguous remote sender eligibility without granting freshness", function()
+    local op = group("g1", "op1")
+    local result, reason = calendar.ValidateReceivedOperation(op, "Unknown-Realm")
+    assert_nil(result)
+    assert_equal("AUTHORITY_UNAVAILABLE", reason)
+    members = { { "Gm-Realm", 3 }, { "Gm-Realm", 0 } }
+    _G.Dibs.Identity.OnRosterChanged()
+    result, reason = calendar.ValidateReceivedOperation(op, "Gm-Realm")
+    assert_nil(result)
+    assert_equal("AUTHORITY_UNAVAILABLE", reason)
+    _G.GetNumGuildMembers = nil
+    result, reason = calendar.ValidateReceivedOperation(op, "Officer-Realm")
+    assert_nil(result)
+    assert_equal("AUTHORITY_UNAVAILABLE", reason)
+    assert_nil(db.seasonCalendar)
+  end)
+
+  writeDependentIt("retains revisions and audit history and rejects stale or divergent replay", function()
     local first = group("g1", "op1")
     apply(first)
     assert_true(apply(first).idempotent)
@@ -166,7 +262,7 @@ describe("Season calendar local operational subset", function()
     assert_true(db.policy.sentinel)
   end)
 
-  it("preserves stored event versions and rejects missing or corrupted references before mutation", function()
+  writeDependentIt("preserves stored event versions and rejects missing or corrupted references before mutation", function()
     setupReferences()
     local original = event("e1", "event-1")
     apply(original)
@@ -184,7 +280,7 @@ describe("Season calendar local operational subset", function()
     assert_equal(2, db.seasonCalendar.seasons["season-1"].events.e1.revision)
   end)
 
-  it("fails closed for unavailable audit clock, sandbox and archived season", function()
+  writeDependentIt("fails closed for unavailable audit clock, sandbox and archived season", function()
     local op = group("g1", "op1")
     _G.Dibs.GetTimestamp = nil
     reject("TIME_UNAVAILABLE", op)
@@ -197,7 +293,7 @@ describe("Season calendar local operational subset", function()
     assert_nil(db.seasonCalendar)
   end)
 
-  it("rechecks persistence immediately before committing staged data", function()
+  writeDependentIt("rechecks persistence immediately before committing staged data", function()
     local getDB, calls = _G.Dibs.GetDB, 0
     _G.Dibs.GetDB = function()
       calls = calls + 1
@@ -208,7 +304,7 @@ describe("Season calendar local operational subset", function()
     assert_nil(db.seasonCalendar)
   end)
 
-  it("does not copy existing calendar history on each mutation", function()
+  writeDependentIt("does not copy existing calendar history on each mutation", function()
     apply(group("g1", "op1"))
     local store, originalCopy = db.seasonCalendar, _G.Dibs.DeepCopy
     local audit, operations = store.audit, store.operations
@@ -225,7 +321,7 @@ describe("Season calendar local operational subset", function()
     assert_equal(2, db.seasonCalendar.operationCount)
   end)
 
-  it("preserves an existing store if persistence becomes read-only before commit", function()
+  writeDependentIt("preserves an existing store if persistence becomes read-only before commit", function()
     apply(group("g1", "op1"))
     local store, before = db.seasonCalendar, copy(db.seasonCalendar)
     local getDB, calls = _G.Dibs.GetDB, 0
@@ -242,7 +338,7 @@ describe("Season calendar local operational subset", function()
     assert_nil(store.operations.op2)
   end)
 
-  it("validates punctual events, references and dates without prohibiting simultaneous events", function()
+  writeDependentIt("validates punctual events, references and dates without prohibiting simultaneous events", function()
     reject("REFERENCE_NOT_FOUND", event("e1", "e1-op"))
     setupReferences()
     local bad = event("e1", "e1-op")
@@ -257,7 +353,72 @@ describe("Season calendar local operational subset", function()
     assert_equal("2026-02-28", db.seasonCalendar.seasons["season-1"].events.e2.data.date)
   end)
 
-  it("isolates seasons and refuses unknown schema or foreign guild without replacing data", function()
+  it("returns isolated group and instance choices for the selected season", function()
+    local missing, reason = calendar.GetChoices("season-1")
+    assert_nil(missing)
+    assert_equal("CALENDAR_NOT_INITIALIZED", reason)
+    fixtureReferences()
+    local choices = assert(calendar.GetChoices("season-1"))
+    assert_equal("g1", choices.groups.g1)
+    assert_equal("Raid", choices.instances.i1)
+    choices.groups.g1 = "changed"
+    assert_equal("g1", db.seasonCalendar.seasons["season-1"].groups.g1.data.name)
+    local other, otherReason = calendar.GetChoices("season-2")
+    assert_nil(other)
+    assert_equal("CALENDAR_NOT_INITIALIZED", otherReason)
+    db.seasonCalendar.seasons["season-1"].instances.i1.guildKey = "other:guild"
+    local invalid, invalidReason = calendar.GetChoices("season-1")
+    assert_nil(invalid)
+    assert_equal("CALENDAR_SCHEMA_UNSUPPORTED", invalidReason)
+  end)
+
+  it("projects punctual events and weekly occurrences together without exposing mutable records", function()
+    fixtureSeries()
+    local punctual = event("e1", "event-1")
+    punctual.data.date = "2026-03-08"
+    db.seasonCalendar.seasons["season-1"].events.e1 = fixtureRecord("e1", punctual.data)
+    local result = assert(calendar.ProjectMonth("season-1", 2026, 3))
+    local foundEvent, foundSeries = false, false
+    for _, item in ipairs(result) do
+      if item.eventId == "e1" then
+        foundEvent = true
+        assert_equal(1, item.revision)
+        assert_equal("2026-03-08", item.date)
+        item.date = "tampered"
+      elseif item.seriesId == "s1" and item.originalDate == "2026-03-08" then
+        foundSeries = true
+      end
+    end
+    assert_true(foundEvent and foundSeries)
+    assert_equal("2026-03-08", db.seasonCalendar.seasons["season-1"].events.e1.data.date)
+    db.seasonCalendar.seasons["season-1"].events.e1.data.date = "invalid"
+    local invalid, reason = calendar.ProjectMonth("season-1", 2026, 3)
+    assert_nil(invalid)
+    assert_equal("CALENDAR_SCHEMA_UNSUPPORTED", reason)
+  end)
+
+  writeDependentIt("cancels punctual events with a revisioned tombstone and preserves audit history", function()
+    setupReferences()
+    apply(event("e1", "event-1"))
+    local cancel = operation("EVENT_CANCEL", "e1", 1, "cancel-1", {})
+    assert_equal(2, apply(cancel).revision)
+    assert_true(apply(cancel).idempotent)
+    local stored = db.seasonCalendar.seasons["season-1"].events.e1
+    assert_true(stored.cancelled)
+    assert_equal("2026-02-28", stored.data.date)
+    assert_equal("2026-02-28", db.seasonCalendar.audit[4].before.data.date)
+    assert_true(db.seasonCalendar.audit[4].after.cancelled)
+    assert_equal(0, #assert(calendar.ProjectMonth("season-1", 2026, 2)))
+    local edited = event("e1", "event-edit")
+    edited.expectedRevision = 2
+    reject("EVENT_CANCELLED", edited)
+    cancel.operationId, cancel.expectedRevision = "cancel-2", 2
+    reject("EVENT_CANCELLED", cancel)
+    assert_equal(4, #db.seasonCalendar.audit)
+    assert_true(db.ledger.sentinel)
+  end)
+
+  writeDependentIt("isolates seasons and refuses unknown schema or foreign guild without replacing data", function()
     setupReferences()
     local other = event("e1", "e1-op")
     other.seasonId = "season-2"
@@ -274,11 +435,257 @@ describe("Season calendar local operational subset", function()
   it("fails closed for duplicate roster identities even when the last entry looks privileged", function()
     members = { { "Gm-Realm", 3 }, { "Gm-Realm", 0 } }
     _G.Dibs.Identity.OnRosterChanged()
-    reject("AUTHORITY_UNAVAILABLE", group("g1", "op1"))
+    reject("ROSTER_FRESHNESS_UNAVAILABLE", group("g1", "op1"))
     assert_nil(db.seasonCalendar)
   end)
 
-  it("creates unbounded weekly series and projects only the selected grid", function()
+  it("projects 1000 simultaneous weekly series and mixed events without losing rows", function()
+    fixtureReferences()
+    local season = db.seasonCalendar.seasons["season-1"]
+    season.series = {}
+    for index = 1, 1000 do
+      local id = "weekly-" .. index
+      season.series[id] = fixtureRecord(id, weeklyRule())
+    end
+    local moved = operation("OCCURRENCE", "weekly-1#2026-03-01", 0, "move-weekly-1", {
+      seriesId = "weekly-1", seriesRevision = 1, originalDate = "2026-03-01", cancelled = false,
+      date = "2026-04-10", time = "21:00", timeBasis = "server", duration = 120, difficulty = "NORMAL" })
+    fixtureOccurrence(moved.entityId, moved.data)
+    local punctual = event("single", "single-op")
+    punctual.data.date = "2026-03-08"
+    season.events.single = fixtureRecord("single", punctual.data)
+    local seriesRows = assert(calendar.ProjectSeriesMonth("season-1", 2026, 3))
+    assert_equal(5999, #seriesRows)
+    local rows, reason = calendar.ProjectMonth("season-1", 2026, 3)
+    assert_not_nil(rows, reason)
+    assert_equal(6000, #rows)
+    local onDay, punctualSeen = 0, false
+    for _, row in ipairs(rows) do
+      if row.date == "2026-03-08" then onDay = onDay + 1 end
+      if row.eventId == "single" then punctualSeen = true end
+    end
+    assert_equal(1001, onDay)
+    assert_true(punctualSeen)
+    local april = assert(calendar.ProjectMonth("season-1", 2026, 4))
+    local movedSeen = false
+    for _, row in ipairs(april) do
+      if row.seriesId == "weekly-1" and row.originalDate == "2026-03-01" then
+        movedSeen = row.date == "2026-04-10"
+      end
+    end
+    assert_true(movedSeen)
+  end)
+
+  writeDependentIt("rejects new entities and splits at the existing collection capacity without partial writes", function()
+    setupReferences()
+    local store = db.seasonCalendar
+    local season = store.seasons["season-1"]
+    season.series = {}
+    for index = 1, 9999 do
+      local id = "seed-" .. index
+      season.series[id] = { guildKey = "realm:guild", seasonId = "season-1",
+        id = id, revision = 1, data = weeklyRule() }
+    end
+    apply(operation("SERIES", "last", 0, "last-op", weeklyRule()))
+    local beforeCount, beforeAudit = store.operationCount, #store.audit
+    local retained = season.series.last
+    reject("CALENDAR_FULL", operation("SERIES", "overflow", 0, "overflow-op", weeklyRule()))
+    local successor = weeklyRule()
+    successor.startDate = "2026-03-15"
+    reject("CALENDAR_FULL", operation("SERIES_FUTURE", "last", 1, "overflow-split", {
+      cutDate = "2026-03-15", successorId = "new-series", successor = successor }))
+    assert_true(db.seasonCalendar == store)
+    assert_true(season.series.last == retained)
+    assert_nil(season.series.overflow)
+    assert_nil(season.series["new-series"])
+    assert_nil(store.operations["overflow-op"])
+    assert_nil(store.operations["overflow-split"])
+    assert_equal(beforeCount, store.operationCount)
+    assert_equal(beforeAudit, #store.audit)
+    local updated = copy(retained.data)
+    updated.time = "22:00"
+    apply(operation("SERIES", "last", 1, "edit-at-capacity", updated))
+    assert_equal("22:00", season.series.last.data.time)
+  end)
+
+  it("reads isolated, validated assignment snapshots without conferring write authority", function()
+    fixtureReferences()
+    local enrollments = db.seasonalRoster.seasons["season-1"].enrollments
+    enrollments.p = { enrollmentId = "p", seasonId = "season-1" }
+    enrollments.q = { enrollmentId = "q", seasonId = "season-1" }
+    db.seasonCalendar.seasons["season-1"].assignments = {
+      a2 = fixtureRecord("a2", { groupId = "g1", enrollmentId = "q", active = true }),
+      a1 = fixtureRecord("a1", { groupId = "g1", enrollmentId = "p", active = false }),
+    }
+    player = "Player-Realm"
+    local rows, reason = calendar.GetAssignments("season-1")
+    assert_not_nil(rows, reason)
+    assert_equal(2, #rows)
+    assert_equal("a1", rows[1].id)
+    assert_equal(1, rows[1].revision)
+    assert_equal("realm:guild", rows[1].guildKey)
+    assert_equal("season-1", rows[1].seasonId)
+    rows[1].data.active, rows[1].revision = true, 200
+    local saved = db.seasonCalendar.seasons["season-1"].assignments.a1
+    assert_false(saved.data.active)
+    assert_equal(1, saved.revision)
+    local missing, why = calendar.GetAssignments("season-2")
+    assert_nil(missing)
+    assert_equal("CALENDAR_NOT_INITIALIZED", why)
+    reject("ROSTER_FRESHNESS_UNAVAILABLE", group("unauthorized", "unauthorized-op"))
+  end)
+
+  it("rejects invalid assignment revision, data, scope and participant references", function()
+    fixtureReferences()
+    db.seasonalRoster.seasons["season-1"].enrollments.p = { enrollmentId = "p", seasonId = "season-1" }
+    db.seasonCalendar.seasons["season-1"].assignments = {
+      a1 = fixtureRecord("a1", { groupId = "g1", enrollmentId = "p", active = true }),
+    }
+    local saved = db.seasonCalendar.seasons["season-1"].assignments.a1
+    local function invalid()
+      local result, reason = calendar.GetAssignments("season-1")
+      assert_nil(result)
+      assert_equal("CALENDAR_SCHEMA_UNSUPPORTED", reason)
+    end
+    saved.revision = 0
+    invalid()
+    saved.revision, saved.data.author = 1, "claimed"
+    invalid()
+    saved.data.author, saved.guildKey = nil, "other:guild"
+    invalid()
+    saved.guildKey = "realm:guild"
+    local groupRecord = db.seasonCalendar.seasons["season-1"].groups.g1
+    db.seasonCalendar.seasons["season-1"].groups.g1 = nil
+    invalid()
+    db.seasonCalendar.seasons["season-1"].groups.g1 = groupRecord
+    groupRecord.data.name = ""
+    invalid()
+    groupRecord.data.name = "g1"
+    db.seasonalRoster.seasons["season-1"].enrollments.p.seasonId = "season-2"
+    invalid()
+    assert_equal(0, #db.seasonCalendar.audit)
+  end)
+
+  writeDependentIt("reads current series and exception revisions as isolated copies", function()
+    setupSeries()
+    local before, reason = calendar.GetSeriesDetails("season-1", "s1", "2026-03-01")
+    assert_not_nil(before, reason)
+    assert_equal(1, before.series.revision)
+    assert_nil(before.exception)
+    apply(occurrence("2026-03-01", "move", "2026-04-10"))
+    local changed = copy(db.seasonCalendar.seasons["season-1"].series.s1.data)
+    changed.time = "22:15"
+    apply(operation("SERIES", "s1", 1, "edit-all", changed))
+    local details = assert(calendar.GetSeriesDetails("season-1", "s1", "2026-03-01"))
+    assert_equal(2, details.series.revision)
+    assert_equal("s1#2026-03-01", details.exception.id)
+    assert_equal(1, details.exception.revision)
+    assert_equal(1, details.exception.data.seriesRevision)
+    details.series.data.time = "00:00"
+    details.exception.data.date = "2026-03-03"
+    assert_equal("22:15", db.seasonCalendar.seasons["season-1"].series.s1.data.time)
+    assert_equal("2026-04-10", db.seasonCalendar.seasons["season-1"].occurrences["s1#2026-03-01"].data.date)
+    local successor = copy(changed)
+    successor.startDate = "2026-03-15"
+    apply(operation("SERIES_FUTURE", "s1", 2, "split", {
+      cutDate = "2026-03-15", successorId = "s2", successor = successor }))
+    details = assert(calendar.GetSeriesDetails("season-1", "s1", "2026-03-01"))
+    assert_equal(3, details.series.revision)
+    assert_equal("2026-03-15", details.series.partitionEndExclusive)
+    details = assert(calendar.GetSeriesDetails("season-1", "s2", "2026-03-15"))
+    assert_equal("2026-03-15", details.series.partitionStart)
+    assert_nil(details.exception)
+  end)
+
+  it("fails closed on unavailable, mismatched and malformed series details", function()
+    fixtureSeries()
+    local result, reason = calendar.GetSeriesDetails("season-1", "unknown", "2026-03-01")
+    assert_nil(result)
+    assert_equal("SERIES_NOT_FOUND", reason)
+    result, reason = calendar.GetSeriesDetails("season-1", "s1", "2026-03-02")
+    assert_nil(result)
+    assert_equal("OCCURRENCE_NOT_FOUND", reason)
+    local moved = occurrence("2026-03-01", "move", "2026-04-10")
+    fixtureOccurrence(moved.entityId, moved.data)
+    local exception = db.seasonCalendar.seasons["season-1"].occurrences["s1#2026-03-01"]
+    exception.data.seriesRevision = 2
+    result, reason = calendar.GetSeriesDetails("season-1", "s1", "2026-03-01")
+    assert_nil(result)
+    assert_equal("CALENDAR_SCHEMA_UNSUPPORTED", reason)
+    exception.data.seriesRevision = 1
+    exception.data.date = "2026-02-29"
+    result, reason = calendar.GetSeriesDetails("season-1", "s1", "2026-03-01")
+    assert_nil(result)
+    assert_equal("CALENDAR_SCHEMA_UNSUPPORTED", reason)
+    exception.data.date = "2026-04-10"
+    local season = db.seasonCalendar.seasons["season-1"]
+    season.series.s1.partitionStart = "2026-03-08"
+    result, reason = calendar.GetSeriesDetails("season-1", "s1", "2026-03-01")
+    assert_nil(result)
+    assert_equal("CALENDAR_SCHEMA_UNSUPPORTED", reason)
+    season.series.s1.partitionStart = nil
+    season.instances.i1 = nil
+    result, reason = calendar.GetSeriesDetails("season-1", "s1", "2026-03-01")
+    assert_nil(result)
+    assert_equal("CALENDAR_SCHEMA_UNSUPPORTED", reason)
+    assert_equal(0, #db.seasonCalendar.audit)
+  end)
+
+  it("reads isolated revisions from saved series and occurrence fixtures", function()
+    fixtureSeries()
+    local season = db.seasonCalendar.seasons["season-1"]
+    season.series.s1.revision = 2
+    season.series.s1.data.time = "22:15"
+    local moved = occurrence("2026-03-01", "move", "2026-04-10")
+    fixtureOccurrence(moved.entityId, moved.data)
+    local details = assert(calendar.GetSeriesDetails("season-1", "s1", "2026-03-01"))
+    assert_equal(2, details.series.revision)
+    assert_equal(1, details.exception.revision)
+    assert_equal(1, details.exception.data.seriesRevision)
+    details.series.data.time = "00:00"
+    details.exception.data.date = "2026-03-03"
+    assert_equal("22:15", season.series.s1.data.time)
+    assert_equal("2026-04-10", season.occurrences[moved.entityId].data.date)
+    local noException = assert(calendar.GetSeriesDetails("season-1", "s1", "2026-03-08"))
+    assert_nil(noException.exception)
+  end)
+
+  it("projects saved moved and cancelled occurrences without writing", function()
+    fixtureSeries()
+    local moved = occurrence("2026-03-01", "move", "2026-04-10")
+    fixtureOccurrence(moved.entityId, moved.data)
+    fixtureOccurrence("s1#2026-03-08", {
+      seriesId = "s1", seriesRevision = 1, originalDate = "2026-03-08", cancelled = true })
+    local march = assert(calendar.ProjectSeriesMonth("season-1", 2026, 3))
+    assert_equal(4, #march)
+    for _, row in ipairs(march) do
+      assert_true(row.originalDate ~= "2026-03-01" and row.originalDate ~= "2026-03-08")
+    end
+    local april = assert(calendar.ProjectSeriesMonth("season-1", 2026, 4))
+    local found = false
+    for _, row in ipairs(april) do
+      if row.originalDate == "2026-03-01" then
+        found = row.date == "2026-04-10" and row.time == "21:00" and row.difficulty == "NORMAL"
+      end
+    end
+    assert_true(found)
+    assert_equal(0, #db.seasonCalendar.audit)
+  end)
+
+  it("projects a saved series through its inclusive end and rejects corrupted rules", function()
+    fixtureSeries()
+    local series = db.seasonCalendar.seasons["season-1"].series.s1
+    series.data.endDate = "2026-03-08"
+    local rows = assert(calendar.ProjectSeriesMonth("season-1", 2026, 3))
+    assert_equal(2, #rows)
+    assert_equal("2026-03-08", rows[2].date)
+    series.data.weekday = 8
+    local invalid, reason = calendar.ProjectSeriesMonth("season-1", 2026, 3)
+    assert_nil(invalid)
+    assert_equal("CALENDAR_SCHEMA_UNSUPPORTED", reason)
+  end)
+
+  writeDependentIt("creates unbounded weekly series and projects only the selected grid", function()
     local absent, absenceReason = calendar.ProjectSeriesMonth("season-1", 2026, 3)
     assert_nil(absent)
     assert_equal("CALENDAR_NOT_INITIALIZED", absenceReason)
@@ -305,7 +712,7 @@ describe("Season calendar local operational subset", function()
     assert_equal("CALENDAR_SCHEMA_UNSUPPORTED", reason)
   end)
 
-  it("bounds and validates series dates and stops recurrence at the inclusive end", function()
+  writeDependentIt("bounds and validates series dates and stops recurrence at the inclusive end", function()
     setupReferences()
     local series = operation("SERIES", "s1", 0, "series-1", {
       groupId = "g1", instanceId = "i1", startDate = "2026-03-01", endDate = "2026-03-08",
@@ -321,7 +728,7 @@ describe("Season calendar local operational subset", function()
     assert_equal("2026-03-08", result[2].date)
   end)
 
-  it("moves one occurrence outside its original grid and projects it into the destination grid", function()
+  writeDependentIt("moves one occurrence outside its original grid and projects it into the destination grid", function()
     setupSeries()
     local moved = occurrence("2026-03-01", "move-1", "2026-04-10")
     apply(moved)
@@ -347,7 +754,7 @@ describe("Season calendar local operational subset", function()
     reject("OPERATION_CONFLICT", divergent)
   end)
 
-  it("cancels a single original date and retains its prior replacement in audit", function()
+  writeDependentIt("cancels a single original date and retains its prior replacement in audit", function()
     setupSeries()
     local moved = occurrence("2026-03-08", "move-1", "2026-03-09")
     apply(moved)
@@ -363,7 +770,7 @@ describe("Season calendar local operational subset", function()
     assert_equal(5, #db.seasonCalendar.audit)
   end)
 
-  it("rejects malformed, stale and non-occurrence references before storing an exception", function()
+  writeDependentIt("rejects malformed, stale and non-occurrence references before storing an exception", function()
     setupSeries()
     local bad = occurrence("2026-03-01", "bad", "2026-03-02")
     bad.entityId = "other"
@@ -381,7 +788,7 @@ describe("Season calendar local operational subset", function()
     assert_equal(3, #db.seasonCalendar.audit)
   end)
 
-  it("edits a whole series while preserving exceptions and their recorded revision", function()
+  writeDependentIt("edits a whole series while preserving exceptions and their recorded revision", function()
     setupSeries()
     apply(occurrence("2026-03-01", "move", "2026-04-10"))
     local previous = db.seasonCalendar.seasons["season-1"].series.s1
@@ -411,7 +818,252 @@ describe("Season calendar local operational subset", function()
     assert_equal(5, #db.seasonCalendar.audit)
   end)
 
-  it("refuses a whole-series edit that would orphan an existing exception", function()
+  writeDependentIt("checks exception revision at first write and preserves replay after a later edit", function()
+    setupSeries()
+    apply(occurrence("2026-03-01", "move", "2026-04-10"))
+    local edit = operation("SERIES", "s1", 1, "guarded-edit", copy(weeklyRule()))
+    edit.data.time = "22:15"
+    edit.exceptionGuard = { seriesId = "s1", originalDate = "2026-03-01", expectedRevision = 1 }
+    local store = db.seasonCalendar
+    edit.exceptionGuard.expectedRevision = 0
+    reject("EXCEPTION_REVISION_CONFLICT", edit)
+    assert_equal(4, store.operationCount)
+    assert_equal(1, store.seasons["season-1"].series.s1.revision)
+    assert_nil(store.operations["guarded-edit"])
+    edit.exceptionGuard.expectedRevision = 1
+    local exceptions = store.seasons["season-1"].occurrences
+    local saved = exceptions["s1#2026-03-01"]
+    exceptions["s1#2026-03-01"] = nil
+    reject("EXCEPTION_REVISION_CONFLICT", edit)
+    exceptions["s1#2026-03-01"] = saved
+    assert_equal(4, store.operationCount)
+    assert_equal(4, #store.audit)
+    apply(edit)
+    assert_true(apply(edit).idempotent)
+    local changedGuard = copy(edit)
+    changedGuard.exceptionGuard.expectedRevision = 0
+    reject("OPERATION_CONFLICT", changedGuard)
+    local update = operation("OCCURRENCE", "s1#2026-03-01", 1, "move-again", {
+      seriesId = "s1", seriesRevision = 2, originalDate = "2026-03-01", cancelled = true })
+    apply(update)
+    assert_true(apply(edit).idempotent)
+    assert_equal(6, store.operationCount)
+    assert_equal(6, #store.audit)
+    assert_equal(2, store.seasons["season-1"].series.s1.revision)
+  end)
+
+  writeDependentIt("checks absence at the last commit step for a split", function()
+    setupSeries()
+    local successor = copy(weeklyRule())
+    successor.startDate = "2026-03-15"
+    local split = operation("SERIES_FUTURE", "s1", 1, "guarded-split", {
+      cutDate = "2026-03-15", successorId = "s2", successor = successor })
+    split.exceptionGuard = { seriesId = "s1", originalDate = "2026-03-15", expectedRevision = 0 }
+    local malformed = copy(split)
+    malformed.exceptionGuard.originalDate = "2026-03-08"
+    reject("INVALID_OPERATION", malformed)
+    local getDB, calls = _G.Dibs.GetDB, 0
+    _G.Dibs.GetDB = function()
+      calls = calls + 1
+      if calls == 3 then
+        apply(occurrence("2026-03-15", "intervening", "2026-03-16"))
+      end
+      return getDB()
+    end
+    reject("EXCEPTION_REVISION_CONFLICT", split)
+    _G.Dibs.GetDB = getDB
+    local store, season = db.seasonCalendar, db.seasonCalendar.seasons["season-1"]
+    assert_equal(4, store.operationCount)
+    assert_equal(4, #store.audit)
+    assert_nil(store.operations["guarded-split"])
+    assert_nil(season.series.s2)
+    assert_equal(1, season.series.s1.revision)
+    assert_nil(season.series.s1.data.endDate)
+  end)
+
+  writeDependentIt("keeps an absent-exception split replay idempotent after a successor exception", function()
+    setupSeries()
+    local successor = copy(weeklyRule())
+    successor.startDate = "2026-03-15"
+    local split = operation("SERIES_FUTURE", "s1", 1, "guarded-split", {
+      cutDate = "2026-03-15", successorId = "s2", successor = successor })
+    split.exceptionGuard = { seriesId = "s1", originalDate = "2026-03-15", expectedRevision = 0 }
+    apply(split)
+    assert_true(apply(split).idempotent)
+    local store = db.seasonCalendar
+    apply(operation("OCCURRENCE", "s2#2026-03-15", 0, "successor-exception", {
+      seriesId = "s2", originalDate = "2026-03-15", seriesRevision = 1, cancelled = true }))
+    assert_true(apply(split).idempotent)
+    assert_equal(5, store.operationCount)
+    assert_equal(5, #store.audit)
+  end)
+
+  writeDependentIt("keeps an absent-exception series replay idempotent after a new exception", function()
+    setupSeries()
+    local edit = operation("SERIES", "s1", 1, "guarded-edit", copy(weeklyRule()))
+    edit.exceptionGuard = { seriesId = "s1", originalDate = "2026-03-01", expectedRevision = 0 }
+    apply(edit)
+    apply(operation("OCCURRENCE", "s1#2026-03-01", 0, "later-exception", {
+      seriesId = "s1", originalDate = "2026-03-01", seriesRevision = 2, cancelled = true }))
+    assert_true(apply(edit).idempotent)
+    assert_equal(5, db.seasonCalendar.operationCount)
+    assert_equal(5, #db.seasonCalendar.audit)
+  end)
+
+  writeDependentIt("rechecks a present exception and series revision after staging", function()
+    setupSeries()
+    apply(occurrence("2026-03-01", "move", "2026-04-10"))
+    local edit = operation("SERIES", "s1", 1, "guarded-edit", copy(weeklyRule()))
+    edit.data.time = "22:15"
+    edit.exceptionGuard = { seriesId = "s1", originalDate = "2026-03-01", expectedRevision = 1 }
+    local getDB, calls = _G.Dibs.GetDB, 0
+    _G.Dibs.GetDB = function()
+      calls = calls + 1
+      if calls == 3 then
+        apply(operation("OCCURRENCE", "s1#2026-03-01", 1, "changed", {
+          seriesId = "s1", seriesRevision = 1, originalDate = "2026-03-01", cancelled = true }))
+      end
+      return getDB()
+    end
+    reject("EXCEPTION_REVISION_CONFLICT", edit)
+    _G.Dibs.GetDB = getDB
+    local store = db.seasonCalendar
+    assert_equal(5, store.operationCount)
+    assert_equal(5, #store.audit)
+    assert_nil(store.operations["guarded-edit"])
+    assert_equal(1, store.seasons["season-1"].series.s1.revision)
+    edit.exceptionGuard.expectedRevision = 2
+    calls = 0
+    _G.Dibs.GetDB = function()
+      calls = calls + 1
+      if calls == 3 then
+        apply(operation("SERIES", "s1", 1, "other-edit", copy(weeklyRule())))
+      end
+      return getDB()
+    end
+    reject("REVISION_CONFLICT", edit)
+    _G.Dibs.GetDB = getDB
+    assert_equal(6, store.operationCount)
+    assert_equal(6, #store.audit)
+    assert_nil(store.operations["guarded-edit"])
+    assert_equal(2, store.seasons["season-1"].series.s1.revision)
+  end)
+
+  writeDependentIt("rechecks all retained exceptions after staging a series edit or split", function()
+    setupSeries()
+    local edit = operation("SERIES", "s1", 1, "guarded-edit", copy(weeklyRule()))
+    edit.exceptionGuard = { seriesId = "s1", originalDate = "2026-03-01", expectedRevision = 0 }
+    local getDB, calls = _G.Dibs.GetDB, 0
+    _G.Dibs.GetDB = function()
+      calls = calls + 1
+      if calls == 3 then apply(occurrence("2026-03-08", "intervening", "2026-03-09")) end
+      return getDB()
+    end
+    reject("EXCEPTION_SET_CHANGED", edit)
+    _G.Dibs.GetDB = getDB
+    local store, season = db.seasonCalendar, db.seasonCalendar.seasons["season-1"]
+    assert_nil(store.operations["guarded-edit"])
+    assert_equal(1, season.series.s1.revision)
+    assert_equal(4, store.operationCount)
+    assert_equal(4, #store.audit)
+
+    local successor = copy(weeklyRule())
+    successor.startDate = "2026-03-15"
+    local split = operation("SERIES_FUTURE", "s1", 1, "guarded-split", {
+      cutDate = "2026-03-15", successorId = "s2", successor = successor })
+    split.exceptionGuard = { seriesId = "s1", originalDate = "2026-03-15", expectedRevision = 0 }
+    calls = 0
+    _G.Dibs.GetDB = function()
+      calls = calls + 1
+      if calls == 3 then apply(occurrence("2026-03-22", "later", "2026-03-23")) end
+      return getDB()
+    end
+    reject("EXCEPTION_CONFLICT", split)
+    _G.Dibs.GetDB = getDB
+    assert_nil(store.operations["guarded-split"])
+    assert_nil(season.series.s2)
+    assert_nil(season.series.s1.data.endDate)
+    assert_equal(5, store.operationCount)
+    assert_equal(5, #store.audit)
+  end)
+
+  writeDependentIt("rechecks occurrence and series revisions immediately before storing an exception", function()
+    setupSeries()
+    local pending = occurrence("2026-03-01", "pending", "2026-03-02")
+    local getDB, calls = _G.Dibs.GetDB, 0
+    _G.Dibs.GetDB = function()
+      calls = calls + 1
+      if calls == 3 then
+        local changed = copy(weeklyRule())
+        changed.weekday = 6
+        apply(operation("SERIES", "s1", 1, "intervening-series", changed))
+      end
+      return getDB()
+    end
+    reject("SERIES_REVISION_CONFLICT", pending)
+    _G.Dibs.GetDB = getDB
+    local store, season = db.seasonCalendar, db.seasonCalendar.seasons["season-1"]
+    assert_nil(season.occurrences)
+    assert_nil(store.operations.pending)
+    assert_equal(4, store.operationCount)
+    assert_equal(4, #store.audit)
+
+    local another = operation("OCCURRENCE", "s1#2026-03-07", 0, "another", {
+      seriesId = "s1", seriesRevision = 2, originalDate = "2026-03-07", cancelled = true })
+    local same = copy(another)
+    same.operationId = "intervening-occurrence"
+    calls = 0
+    _G.Dibs.GetDB = function()
+      calls = calls + 1
+      if calls == 3 then apply(same) end
+      return getDB()
+    end
+    reject("REVISION_CONFLICT", another)
+    _G.Dibs.GetDB = getDB
+    assert_nil(store.operations.another)
+    assert_equal(1, season.occurrences["s1#2026-03-07"].revision)
+    assert_equal(5, store.operationCount)
+    assert_equal(5, #store.audit)
+  end)
+
+  writeDependentIt("does not overwrite a different occurrence inserted after staging", function()
+    setupSeries()
+    local pending = occurrence("2026-03-01", "pending", "2026-03-02")
+    local getDB, calls = _G.Dibs.GetDB, 0
+    _G.Dibs.GetDB = function()
+      calls = calls + 1
+      if calls == 3 then apply(occurrence("2026-03-08", "other", "2026-03-09")) end
+      return getDB()
+    end
+    apply(pending)
+    _G.Dibs.GetDB = getDB
+    local store, season = db.seasonCalendar, db.seasonCalendar.seasons["season-1"]
+    assert_equal(1, season.occurrences["s1#2026-03-01"].revision)
+    assert_equal(1, season.occurrences["s1#2026-03-08"].revision)
+    assert_equal(5, store.operationCount)
+    assert_equal(5, #store.audit)
+  end)
+
+  writeDependentIt("rejects malformed, misplaced and non-occurrence guards", function()
+    setupSeries()
+    local edit = operation("SERIES", "s1", 1, "guarded-edit", copy(weeklyRule()))
+    edit.exceptionGuard = { seriesId = "s1", originalDate = "2026-03-01", expectedRevision = 0 }
+    edit.exceptionGuard.seriesId = "other"
+    reject("INVALID_OPERATION", edit)
+    edit.exceptionGuard.seriesId, edit.exceptionGuard.originalDate = "s1", "2026-03-02"
+    reject("OCCURRENCE_NOT_FOUND", edit)
+    edit.exceptionGuard.originalDate, edit.exceptionGuard.expectedRevision = "2026-03-01", -1
+    reject("INVALID_OPERATION", edit)
+    edit.exceptionGuard.expectedRevision, edit.exceptionGuard.author = 0, "claimed"
+    reject("INVALID_OPERATION", edit)
+    local unrelated = group("g2", "guarded-group")
+    unrelated.exceptionGuard = { seriesId = "s1", originalDate = "2026-03-01", expectedRevision = 0 }
+    reject("INVALID_OPERATION", unrelated)
+    assert_equal(3, db.seasonCalendar.operationCount)
+    assert_equal(3, #db.seasonCalendar.audit)
+  end)
+
+  writeDependentIt("refuses a whole-series edit that would orphan an existing exception", function()
     setupSeries()
     apply(occurrence("2026-03-01", "move", "2026-03-02"))
     local edited = operation("SERIES", "s1", 1, "edit-all",
@@ -424,7 +1076,7 @@ describe("Season calendar local operational subset", function()
     assert_equal("2026-03-02", previous.seasons["season-1"].occurrences["s1#2026-03-01"].data.date)
   end)
 
-  it("refuses changing an exception's inherited group or instance", function()
+  writeDependentIt("refuses changing an exception's inherited group or instance", function()
     setupSeries()
     apply(group("g2", "group-2"))
     apply(operation("INSTANCE", "i2", 0, "instance-2", { name = "Other raid" }))
@@ -445,7 +1097,7 @@ describe("Season calendar local operational subset", function()
     assert_true(found)
   end)
 
-  it("splits an endless series at an original occurrence while retaining earlier exceptions", function()
+  writeDependentIt("splits an endless series at an original occurrence while retaining earlier exceptions", function()
     setupSeries()
     apply(occurrence("2026-03-01", "move", "2026-04-10"))
     local successor = copy(db.seasonCalendar.seasons["season-1"].series.s1.data)
@@ -484,7 +1136,7 @@ describe("Season calendar local operational subset", function()
     assert_equal(5, #db.seasonCalendar.audit)
   end)
 
-  it("rejects cutover dates or future exceptions that cannot retain their original series identity", function()
+  writeDependentIt("rejects cutover dates or future exceptions that cannot retain their original series identity", function()
     setupSeries()
     local successor = copy(db.seasonCalendar.seasons["season-1"].series.s1.data)
     successor.startDate = "2026-03-15"
@@ -504,7 +1156,7 @@ describe("Season calendar local operational subset", function()
     assert_nil(previous.seasons["season-1"].series.s1.data.endDate)
   end)
 
-  it("preserves split boundaries against later whole-series edits and repeated splits", function()
+  writeDependentIt("preserves split boundaries against later whole-series edits and repeated splits", function()
     setupSeries()
     local successor = copy(db.seasonCalendar.seasons["season-1"].series.s1.data)
     successor.startDate = "2026-03-15"
@@ -558,7 +1210,7 @@ describe("Season calendar with actual Dibs services", function()
     calendar, db, guildKey = dibs.SeasonCalendar, dibs.GetDB(), dibs.GetGuildKey()
   end)
 
-  it("uses the real readiness and lifecycle services including archived seasons", function()
+  writeDependentIt("uses the real readiness and lifecycle services including archived seasons", function()
     assert_true(dibs.SeasonalRoster.CheckReady())
     assert_false(dibs.SeasonalRoster.GetSeasonLifecycle(seasonId).readOnly)
     apply(op("GROUP", "g1", 0, "g1-op", { name = "Group" }))
@@ -577,14 +1229,14 @@ describe("Season calendar with actual Dibs services", function()
     assert_equal("ROSTER_FRESHNESS_UNAVAILABLE", reason)
     local unknown, reason = calendar.ValidateReceivedOperation(officerOp, "Player-Realm")
     assert_nil(unknown)
-    assert_equal("ROSTER_FRESHNESS_UNAVAILABLE", reason)
+    assert_equal("GUILD_ADMIN_REQUIRED", reason)
     assert_true(dibs.OperationalPolicy.ChangeModules({ seasonalRoster = false }, nil, "test disable"))
     assert_false(dibs.SeasonalRoster.CheckReady())
-    reject("MODULE_DISABLED", officerOp)
+    reject("ROSTER_FRESHNESS_UNAVAILABLE", officerOp)
     assert_nil(dibs.GetDB().seasonCalendar)
   end)
 
-  it("observes read-only recovery triggered by the real GetDB before writing", function()
+  writeDependentIt("observes read-only recovery triggered by the real GetDB before writing", function()
     local rootName = dibs.SAVED_VARIABLE_NAME or "RCLootCouncil_dibsDB"
     local previousRoot, previousSource, previousStatus = _G[rootName], dibs._persistenceSource, dibs.persistenceStatus
     local future = { schemaVersion = 99999, marker = "unchanged" }
@@ -599,7 +1251,7 @@ describe("Season calendar with actual Dibs services", function()
     dibs._persistenceRuntimeDB = nil
   end)
 
-  it("writes and projects an occurrence with real lifecycle, identity and persistence services", function()
+  writeDependentIt("writes and projects an occurrence with real lifecycle, identity and persistence services", function()
     apply(op("GROUP", "g1", 0, "g1-op", { name = "Group" }))
     apply(op("INSTANCE", "i1", 0, "i1-op", { name = "Raid" }))
     apply(op("SERIES", "s1", 0, "s1-op", { groupId = "g1", instanceId = "i1",
@@ -624,7 +1276,7 @@ describe("Season calendar with actual Dibs services", function()
     assert_equal("s1#2026-03-01", db.seasonCalendar.audit[5].retainedExceptions[1].id)
   end)
 
-  it("assigns only a real same-season enrollment without changing its state", function()
+  writeDependentIt("assigns only a real same-season enrollment without changing its state", function()
     apply(op("GROUP", "g1", 0, "g1-op", { name = "Group" }))
     local enrollments = db.seasonalRoster.seasons[seasonId].enrollments
     local enrollmentId, enrollment = next(enrollments)

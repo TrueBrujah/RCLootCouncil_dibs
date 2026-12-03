@@ -1,10 +1,7 @@
 --[[
-Local seasonal calendar subset. Not loaded by the TOC; no transport, delegation
-or migration is implemented. Only
-verified guild administrators can write groups, instances, punctual events,
-new weekly series, individual occurrence exceptions and enrollment-based
-assignments. Remote validation always fails closed: roster freshness cannot
-currently be verified. No receiver or sync is implemented.
+Local seasonal calendar subset. Local writes and remote application fail closed:
+roster freshness cannot currently be verified. Delegation and automatic migration
+are not implemented.
 
 SERIES updates replace the whole series at its expected revision.
 SERIES_FUTURE splits an existing series at data.cutDate into data.successorId
@@ -12,6 +9,13 @@ with data.successor as its full rule. A split refuses exceptions at or after
 the cut and a cut with no representable earlier range. Whole-series edits refuse
 exceptions whose original date, group or instance cannot remain unchanged.
 Previously audited exception revisions remain linked to their original series.
+An optional SERIES/SERIES_FUTURE operation.exceptionGuard contains seriesId,
+originalDate and expectedRevision (0 means absent). It is checked at commit
+before the first write; a changed exception returns EXCEPTION_REVISION_CONFLICT.
+When writes are available, exact replays remain idempotent even if the exception
+subsequently changes.
+For SERIES_FUTURE, originalDate must be the cutDate. Unguarded operations
+retain their previous behavior.
 ]]
 local Dibs = _G.Dibs
 Dibs.SeasonCalendar = Dibs.SeasonCalendar or {}
@@ -20,13 +24,17 @@ local Calendar = Dibs.SeasonCalendar
 local SCHEMA = 1
 local MAX_REVISION = 2147483646
 local MAX_OPERATIONS = 10000
-local types = { GROUP = "groups", INSTANCE = "instances", EVENT = "events",
+-- A 42-day grid contains at most six dates per weekly series. A season may
+-- also hold one moved occurrence and one event per operation, independently.
+local MAX_MONTH_ROWS = MAX_OPERATIONS * (6 + 1 + 1)
+local types = { GROUP = "groups", INSTANCE = "instances", EVENT = "events", EVENT_CANCEL = "events",
   SERIES = "series", SERIES_FUTURE = "series", OCCURRENCE = "occurrences", ASSIGNMENT = "assignments" }
 local allowedFields = {
   GROUP = { name = true },
   INSTANCE = { name = true },
   EVENT = { groupId = true, instanceId = true, date = true, time = true,
     timeBasis = true, duration = true, difficulty = true },
+  EVENT_CANCEL = {},
   SERIES = { groupId = true, instanceId = true, startDate = true, endDate = true,
     weekday = true, time = true, timeBasis = true, duration = true, difficulty = true },
   SERIES_FUTURE = { cutDate = true, successorId = true, successor = true },
@@ -35,7 +43,8 @@ local allowedFields = {
   ASSIGNMENT = { groupId = true, enrollmentId = true, active = true },
 }
 local operationFields = { guildKey = true, seasonId = true, operationId = true,
-  entityType = true, entityId = true, expectedRevision = true, data = true }
+  entityType = true, entityId = true, expectedRevision = true, data = true, exceptionGuard = true }
+local exceptionGuardFields = { seriesId = true, originalDate = true, expectedRevision = true }
 
 local function validId(value)
   return type(value) == "string" and #value >= 1 and #value <= 96
@@ -81,6 +90,18 @@ local function validateInput(operation)
     return nil, "INVALID_OPERATION"
   end
   local data, kind = operation.data, operation.entityType
+  local guard = operation.exceptionGuard
+  if guard ~= nil then
+    local civil = Dibs.RaidCalendar
+    if (kind ~= "SERIES" and kind ~= "SERIES_FUTURE") or operation.expectedRevision == 0
+      or not fieldsOnly(guard, exceptionGuardFields) or guard.seriesId ~= operation.entityId
+      or not integer(guard.expectedRevision, 0, MAX_REVISION) then return nil, "INVALID_OPERATION" end
+    if not civil or type(civil.ValidateDate) ~= "function" then return nil, "CALENDAR_UNAVAILABLE" end
+    if civil.ValidateDate(guard.originalDate) ~= true
+      or (kind == "SERIES_FUTURE" and guard.originalDate ~= data.cutDate) then
+      return nil, "INVALID_OPERATION"
+    end
+  end
   if kind == "OCCURRENCE" then
     if not validId(data.seriesId) or type(data.originalDate) ~= "string"
       or #data.originalDate ~= 10
@@ -91,6 +112,8 @@ local function validateInput(operation)
   elseif kind == "ASSIGNMENT" then
     if not validId(data.groupId) or not validId(data.enrollmentId)
       or type(data.active) ~= "boolean" then return nil, "INVALID_DATA" end
+  elseif kind == "EVENT_CANCEL" then
+    -- The prior event is retained as a revisioned tombstone.
   elseif kind == "SERIES_FUTURE" then
     local civil = Dibs.RaidCalendar
     if not civil or type(civil.ValidateDate) ~= "function" then return nil, "CALENDAR_UNAVAILABLE" end
@@ -146,6 +169,50 @@ local function validPartition(rule, record)
   if first and after and first >= after then return false end
   if first and rule.startDate < first then return false end
   if after and (not rule.endDate or rule.endDate >= after) then return false end
+  return true
+end
+
+local function checkExceptionGuard(context, operation)
+  local guard = operation.exceptionGuard
+  if guard == nil then return true end
+  local season = context.store and context.store.seasons[operation.seasonId]
+  if type(season) ~= "table" or type(season.series) ~= "table"
+    or (season.occurrences ~= nil and type(season.occurrences) ~= "table") then
+    return nil, "CALENDAR_SCHEMA_UNSUPPORTED"
+  end
+  local series = season.series[guard.seriesId]
+  if type(series) ~= "table" or series.id ~= guard.seriesId
+    or series.guildKey ~= context.guildKey or series.seasonId ~= operation.seasonId
+    or not integer(series.revision, 1, MAX_REVISION) or series.exceptions ~= nil then
+    return nil, "CALENDAR_SCHEMA_UNSUPPORTED"
+  end
+  local validSeries = validateInput({ guildKey = context.guildKey, seasonId = operation.seasonId,
+    operationId = "reference", entityType = "SERIES", entityId = guard.seriesId,
+    expectedRevision = 0, data = series.data })
+  if not validSeries or not validPartition(series.data, series) then
+    return nil, "CALENDAR_SCHEMA_UNSUPPORTED"
+  end
+  if series.revision ~= operation.expectedRevision then return nil, "REVISION_CONFLICT" end
+  local civil = Dibs.RaidCalendar
+  if type(civil.GetWeekday) ~= "function" then return nil, "CALENDAR_UNAVAILABLE" end
+  if not seriesContains(series.data, guard.originalDate) then return nil, "OCCURRENCE_NOT_FOUND" end
+  local id = guard.seriesId .. "#" .. guard.originalDate
+  local record = season.occurrences and season.occurrences[id]
+  if record ~= nil then
+    if type(record) ~= "table" or record.id ~= id or record.guildKey ~= context.guildKey
+      or record.seasonId ~= operation.seasonId or not integer(record.revision, 1, MAX_REVISION) then
+      return nil, "CALENDAR_SCHEMA_UNSUPPORTED"
+    end
+    local valid = validateInput({ guildKey = context.guildKey, seasonId = operation.seasonId,
+      operationId = "reference", entityType = "OCCURRENCE", entityId = id,
+      expectedRevision = 0, data = record.data })
+    if not valid or record.data.seriesRevision > series.revision then
+      return nil, "CALENDAR_SCHEMA_UNSUPPORTED"
+    end
+  end
+  if (record and record.revision or 0) ~= guard.expectedRevision then
+    return nil, "EXCEPTION_REVISION_CONFLICT"
+  end
   return true
 end
 
@@ -291,6 +358,19 @@ local function validate(operation, sender)
     return nil, "CALENDAR_SCHEMA_UNSUPPORTED"
   end
   if (current and current.revision or 0) ~= operation.expectedRevision then return nil, "REVISION_CONFLICT" end
+  if operation.entityType == "EVENT" or operation.entityType == "EVENT_CANCEL" then
+    if current and current.cancelled ~= nil and type(current.cancelled) ~= "boolean" then
+      return nil, "CALENDAR_SCHEMA_UNSUPPORTED"
+    end
+    if current and current.cancelled then return nil, "EVENT_CANCELLED" end
+    if operation.entityType == "EVENT_CANCEL" then
+      if not current then return nil, "REFERENCE_NOT_FOUND" end
+      local validCurrent = validateInput({ guildKey = context.guildKey, seasonId = operation.seasonId,
+        operationId = "reference", entityType = "EVENT", entityId = operation.entityId,
+        expectedRevision = 0, data = current.data })
+      if not validCurrent then return nil, "CALENDAR_SCHEMA_UNSUPPORTED" end
+    end
+  end
   local retained, splitOldData
   if (operation.entityType == "SERIES" and current) or operation.entityType == "SERIES_FUTURE" then
     if not current then return nil, "REFERENCE_NOT_FOUND" end
@@ -301,6 +381,9 @@ local function validate(operation, sender)
     if not validCurrent or current.exceptions ~= nil or not civil or type(civil.GetWeekday) ~= "function"
       or not validPartition(current.data, current) then
       return nil, "CALENDAR_SCHEMA_UNSUPPORTED"
+    end
+    if operation.exceptionGuard and not seriesContains(current.data, operation.exceptionGuard.originalDate) then
+      return nil, "OCCURRENCE_NOT_FOUND"
     end
     local replacement, cutDate = data, nil
     if operation.entityType == "SERIES_FUTURE" then
@@ -351,10 +434,11 @@ local function validate(operation, sender)
     and (current.data.groupId ~= data.groupId or current.data.enrollmentId ~= data.enrollmentId) then
     return nil, "ASSIGNMENT_ID_CONFLICT"
   end
-  if operation.entityType == "EVENT" or operation.entityType == "SERIES"
+  if operation.entityType == "EVENT" or operation.entityType == "EVENT_CANCEL" or operation.entityType == "SERIES"
     or operation.entityType == "SERIES_FUTURE"
     or operation.entityType == "ASSIGNMENT" then
-    local references = operation.entityType == "SERIES_FUTURE" and data.successor or data
+    local references = operation.entityType == "SERIES_FUTURE" and data.successor
+      or operation.entityType == "EVENT_CANCEL" and current.data or data
     local group = savedSeason and savedSeason.groups[references.groupId]
     local instance = operation.entityType ~= "ASSIGNMENT" and savedSeason and savedSeason.instances[references.instanceId]
     if not group or (operation.entityType ~= "ASSIGNMENT" and not instance) then return nil, "REFERENCE_NOT_FOUND" end
@@ -380,8 +464,24 @@ local function validate(operation, sender)
       end
     end
   end
+  if not current or operation.entityType == "SERIES_FUTURE" then
+    local count = 0
+    for _ in pairs(collection or {}) do
+      count = count + 1
+      if count >= MAX_OPERATIONS then return nil, "CALENDAR_FULL" end
+    end
+  end
   return { revision = operation.expectedRevision + 1, actor = actor, context = context,
     retainedExceptions = retained, splitOldData = splitOldData }
+end
+
+local function localWriteAvailability()
+  return false, "ROSTER_FRESHNESS_UNAVAILABLE"
+end
+
+-- Availability is independent of cached roles; false means no local operation can commit.
+function Calendar.GetLocalWriteAvailability()
+  return localWriteAvailability()
 end
 
 -- No transport sender can be accepted until current roster freshness is proven.
@@ -389,11 +489,17 @@ function Calendar.ValidateReceivedOperation(operation, transportSender)
   if not validText(transportSender, 96) then return nil, "AUTHORITY_UNAVAILABLE" end
   local valid, reason = validateInput(operation)
   if not valid then return nil, reason end
+  -- Cached administrative eligibility only filters diagnostic candidates; it
+  -- cannot establish freshness or authorize remote application or delegation.
+  local actor, eligibilityReason = verifiedActor(transportSender)
+  if not actor then return nil, eligibilityReason end
   return nil, "ROSTER_FRESHNESS_UNAVAILABLE"
 end
 
--- The local actor is always obtained from Dibs, never from the operation.
+-- Do not trust a cached role, including for idempotent replays.
 function Calendar.ApplyLocalOperation(operation)
+  local available, unavailableReason = localWriteAvailability()
+  if not available then return nil, unavailableReason end
   local name = Dibs.GetPlayerName and Dibs.GetPlayerName()
   local result, reason = validate(operation, name)
   if not result then return nil, reason end
@@ -408,11 +514,14 @@ function Calendar.ApplyLocalOperation(operation)
   local entityType = types[operation.entityType]
   local entities = season[entityType] or {}
   local before = entities[operation.entityId]
-  local updated = before and (operation.entityType == "SERIES" or operation.entityType == "SERIES_FUTURE")
+  local updated = before and (operation.entityType == "SERIES" or operation.entityType == "SERIES_FUTURE"
+    or operation.entityType == "EVENT_CANCEL")
     and Dibs.DeepCopy(before) or {
       guildKey = context.guildKey, seasonId = operation.seasonId, id = operation.entityId,
     }
-  updated.revision, updated.data = result.revision, Dibs.DeepCopy(result.splitOldData or operation.data)
+  updated.revision = result.revision
+  updated.data = Dibs.DeepCopy(result.splitOldData or (operation.entityType == "EVENT_CANCEL" and before.data) or operation.data)
+  if operation.entityType == "EVENT_CANCEL" then updated.cancelled = true end
   local successor
   if operation.entityType == "SERIES_FUTURE" then
     successor = { guildKey = context.guildKey, seasonId = operation.seasonId,
@@ -434,6 +543,45 @@ function Calendar.ApplyLocalOperation(operation)
   if not checked or liveDB ~= context.db or Dibs.GetGuildKey() ~= context.guildKey
     or context.db.seasonCalendar ~= context.store then return nil, "GUILD_SCOPE_CHANGED" end
   if type(status) ~= "table" or status.readOnly ~= false then return nil, "PERSISTENCE_READ_ONLY" end
+  local isSeriesEdit = (operation.entityType == "SERIES" and before ~= nil)
+    or operation.entityType == "SERIES_FUTURE"
+  if isSeriesEdit or operation.entityType == "OCCURRENCE" then
+    if context.store ~= store or store.seasons[operation.seasonId] ~= season then
+      return nil, "CALENDAR_SCHEMA_UNSUPPORTED"
+    end
+    if store.operations[operation.operationId] ~= nil then return nil, "OPERATION_CONFLICT" end
+    if not integer(store.operationCount, 0, MAX_OPERATIONS) then return nil, "CALENDAR_SCHEMA_UNSUPPORTED" end
+    if store.operationCount >= MAX_OPERATIONS then return nil, "CALENDAR_FULL" end
+  end
+  local guarded, guardReason = checkExceptionGuard(context, operation)
+  if not guarded then return nil, guardReason end
+  if isSeriesEdit then
+    if type(season.series) ~= "table" or season.series ~= entities
+      or season.series[operation.entityId] ~= before
+      or before.revision ~= operation.expectedRevision then return nil, "REVISION_CONFLICT" end
+    if successor and season.series[successor.id] ~= nil then return nil, "SERIES_ID_CONFLICT" end
+    if season.occurrences ~= nil and type(season.occurrences) ~= "table" then
+      return nil, "CALENDAR_SCHEMA_UNSUPPORTED"
+    end
+    local retained, retainedReason = retainedExceptions(season, context, operation, before,
+      result.splitOldData or operation.data,
+      operation.entityType == "SERIES_FUTURE" and operation.data.cutDate or nil)
+    if not retained then return nil, retainedReason end
+    if not equal(retained, result.retainedExceptions) then return nil, "EXCEPTION_SET_CHANGED" end
+  elseif operation.entityType == "OCCURRENCE" then
+    local data = operation.data
+    local guarded, guardReason = checkExceptionGuard(context, {
+      seasonId = operation.seasonId, entityId = data.seriesId, expectedRevision = data.seriesRevision,
+      exceptionGuard = { seriesId = data.seriesId, originalDate = data.originalDate,
+        expectedRevision = operation.expectedRevision },
+    })
+    if not guarded then
+      if guardReason == "REVISION_CONFLICT" then return nil, "SERIES_REVISION_CONFLICT" end
+      if guardReason == "EXCEPTION_REVISION_CONFLICT" then return nil, "REVISION_CONFLICT" end
+      return nil, guardReason
+    end
+    entities = season.occurrences or {}
+  end
   entities[operation.entityId] = updated
   if successor then entities[successor.id] = successor end
   season[entityType] = entities
@@ -445,10 +593,154 @@ function Calendar.ApplyLocalOperation(operation)
   return { revision = result.revision, idempotent = false }
 end
 
--- Returns a fresh projection for the 42-cell grid, never an unbounded range.
-function Calendar.ProjectSeriesMonth(seasonId, year, month, weekStartsOn)
+function Calendar.GetChoices(seasonId)
   local context, reason = ready()
   if not context then return nil, reason end
+  if not validId(seasonId) then return nil, "INVALID_INPUT" end
+  local roster = context.db.seasonalRoster
+  if type(roster) ~= "table" or type(roster.seasons) ~= "table"
+    or type(roster.seasons[seasonId]) ~= "table" then return nil, "SEASON_NOT_FOUND" end
+  local season = context.store and context.store.seasons[seasonId]
+  if not season then return nil, "CALENDAR_NOT_INITIALIZED" end
+  if type(season) ~= "table" or type(season.groups) ~= "table" or type(season.instances) ~= "table" then
+    return nil, "CALENDAR_SCHEMA_UNSUPPORTED"
+  end
+  local choices = { groups = {}, instances = {} }
+  for _, kind in ipairs({ "GROUP", "INSTANCE" }) do
+    local collection, count = season[types[kind]], 0
+    for id, record in pairs(collection) do
+      count = count + 1
+      if count > MAX_OPERATIONS then return nil, "CALENDAR_SCHEMA_UNSUPPORTED" end
+      if type(record) ~= "table" or record.id ~= id or record.guildKey ~= context.guildKey
+        or record.seasonId ~= seasonId or not integer(record.revision, 1, MAX_REVISION) then
+        return nil, "CALENDAR_SCHEMA_UNSUPPORTED"
+      end
+      local valid = validateInput({ guildKey = context.guildKey, seasonId = seasonId,
+        operationId = "projection", entityType = kind, entityId = id,
+        expectedRevision = 0, data = record.data })
+      if not valid then return nil, "CALENDAR_SCHEMA_UNSUPPORTED" end
+      choices[types[kind]][id] = record.data.name
+    end
+  end
+  return choices
+end
+
+-- A read-only local snapshot; it conveys no authority or synchronization status.
+function Calendar.GetAssignments(seasonId)
+  local context, reason = ready()
+  if not context then return nil, reason end
+  if not validId(seasonId) then return nil, "INVALID_INPUT" end
+  local roster = context.db.seasonalRoster
+  local rosterSeason = type(roster) == "table" and type(roster.seasons) == "table" and roster.seasons[seasonId]
+  if type(rosterSeason) ~= "table" then return nil, "SEASON_NOT_FOUND" end
+  local season = context.store and context.store.seasons[seasonId]
+  if not season then return nil, "CALENDAR_NOT_INITIALIZED" end
+  if type(season) ~= "table" or type(season.groups) ~= "table"
+    or (season.assignments ~= nil and type(season.assignments) ~= "table") then
+    return nil, "CALENDAR_SCHEMA_UNSUPPORTED"
+  end
+  local result, seen, count = {}, {}, 0
+  for id, record in pairs(season.assignments or {}) do
+    count = count + 1
+    if count > MAX_OPERATIONS then return nil, "PROJECTION_LIMIT" end
+    if not validId(id) or type(record) ~= "table" or record.id ~= id
+      or record.guildKey ~= context.guildKey or record.seasonId ~= seasonId
+      or not integer(record.revision, 1, MAX_REVISION) then return nil, "CALENDAR_SCHEMA_UNSUPPORTED" end
+    local data = record.data
+    local valid = validateInput({ guildKey = context.guildKey, seasonId = seasonId,
+      operationId = "projection", entityType = "ASSIGNMENT", entityId = id,
+      expectedRevision = 0, data = data })
+    if not valid then return nil, "CALENDAR_SCHEMA_UNSUPPORTED" end
+    local group = season.groups[data.groupId]
+    local enrollment = type(rosterSeason.enrollments) == "table" and rosterSeason.enrollments[data.enrollmentId]
+    if type(group) ~= "table" or group.guildKey ~= context.guildKey
+      or group.seasonId ~= seasonId or group.id ~= data.groupId
+      or not integer(group.revision, 1, MAX_REVISION)
+      or not validateInput({ guildKey = context.guildKey, seasonId = seasonId, operationId = "projection",
+        entityType = "GROUP", entityId = data.groupId, expectedRevision = 0, data = group.data })
+      or type(enrollment) ~= "table" or enrollment.enrollmentId ~= data.enrollmentId
+      or enrollment.seasonId ~= seasonId then return nil, "CALENDAR_SCHEMA_UNSUPPORTED" end
+    seen[data.groupId] = seen[data.groupId] or {}
+    if seen[data.groupId][data.enrollmentId] then return nil, "CALENDAR_SCHEMA_UNSUPPORTED" end
+    seen[data.groupId][data.enrollmentId] = true
+    result[#result + 1] = { id = id, guildKey = context.guildKey, seasonId = seasonId,
+      revision = record.revision, data = Dibs.DeepCopy(data) }
+  end
+  table.sort(result, function(a, b) return a.id < b.id end)
+  return result
+end
+
+-- originalDate is the series occurrence key, not a moved display date.
+function Calendar.GetSeriesDetails(seasonId, seriesId, originalDate)
+  local context, reason = ready()
+  if not context then return nil, reason end
+  local civil = Dibs.RaidCalendar
+  if not validId(seasonId) or not validId(seriesId) then return nil, "INVALID_INPUT" end
+  if not civil or type(civil.ValidateDate) ~= "function" or type(civil.GetWeekday) ~= "function" then
+    return nil, "CALENDAR_UNAVAILABLE"
+  end
+  if civil.ValidateDate(originalDate) ~= true then return nil, "INVALID_INPUT" end
+  local roster = context.db.seasonalRoster
+  if type(roster) ~= "table" or type(roster.seasons) ~= "table"
+    or type(roster.seasons[seasonId]) ~= "table" then return nil, "SEASON_NOT_FOUND" end
+  local season = context.store and context.store.seasons[seasonId]
+  if not season then return nil, "CALENDAR_NOT_INITIALIZED" end
+  if type(season) ~= "table" or type(season.groups) ~= "table" or type(season.instances) ~= "table"
+    or (season.series ~= nil and type(season.series) ~= "table")
+    or (season.occurrences ~= nil and type(season.occurrences) ~= "table") then
+    return nil, "CALENDAR_SCHEMA_UNSUPPORTED"
+  end
+  local series = season.series and season.series[seriesId]
+  if series == nil then return nil, "SERIES_NOT_FOUND" end
+  if type(series) ~= "table" or series.id ~= seriesId or series.guildKey ~= context.guildKey
+    or series.seasonId ~= seasonId or not integer(series.revision, 1, MAX_REVISION)
+    or series.exceptions ~= nil then return nil, "CALENDAR_SCHEMA_UNSUPPORTED" end
+  local valid = validateInput({ guildKey = context.guildKey, seasonId = seasonId,
+    operationId = "projection", entityType = "SERIES", entityId = seriesId,
+    expectedRevision = 0, data = series.data })
+  if not valid or not validPartition(series.data, series) then return nil, "CALENDAR_SCHEMA_UNSUPPORTED" end
+  local rule = series.data
+  local group, instance = season.groups[rule.groupId], season.instances[rule.instanceId]
+  if type(group) ~= "table" or group.guildKey ~= context.guildKey or group.seasonId ~= seasonId
+    or group.id ~= rule.groupId or not integer(group.revision, 1, MAX_REVISION)
+    or type(instance) ~= "table" or instance.guildKey ~= context.guildKey or instance.seasonId ~= seasonId
+    or instance.id ~= rule.instanceId or not integer(instance.revision, 1, MAX_REVISION) then
+    return nil, "CALENDAR_SCHEMA_UNSUPPORTED"
+  end
+  for _, reference in ipairs({ { "GROUP", group }, { "INSTANCE", instance } }) do
+    local record = reference[2]
+    if not validateInput({ guildKey = context.guildKey, seasonId = seasonId, operationId = "projection",
+      entityType = reference[1], entityId = record.id, expectedRevision = 0, data = record.data }) then
+      return nil, "CALENDAR_SCHEMA_UNSUPPORTED"
+    end
+  end
+  if not seriesContains(rule, originalDate) then return nil, "OCCURRENCE_NOT_FOUND" end
+  local id = seriesId .. "#" .. originalDate
+  local exception = season.occurrences and season.occurrences[id]
+  if exception ~= nil then
+    if type(exception) ~= "table" or exception.id ~= id or exception.guildKey ~= context.guildKey
+      or exception.seasonId ~= seasonId or not integer(exception.revision, 1, MAX_REVISION) then
+      return nil, "CALENDAR_SCHEMA_UNSUPPORTED"
+    end
+    local validException = validateInput({ guildKey = context.guildKey, seasonId = seasonId,
+      operationId = "projection", entityType = "OCCURRENCE", entityId = id,
+      expectedRevision = 0, data = exception.data })
+    if not validException or exception.data.seriesId ~= seriesId
+      or exception.data.originalDate ~= originalDate or exception.data.seriesRevision > series.revision then
+      return nil, "CALENDAR_SCHEMA_UNSUPPORTED"
+    end
+  end
+  return {
+    series = { id = seriesId, guildKey = context.guildKey, seasonId = seasonId, revision = series.revision,
+      data = Dibs.DeepCopy(rule), partitionStart = series.partitionStart,
+      partitionEndExclusive = series.partitionEndExclusive },
+    exception = exception and { id = id, guildKey = context.guildKey, seasonId = seasonId,
+      revision = exception.revision, data = Dibs.DeepCopy(exception.data) } or nil,
+  }
+end
+
+-- Returns a fresh projection for the 42-cell grid, never an unbounded range.
+local function projectSeriesMonth(context, seasonId, year, month, weekStartsOn)
   if not validId(seasonId) then return nil, "INVALID_INPUT" end
   local roster = context.db.seasonalRoster
   if type(roster) ~= "table" or type(roster.seasons) ~= "table"
@@ -471,7 +763,7 @@ function Calendar.ProjectSeriesMonth(seasonId, year, month, weekStartsOn)
   local result, count = {}, 0
   for id, record in pairs(season.series or {}) do
     count = count + 1
-    if count > 256 then return nil, "PROJECTION_LIMIT" end
+    if count > MAX_OPERATIONS then return nil, "PROJECTION_LIMIT" end
     local data = type(record) == "table" and record.data
     local group = type(data) == "table" and season.groups[data.groupId]
     local instance = type(data) == "table" and season.instances[data.instanceId]
@@ -499,6 +791,7 @@ function Calendar.ProjectSeriesMonth(seasonId, year, month, weekStartsOn)
       if not dates then return nil, datesReason end
       for _, date in ipairs(dates) do
         if exceptions[id .. "#" .. date] == nil then
+          if #result >= MAX_MONTH_ROWS then return nil, "PROJECTION_LIMIT" end
           result[#result + 1] = { guildKey = context.guildKey, seasonId = seasonId,
             seriesId = id, originalDate = date, date = date, groupId = data.groupId,
             instanceId = data.instanceId, time = data.time, timeBasis = data.timeBasis,
@@ -527,17 +820,74 @@ function Calendar.ProjectSeriesMonth(seasonId, year, month, weekStartsOn)
     if data.originalDate < rule.startDate or (rule.endDate and data.originalDate > rule.endDate)
       or civil.GetWeekday(data.originalDate) ~= rule.weekday then return nil, "CALENDAR_SCHEMA_UNSUPPORTED" end
     if not data.cancelled and data.date >= grid[1].date and data.date <= grid[42].date then
+      if #result >= MAX_MONTH_ROWS then return nil, "PROJECTION_LIMIT" end
       result[#result + 1] = { guildKey = context.guildKey, seasonId = seasonId,
         seriesId = data.seriesId, originalDate = data.originalDate, date = data.date,
         groupId = rule.groupId, instanceId = rule.instanceId, time = data.time,
         timeBasis = data.timeBasis, duration = data.duration, difficulty = data.difficulty }
     end
   end
-  if #result > 2048 then return nil, "PROJECTION_LIMIT" end
   table.sort(result, function(a, b)
     if a.date ~= b.date then return a.date < b.date end
     if a.seriesId ~= b.seriesId then return a.seriesId < b.seriesId end
     return a.originalDate < b.originalDate
+  end)
+  return result
+end
+
+function Calendar.ProjectSeriesMonth(seasonId, year, month, weekStartsOn)
+  local context, reason = ready()
+  if not context then return nil, reason end
+  return projectSeriesMonth(context, seasonId, year, month, weekStartsOn)
+end
+
+function Calendar.ProjectMonth(seasonId, year, month, weekStartsOn)
+  local context, reason = ready()
+  if not context then return nil, reason end
+  local result
+  result, reason = projectSeriesMonth(context, seasonId, year, month, weekStartsOn)
+  if not result then return nil, reason end
+  local season = context.store and context.store.seasons[seasonId]
+  if type(season) ~= "table" or type(season.events) ~= "table" then
+    return nil, "CALENDAR_SCHEMA_UNSUPPORTED"
+  end
+  local grid, gridReason = Dibs.RaidCalendar.GetMonthGrid(year, month, weekStartsOn)
+  if not grid then return nil, gridReason end
+  local count = 0
+  for id, record in pairs(season.events) do
+    count = count + 1
+    if count > MAX_OPERATIONS then return nil, "PROJECTION_LIMIT" end
+    if type(record) ~= "table" or record.id ~= id or record.guildKey ~= context.guildKey
+      or record.seasonId ~= seasonId or not integer(record.revision, 1, MAX_REVISION)
+      or (record.cancelled ~= nil and type(record.cancelled) ~= "boolean") then
+      return nil, "CALENDAR_SCHEMA_UNSUPPORTED"
+    end
+    local data = record.data
+    local valid = validateInput({ guildKey = context.guildKey, seasonId = seasonId,
+      operationId = "projection", entityType = "EVENT", entityId = id,
+      expectedRevision = 0, data = data })
+    if not valid then return nil, "CALENDAR_SCHEMA_UNSUPPORTED" end
+    local group, instance = season.groups[data.groupId], season.instances[data.instanceId]
+    if type(group) ~= "table" or group.guildKey ~= context.guildKey
+      or group.seasonId ~= seasonId or group.id ~= data.groupId
+      or type(instance) ~= "table" or instance.guildKey ~= context.guildKey
+      or instance.seasonId ~= seasonId or instance.id ~= data.instanceId then
+      return nil, "CALENDAR_SCHEMA_UNSUPPORTED"
+    end
+    if not record.cancelled and data.date >= grid[1].date and data.date <= grid[42].date then
+      if #result >= MAX_MONTH_ROWS then return nil, "PROJECTION_LIMIT" end
+      result[#result + 1] = { guildKey = context.guildKey, seasonId = seasonId,
+        eventId = id, revision = record.revision, date = data.date, groupId = data.groupId,
+        instanceId = data.instanceId, time = data.time, timeBasis = data.timeBasis,
+        duration = data.duration, difficulty = data.difficulty }
+    end
+  end
+  table.sort(result, function(a, b)
+    if a.date ~= b.date then return a.date < b.date end
+    local aId, bId = a.eventId or a.seriesId, b.eventId or b.seriesId
+    if aId ~= bId then return aId < bId end
+    if (a.eventId ~= nil) ~= (b.eventId ~= nil) then return a.eventId ~= nil end
+    return (a.originalDate or "") < (b.originalDate or "")
   end)
   return result
 end

@@ -69,6 +69,22 @@ local function setStatus(message)
   state.status = tostring(message or "")
 end
 
+local function calendarFailure(prefix, reason)
+  if reason == "CALENDAR_RESTORE_REFERENCES_CONFLICT" then
+    return helpText.SEASON_CALENDAR_RESTORE_CONFLICT
+      or "Restore blocked: the calendar and seasonal roster do not have compatible history or references."
+  end
+  if reason == "CALENDAR_IMPORT_ROSTER_CONFLICT" then
+    return helpText.SEASON_CALENDAR_IMPORT_ROSTER_CONFLICT
+      or "Import blocked: it would replace the seasonal roster used by the local calendar."
+  end
+  if reason == "CALENDAR_IMPORT_UNAVAILABLE" then
+    return helpText.SEASON_CALENDAR_IMPORT_UNAVAILABLE
+      or "Import blocked: importing calendar data is not yet available. No data was changed."
+  end
+  return prefix .. tostring(reason or "UNKNOWN_ERROR")
+end
+
 local function clearSnapshotExport()
   state.snapshotExportText = nil
   state.snapshotExportInfo = nil
@@ -294,7 +310,7 @@ local function addBackups(shell, parent)
     local previewRestore = gui.AddButton(shell, selectedPanel, "Preview restore", function()
       local preview, reason = Dibs.Backup.PreviewRestore(state.selectedSnapshot, nil)
       if preview then state.restorePreviewId = preview.previewId; setStatus("Restore preview ready. Review it before confirming.")
-      else setStatus("Restore preview failed: " .. tostring(reason or "UNKNOWN_ERROR")) end
+      else setStatus(calendarFailure("Restore preview failed: ", reason)) end
       UI.Refresh()
     end, 150)
     gui.AddTooltip(previewRestore, "Preview restore", helpText.UI_HELP_RESTORE_PREVIEW)
@@ -373,7 +389,7 @@ local function addBackups(shell, parent)
           setStatus(string.format((Dibs.L or {}).RESTORE_KEPT_SHARED or "Restore completed. Newer guild-synced data was kept (%s); sync will catch up the rest.", table.concat(kept, ", ")))
         else setStatus("Restore completed.") end
         state.restorePreviewId = nil
-      else setStatus("Restore failed: " .. tostring(reason or "UNKNOWN_ERROR")) end
+      else setStatus(calendarFailure("Restore failed: ", reason)) end
       UI.Refresh()
     end, 150)
     gui.AddTooltip(confirmRestore, "Confirm restore", helpText.UI_HELP_CONFIRM_RESTORE)
@@ -561,7 +577,7 @@ local function addTransfer(shell, parent)
   local validateImport = gui.AddButton(shell, importPanel, "Validate and preview", function()
     local preview, reason = Dibs.ImportExport.Preview(state.importText, state.importScope, state.strategy, nil)
     if preview then state.importPreviewId = preview.previewId; setStatus("Import preview ready. Review the scope and impact before confirming.")
-    else setStatus("Import preview failed: " .. tostring(reason or "UNKNOWN_ERROR")) end
+    else setStatus(calendarFailure("Import preview failed: ", reason)) end
     UI.Refresh()
   end, 175)
   gui.AddTooltip(validateImport, "Validate and preview", helpText.UI_HELP_RESTORE_PREVIEW)
@@ -578,7 +594,7 @@ local function addTransfer(shell, parent)
     local confirmImport = gui.AddButton(shell, previewPanel, "Confirm import", function()
       local result, reason = Dibs.ImportExport.Apply(state.importPreviewId, true, "confirmed by user", nil)
       if result then setStatus("Import completed."); state.importPreviewId = nil
-      else setStatus("Import failed: " .. tostring(reason or "UNKNOWN_ERROR")) end
+      else setStatus(calendarFailure("Import failed: ", reason)) end
       UI.Refresh()
     end, 145)
     gui.AddTooltip(confirmImport, "Confirm import", helpText.UI_HELP_CONFIRM_RESTORE)

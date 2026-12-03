@@ -33,6 +33,18 @@ visible in readiness; it must not trigger local fallback.
 
 ## Message types
 
+### Seasonal calendar transport (not replication)
+
+The versioned `calendarTransport` capability only indicates support for the
+bounded diagnostic transfer format; it does not mean calendar changes are
+replicated. Received candidates are untrusted and never applied. Apparent
+GM/Officer eligibility is used only to filter candidates; a cached roster does
+not prove current authority. Up to 32 candidates are retained, and divergent
+branches are marked as conflicts. Capacity errors do not evict prior records.
+Confirmed roster freshness, direct GM attestation, delegated authority and
+safe catch-up remain unimplemented; local calendar views must therefore report
+that synchronization is unavailable.
+
 ### Non-destructive guild recovery
 
 The additive `guildRepair=true` capability supports `SYNC_REPAIR_REQUEST`

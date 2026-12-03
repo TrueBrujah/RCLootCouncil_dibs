@@ -65,4 +65,51 @@ describe("Data backup and transfer recovery boundaries in UI", function()
     assert_not_nil(widgetAfter(start, "text", dibs.L.DATA_PREVIEW_UNAVAILABLE))
     assert_nil(widgetAfter(start, "text", "Confirm restore"))
   end)
+
+  for _, locale in ipairs({ "enUS", "frFR" }) do
+    it("explains calendar restore conflicts at preview and confirmation in " .. locale, function()
+      local _, dibs = loader.load({ withAce3 = true, wow = { guildLeader = true, locale = locale } })
+      dibs.DataUI.Open("backups")
+      click(widgetAfter(0, "text", "Create backup"))
+      local previewRestore = dibs.Backup.PreviewRestore
+      dibs.Backup.PreviewRestore = function() return nil, "CALENDAR_RESTORE_REFERENCES_CONFLICT" end
+      local start = #(_G.__dibsAceWidgets or {})
+      click(widgetAfter(0, "text", "Preview restore"))
+      assert_not_nil(widgetAfter(start, "text", dibs.L.SEASON_CALENDAR_RESTORE_CONFLICT))
+      dibs.Backup.PreviewRestore = previewRestore
+      click(widgetAfter(0, "text", "Preview restore"))
+      dibs.Backup.Restore = function() return nil, "CALENDAR_RESTORE_REFERENCES_CONFLICT" end
+      start = #(_G.__dibsAceWidgets or {})
+      click(widgetAfter(0, "text", "Confirm restore"))
+      assert_not_nil(widgetAfter(start, "text", dibs.L.SEASON_CALENDAR_RESTORE_CONFLICT))
+    end)
+
+    for _, problem in ipairs({
+      { code = "CALENDAR_IMPORT_ROSTER_CONFLICT", label = "SEASON_CALENDAR_IMPORT_ROSTER_CONFLICT" },
+      { code = "CALENDAR_IMPORT_UNAVAILABLE", label = "SEASON_CALENDAR_IMPORT_UNAVAILABLE" },
+    }) do
+      it("explains " .. problem.code .. " at preview and confirmation in " .. locale, function()
+        local _, dibs = loader.load({ withAce3 = true, wow = { guildLeader = true, locale = locale } })
+        local text = assert(dibs.ImportExport.Export("full"))
+        dibs.DataUI.Open("transfer")
+        local box = widgetAfter(0, "label", "Paste package to import")
+        box.callbacks.OnTextChanged(box, "OnTextChanged", text)
+        local scope = widgetAfter(0, "label", "Import scope")
+        scope.callbacks.OnValueChanged(scope, "OnValueChanged", "full")
+        local strategy = widgetAfter(0, "label", "Import strategy")
+        strategy.callbacks.OnValueChanged(strategy, "OnValueChanged", "append")
+        local previewImport = dibs.ImportExport.Preview
+        dibs.ImportExport.Preview = function() return nil, problem.code end
+        local start = #(_G.__dibsAceWidgets or {})
+        click(widgetAfter(0, "text", "Validate and preview"))
+        assert_not_nil(widgetAfter(start, "text", dibs.L[problem.label]))
+        dibs.ImportExport.Preview = previewImport
+        click(widgetAfter(0, "text", "Validate and preview"))
+        dibs.ImportExport.Apply = function() return nil, problem.code end
+        start = #(_G.__dibsAceWidgets or {})
+        click(widgetAfter(0, "text", "Confirm import"))
+        assert_not_nil(widgetAfter(start, "text", dibs.L[problem.label]))
+      end)
+    end
+  end
 end)

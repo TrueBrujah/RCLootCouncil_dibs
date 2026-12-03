@@ -2,7 +2,7 @@
 ## Title: RCLootCouncil_dibs
 ## Notes: Seasonal guild Dibs, Pre-Dibs, audit history, and optional RCLootCouncil integration.
 ## Author: Contributors
-## Version: 0.9.0
+## Version: 0.9.1-dev.1
 ## X-Dibs-Build: source
 ## IconTexture: Interface\\AddOns\\RCLootCouncil_dibs\\media\\RCLootCouncil_Dibs_Logo
 ## SavedVariables: RCLootCouncil_dibsDB,RCLootCouncil_dibsSandboxDB
@@ -38,6 +38,10 @@ modules/LootPipeline.lua
 modules/Sync.lua
 modules/SyncV2.lua
 modules/SeasonalRoster.lua
+modules/RaidCalendar.lua
+modules/SeasonCalendar.lua
+modules/SeasonCalendarLegacy.lua
+modules/SeasonCalendarGrants.lua
 modules/RequestDelivery.lua
 modules/HistoricalBaseline.lua
 modules/Installation.lua
@@ -67,6 +71,10 @@ ui/HistoryFilters.lua
 ui/LogsUI.lua
 ui/DataUI.lua
 ui/DebugLogsUI.lua
+ui/SeasonCalendar.lua
+ui/SeasonCalendarEditor.lua
+ui/SeasonCalendarController.lua
+ui/SeasonCalendarAssignments.lua
 ui/PlayerUI.lua
 ui/OfficerDashboard.lua
 ui/OfficerUI.lua

@@ -31,6 +31,10 @@ local TOC_FILES = {
   "modules/Sync.lua",
   "modules/SyncV2.lua",
   "modules/SeasonalRoster.lua",
+  "modules/RaidCalendar.lua",
+  "modules/SeasonCalendar.lua",
+  "modules/SeasonCalendarLegacy.lua",
+  "modules/SeasonCalendarGrants.lua",
   "modules/RequestDelivery.lua",
   "modules/HistoricalBaseline.lua",
   "modules/Installation.lua",
@@ -56,16 +60,21 @@ local TOC_FILES = {
   "ui/SetupAssistant.lua",
   "ui/HealthUI.lua",
   "ui/DeveloperUI.lua",
-  "ui/DebugLogsUI.lua",
   "ui/HistoryFilters.lua",
   "ui/LogsUI.lua",
   "ui/DataUI.lua",
+  "ui/DebugLogsUI.lua",
+  "ui/SeasonCalendar.lua",
+  "ui/SeasonCalendarEditor.lua",
+  "ui/SeasonCalendarController.lua",
+  "ui/SeasonCalendarAssignments.lua",
   "ui/PlayerUI.lua",
   "ui/OfficerDashboard.lua",
   "ui/OfficerUI.lua",
   "ui/MinimapButton.lua",
   "integrations/RCLootCouncilOptions.lua",
 }
+M.tocFiles = TOC_FILES
 
 local function installLibStub(rc, ace3, asCallableTable)
   local aceAddon = {

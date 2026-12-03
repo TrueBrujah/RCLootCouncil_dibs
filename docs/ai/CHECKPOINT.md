@@ -1,5 +1,7 @@
 # RCLootCouncil_Dibs — Persistent Project Checkpoint
 
+> Historical checkpoint: the active candidate is 0.9.1-dev.1; the 0.9.0 entries below describe prior work.
+
 ## Candidat 0.9.0 — 2026-11-18
 
 - Décision utilisateur explicite : passer le candidat de travail 0.8.12 à

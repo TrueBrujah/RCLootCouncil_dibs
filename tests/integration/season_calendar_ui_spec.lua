@@ -1,7 +1,7 @@
 local loader = require("helpers.load_addon")
 
-local function mount(projection, state, service)
-  local _, dibs = loader.load({ withAce3 = true })
+local function mount(projection, state, service, locale)
+  local _, dibs = loader.load({ withAce3 = true, wow = { locale = locale } })
   assert(loadfile("src/modules/RaidCalendar.lua"))()
   if service then dibs.SeasonCalendar = service end
   assert(loadfile("src/ui/SeasonCalendar.lua"))()
@@ -51,6 +51,19 @@ local function hasLabel(controls, text)
 end
 
 describe("Reusable seasonal calendar UI (explicit synthetic projection)", function()
+  it("uses French calendar labels and preserves the English fallback for other locales", function()
+    local _, _, _, controls, _, render = mount({ status = "ready", occurrences = {} }, nil, nil, "frFR")
+    render()
+    assert_true(hasLabel(controls, "Lundi"))
+    assert_true(hasLabel(controls, "Aucune seance ce jour."))
+    assert_equal("Mois precedent", controls.buttons[1].text)
+    assert_equal("Mois suivant", controls.buttons[2].text)
+    local _, _, _, fallback, _, renderFallback = mount({ status = "unavailable" }, nil, nil, "esES")
+    renderFallback()
+    assert_true(hasLabel(fallback, "Calendar unavailable."))
+    assert_true(hasLabel(fallback, "Monday"))
+  end)
+
   it("rerenders real AceGUI/Midnight widgets with the WoW doubles and existing domain service", function()
     local _, dibs = loader.load({ withAce3 = true })
     assert(loadfile("src/modules/RaidCalendar.lua"))()

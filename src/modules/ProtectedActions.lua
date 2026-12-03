@@ -22,6 +22,7 @@ end
 
 local VALID_ACTIONS = {
   ["season.create"] = true,
+  ["season.calendar.write"] = true,
   ["season.set"] = true,
   ["season.rename"] = true,
   ["season.archive"] = true,
@@ -831,6 +832,55 @@ function Dibs.ProtectedActions.Execute(actionId, actor, payload)
     return reject(decision)
   end
 
+  if actionId == "season.calendar.write" then
+    if type(command) ~= "table" then
+      return buildResult(false, nil, { reasonCode = "INVALID_OPERATION" },
+        text("SEASON_CALENDAR_INVALID_OPERATION", "Invalid calendar operation."))
+    end
+    if type(InCombatLockdown) ~= "function" or InCombatLockdown() then
+      return buildResult(false, nil, { reasonCode = "COMBAT_OR_UNAVAILABLE" },
+        text("SEASON_CALENDAR_COMBAT_UNAVAILABLE", "Calendar writes are unavailable in combat."))
+    end
+    if not Dibs.SeasonCalendar or type(Dibs.SeasonCalendar.ApplyLocalOperation) ~= "function"
+      or type(Dibs.GetGuildKey) ~= "function" or type(Dibs.NewId) ~= "function" then
+      return buildResult(false, nil, { reasonCode = "CALENDAR_UNAVAILABLE" },
+        text("SEASON_CALENDAR_UNAVAILABLE", "Calendar unavailable."))
+    end
+    local kind = command.entityType
+    if kind ~= "GROUP" and kind ~= "INSTANCE" and kind ~= "EVENT"
+      and kind ~= "EVENT_CANCEL" and kind ~= "SERIES" and kind ~= "SERIES_FUTURE" and kind ~= "OCCURRENCE"
+      and kind ~= "ASSIGNMENT" then
+      return buildResult(false, nil, { reasonCode = "INVALID_OPERATION" },
+        text("SEASON_CALENDAR_INVALID_OPERATION", "Invalid calendar operation."))
+    end
+    local entityId = command.entityId
+    if command.expectedRevision == 0 and kind ~= "EVENT_CANCEL" and entityId == nil then
+      entityId = Dibs.NewId("calendar-entity")
+    end
+    local data = command.data
+    if kind == "SERIES_FUTURE" then
+      if type(data) ~= "table" then
+        return buildResult(false, nil, { reasonCode = "INVALID_OPERATION" },
+          text("SEASON_CALENDAR_INVALID_OPERATION", "Invalid calendar operation."))
+      end
+      for key in pairs(data) do
+        if key ~= "cutDate" and key ~= "successor" then
+          return buildResult(false, nil, { reasonCode = "INVALID_OPERATION" },
+            text("SEASON_CALENDAR_INVALID_OPERATION", "Invalid calendar operation."))
+        end
+      end
+      data = { cutDate = data.cutDate, successor = data.successor, successorId = Dibs.NewId("calendar-entity") }
+    end
+    local operation = { guildKey = Dibs.GetGuildKey(), seasonId = command.seasonId,
+      operationId = Dibs.NewId("calendar-op"), entityType = kind, entityId = entityId,
+      expectedRevision = command.expectedRevision, data = data, exceptionGuard = command.exceptionGuard }
+    local value, reason = Dibs.SeasonCalendar.ApplyLocalOperation(operation)
+    if not value then
+      return buildResult(false, nil, { reasonCode = reason or "CALENDAR_ERROR" },
+        reason or text("SEASON_CALENDAR_ACTION_FAILED", "Calendar action failed."))
+    end
+    return buildResult(true, value, decision)
+  end
   if actionId == "season.create" then return executeSeasonCreate(actor, command, decision) end
   if actionId == "season.set" then return executeSeasonSet(actor, command, decision) end
   if actionId == "season.rename" then return executeSeasonRename(actor, command, decision) end

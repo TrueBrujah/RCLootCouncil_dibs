@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "addonVersion": "0.9.0",
+  "addonVersion": "0.9.1-dev.1",
   "concepts": [
     {
       "id": "guild.ledger.status",
@@ -173,7 +173,7 @@
       },
       "source": {
         "file": "src/modules/ProtectedActions.lua",
-        "line": 283,
+        "line": 284,
         "symbol": "executeLedgerAdjust"
       }
     },
@@ -350,7 +350,7 @@
       },
       "source": {
         "file": "src/ui/OfficerUI.lua",
-        "line": 1451,
+        "line": 1452,
         "symbol": "Dibs.OfficerUI.GetEligibilityProjection"
       }
     },
@@ -523,7 +523,7 @@
       },
       "source": {
         "file": "src/ui/PlayerUI.lua",
-        "line": 660,
+        "line": 1021,
         "symbol": "Dibs.PlayerUI.GetStatusPresentation"
       }
     },
@@ -699,7 +699,7 @@
       },
       "source": {
         "file": "src/modules/ProtectedActions.lua",
-        "line": 157,
+        "line": 158,
         "symbol": "executeRankSet"
       }
     },
@@ -744,7 +744,7 @@
       },
       "source": {
         "file": "src/modules/ProtectedActions.lua",
-        "line": 184,
+        "line": 185,
         "symbol": "executeRankReconcile"
       }
     },
@@ -1005,7 +1005,7 @@
       },
       "source": {
         "file": "src/modules/SyncV2.lua",
-        "line": 516,
+        "line": 520,
         "symbol": "Sync.RepairGuild"
       }
     },
@@ -1048,7 +1048,7 @@
       },
       "source": {
         "file": "src/modules/SyncV2.lua",
-        "line": 641,
+        "line": 645,
         "symbol": "Sync.GetPeerStatuses"
       }
     },
@@ -1090,7 +1090,7 @@
       },
       "source": {
         "file": "src/modules/SyncV2.lua",
-        "line": 1259,
+        "line": 1263,
         "symbol": "Sync.SetProtocolState"
       }
     },
@@ -1219,7 +1219,7 @@
       },
       "source": {
         "file": "src/modules/SyncV2.lua",
-        "line": 4019,
+        "line": 4148,
         "symbol": "Sync.RequestResync"
       }
     },
@@ -1265,7 +1265,7 @@
       },
       "source": {
         "file": "src/modules/SyncV2.lua",
-        "line": 556,
+        "line": 560,
         "symbol": "Sync.GetStatus"
       }
     }

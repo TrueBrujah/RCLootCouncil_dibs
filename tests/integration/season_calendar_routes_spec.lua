@@ -1,0 +1,367 @@
+local loader = require("helpers.load_addon")
+local wow = require("helpers.wow_api")
+local writeDependentIt = require("helpers.calendar_write_test")
+
+local function scene(editable)
+  local _, dibs = loader.load({ withAce3 = true })
+  local db = dibs.GetDB()
+  db.seasonalRoster = { seasons = {
+    s1 = { currentRevision = 1, revisions = { ["1"] = {} } },
+    s2 = { currentRevision = 1, revisions = { ["1"] = {} } },
+  } }
+  dibs.SeasonalRoster.CheckReady = function() return true end
+  dibs.SeasonalRoster.GetSeasonLifecycle = function() return { readOnly = false } end
+  dibs.SeasonalRoster.ListSeasons = function() return {
+    { seasonId = "s1", name = "One" }, { seasonId = "s2", name = "Two" },
+  } end
+  local shell = dibs.AceGUI.CreateWindow("Calendar routes", 900, 850)
+  local parent = dibs.AceGUI.Create(shell, "SimpleGroup", shell.window)
+  local frame = {}
+  function frame:Refresh()
+    parent:ReleaseChildren()
+    dibs.PlayerUI.RenderSeasonCalendar(shell, parent, frame, editable)
+  end
+  local function find(kind, value, root)
+    for _, child in ipairs((root or parent).children or {}) do
+      if child.kind == kind and (child.text == value or child.label == value) then return child end
+      local found = find(kind, value, child)
+      if found then return found end
+    end
+  end
+  local function click(value)
+    local button = assert(find("Button", value), value)
+    button.callbacks.OnClick(button, "OnClick")
+  end
+  local function set(kind, label, value)
+    local widget = assert(find(kind, label), label)
+    local event = kind == "Dropdown" and "OnValueChanged" or "OnTextChanged"
+    widget.callbacks[event](widget, event, value)
+  end
+  frame:Refresh()
+  return dibs, db, frame, find, click, set
+end
+
+describe("Local season calendar routes", function()
+  it("dispatches the Player and Officer navigation routes to the shared adapter", function()
+    local dibs = scene(false)
+    dibs.Wizard.GetNavigationAccess = function()
+      return { foundationReady = true, preservedHistory = true,
+        routes = { wizard = true, seasonalRoster = true, overview = true },
+        dependencies = { seasonConfigured = true, rosterConfigured = true, ranksPublished = true, ledgerReady = true } }
+    end
+    local status = dibs.OperationalPolicy.GetModuleStatus
+    dibs.OperationalPolicy.GetModuleStatus = function(key, ...)
+      if key == "seasonalRoster" then return { enabled = true, label = "Seasonal Roster" } end
+      return status(key, ...)
+    end
+    local render = dibs.PlayerUI.RenderSeasonCalendar
+    local modes = {}
+    dibs.PlayerUI.RenderSeasonCalendar = function(shell, parent, frame, editable)
+      modes[#modes + 1] = editable
+      return render(shell, parent, frame, editable)
+    end
+    local player = dibs.PlayerUI.CreateWindow()
+    player.SelectTab("season-calendar")
+    assert_equal("season-calendar", player.playerTab)
+    assert_equal(false, modes[#modes])
+    local officer = dibs.OfficerUI.CreateWindow("seasonCalendar")
+    assert_equal("seasonCalendar", officer.activeTab)
+    assert_equal(true, modes[#modes])
+  end)
+
+  it("distinguishes uninitialized calendars and provides a read-only player view", function()
+    local _, db, frame, find = scene(false)
+    assert_not_nil(find("Label", "Calendar data missing."))
+    assert_nil(find("Label", "No sessions in this calendar range."))
+    assert_nil(find("Button", "Groups and instances"))
+    assert_nil(db.seasonCalendar)
+    assert_equal(2026, frame.calendarStates.s1.calendar.year)
+    assert_equal(9, frame.calendarStates.s1.calendar.month)
+  end)
+
+  it("shows officers that editing is unavailable without fresh authority", function()
+    local _, db, _, find = scene(true)
+    assert_not_nil(find("Label", "Calendar editing is unavailable because current guild authority cannot be verified."))
+    assert_not_nil(find("Label", "Local data only; synchronization unavailable."))
+    assert_nil(find("Button", "Groups and instances"))
+    assert_nil(find("Button", "Group assignments"))
+    assert_nil(db.seasonCalendar)
+  end)
+
+  it("shows legacy weekly patterns separately without deriving calendar occurrences", function()
+    local dibs, db, frame, find = scene(false)
+    local legacy = { { weekday = 1, startTime = "20:30", durationMinutes = 180, timeZone = "Server", difficulty = "HEROIC" } }
+    dibs.SeasonalRoster.ListSeasons = function() return { { seasonId = "s1", name = "One", raidSchedule = legacy } } end
+    frame:Refresh()
+    assert_not_nil(find("Label", "Legacy raid nights (read only)"))
+    assert_not_nil(find("Label", "Sunday — 20:30 — 180 min — Server — HEROIC"))
+    assert_not_nil(find("Label", "Calendar data missing."))
+    assert_nil(db.seasonCalendar)
+    assert_equal(1, #legacy)
+    assert_equal("20:30", legacy[1].startTime)
+    legacy[1].weekday = 8
+    frame:Refresh()
+    assert_not_nil(find("Label", "Legacy raid nights unavailable."))
+  end)
+
+  it("uses localized adapter labels when present", function()
+    local dibs, _, frame, find = scene(false)
+    dibs.L.SEASON_CALENDAR_LEGACY_TITLE = "Synthetic legacy"
+    dibs.L.SEASON_CALENDAR_CLOCK_UNAVAILABLE = "Synthetic clock error"
+    dibs.L.SEASON_CALENDAR_NO_LEDGER = "Synthetic accounting notice"
+    frame:Refresh()
+    assert_not_nil(find("Label", "Synthetic accounting notice"))
+    assert_not_nil(find("Label", "Synthetic legacy"))
+    frame.calendarStates.s1 = nil
+    _G.date = function() return nil end
+    frame:Refresh()
+    assert_not_nil(find("Label", "Synthetic clock error"))
+  end)
+
+  writeDependentIt("bootstraps group and instance using actual protected services and preserves drafts per season", function()
+    local _, db, frame, find, click, set = scene(true)
+    assert_not_nil(find("Label", "Calendar data missing."))
+    click("Groups and instances")
+    set("EditBox", "Group name", "Group one")
+    click("Create group")
+    assert_not_nil(find("Label", "Created locally."))
+    assert_equal(1, db.seasonCalendar.operationCount)
+    set("EditBox", "Instance name", "Raid one")
+    click("Create instance")
+    assert_equal(2, db.seasonCalendar.operationCount)
+    set("EditBox", "Group name", "Unfinished draft")
+    set("Dropdown", "Season", "s2")
+    assert_equal("Unfinished draft", frame.calendarStates.s1.groupName)
+    assert_not_nil(find("Label", "Calendar data missing."))
+    set("Dropdown", "Season", "s1")
+    assert_equal("Unfinished draft", frame.calendarStates.s1.groupName)
+    assert_not_nil(find("EditBox", "Group name"))
+  end)
+
+  writeDependentIt("creates and deactivates an assignment using the existing enrollment and protected service", function()
+    local dibs, db, frame, find, click, set = scene(true)
+    db.seasonalRoster.schema = dibs.SeasonalRoster.SCHEMA_VERSION
+    db.seasonalRoster.seasonAliases = { records = {} }
+    db.seasonalRoster.auditLog, db.seasonalRoster.auditOperationIndex = {}, {}
+    db.seasonalRoster.operations, db.seasonalRoster.nextId = {}, 1
+    db.seasonalRoster.seasons.s1.enrollments = {
+      e1 = { enrollmentId = "e1", seasonId = "s1", character = "Example-Realm",
+        status = "APPROVED", revision = 1 },
+    }
+    click("Groups and instances")
+    set("EditBox", "Group name", "Group"); click("Create group")
+    local groupId = next(db.seasonCalendar.seasons.s1.groups)
+    click("Group assignments")
+    set("Dropdown", "Group", groupId)
+    set("Dropdown", "Character enrollment", "e1")
+    click("Create assignment"); click("Confirm creation")
+    local id, saved = next(db.seasonCalendar.seasons.s1.assignments)
+    assert_not_nil(id)
+    assert_equal("e1", saved.data.enrollmentId)
+    assert_true(saved.data.active)
+    set("Dropdown", "Assignment on this page", id)
+    click("Deactivate assignment"); click("Confirm deactivation")
+    assert_false(db.seasonCalendar.seasons.s1.assignments[id].data.active)
+    assert_equal(2, db.seasonCalendar.seasons.s1.assignments[id].revision)
+    assert_equal("APPROVED", db.seasonalRoster.seasons.s1.enrollments.e1.status)
+    assert_not_nil(find("Button", "Back to calendar"))
+    frame:Refresh()
+    assert_equal(1, #assert(dibs.SeasonCalendar.GetAssignments("s1")))
+  end)
+
+  it("retains unresolved local outcomes while editing is unavailable", function()
+    local dibs, _, frame, find = scene(true)
+    local state = frame.calendarStates.s1
+    state.pending = { kind = "group" }
+    frame:Refresh()
+    assert_nil(find("Button", "Group assignments"))
+    assert_false(frame.calendarAssignmentsMode == true)
+    local shell = dibs.AceGUI.CreateWindow("Reopened", 900, 850)
+    local parent = dibs.AceGUI.Create(shell, "SimpleGroup", shell.window)
+    local reopened = { Refresh = function() end }
+    dibs.PlayerUI.RenderSeasonCalendar(shell, parent, reopened, true)
+    assert_equal(state, reopened.calendarStates.s1)
+    assert_not_nil(reopened.calendarStates.s1.pending)
+  end)
+
+  writeDependentIt("creates and projects a weekly series through the real protected route", function()
+    local dibs, db, _, find, click, set = scene(true)
+    click("Groups and instances")
+    set("EditBox", "Group name", "Group"); click("Create group")
+    set("EditBox", "Instance name", "Raid"); click("Create instance")
+    local state = db.seasonCalendar.seasons.s1
+    local groupId, instanceId = next(state.groups), next(state.instances)
+    click("Calendar"); click("Create weekly series")
+    set("Dropdown", "Group", groupId); set("Dropdown", "Instance", instanceId); click("Next")
+    set("Dropdown", "Weekday", 2)
+    set("EditBox", "Start time (HH:MM)", "20:30")
+    set("EditBox", "Time basis (for example server time)", "Server")
+    set("EditBox", "Duration (minutes)", "180")
+    set("Dropdown", "Difficulty", "HEROIC")
+    click("Next")
+    assert_nil(state.series)
+    click("Save")
+    assert_not_nil(find("Label", "Weekly series saved locally."))
+    local seriesId, saved = next(state.series)
+    assert_not_nil(seriesId)
+    assert_equal(2, saved.data.weekday)
+    local rows = assert(dibs.SeasonCalendar.ProjectMonth("s1", 2026, 9, 1))
+    assert_equal(seriesId, rows[1].seriesId)
+    assert_equal("2026-09-01", rows[1].date)
+  end)
+
+  writeDependentIt("edits one recurrence with its real series and exception revisions", function()
+    local dibs, db, _, find, click, set = scene(true)
+    click("Groups and instances")
+    set("EditBox", "Group name", "Group"); click("Create group")
+    set("EditBox", "Instance name", "Raid"); click("Create instance")
+    local season = db.seasonCalendar.seasons.s1
+    local result = dibs.ProtectedActions.Execute("season.calendar.write", nil, {
+      seasonId = "s1", entityType = "SERIES", expectedRevision = 0,
+      data = { groupId = next(season.groups), instanceId = next(season.instances),
+        startDate = "2026-09-01", weekday = 2, time = "20:00", timeBasis = "server",
+        duration = 120, difficulty = "NORMAL" },
+    })
+    assert_true(result.ok)
+    local seriesId = next(season.series)
+    click("Recurring sessions")
+    set("Dropdown", "Select a recurring session", 1)
+    set("Dropdown", "Change scope", "occurrence")
+    click("Edit recurring session")
+    click("Next")
+    set("EditBox", "Start time (HH:MM)", "21:00")
+    click("Next"); click("Confirm changes"); click("Save")
+    assert_not_nil(find("Label", "Recurring changes saved locally."))
+    local exception = season.occurrences[seriesId .. "#2026-09-01"]
+    assert_equal(1, exception.revision)
+    assert_equal(1, exception.data.seriesRevision)
+    assert_equal("21:00", exception.data.time)
+    assert_equal("20:00", season.series[seriesId].data.time)
+  end)
+
+  writeDependentIt("edits future and whole series through the real protected route", function()
+    for _, scope in ipairs({ "future", "series" }) do
+      local dibs, db, frame, _, click, set = scene(true)
+      click("Groups and instances")
+      set("EditBox", "Group name", "Group"); click("Create group")
+      set("EditBox", "Instance name", "Raid"); click("Create instance")
+      local season = db.seasonCalendar.seasons.s1
+      local result = dibs.ProtectedActions.Execute("season.calendar.write", nil, {
+        seasonId = "s1", entityType = "SERIES", expectedRevision = 0,
+        data = { groupId = next(season.groups), instanceId = next(season.instances),
+          startDate = "2026-09-01", weekday = 2, time = "20:00", timeBasis = "server",
+          duration = 120, difficulty = "NORMAL" },
+      })
+      assert_true(result.ok)
+      local originalId = next(season.series)
+      frame.calendarStates.s1.calendar.selectedDate = "2026-09-08"
+      frame:Refresh()
+      click("Recurring sessions")
+      set("Dropdown", "Select a recurring session", 1)
+      set("Dropdown", "Change scope", scope)
+      click("Edit recurring session"); click("Next")
+      set("EditBox", "Start time (HH:MM)", "21:00")
+      click("Next"); click("Confirm changes"); click("Save")
+      local original = season.series[originalId]
+      assert_equal(2, original.revision)
+      if scope == "series" then
+        assert_equal("21:00", original.data.time)
+      else
+        assert_equal("2026-09-07", original.data.endDate)
+        local successor
+        for id, record in pairs(season.series) do if id ~= originalId then successor = record end end
+        assert_not_nil(successor)
+        assert_equal("2026-09-08", successor.data.startDate)
+        assert_equal("21:00", successor.data.time)
+      end
+      assert_not_nil(db.seasonCalendar.audit[#db.seasonCalendar.audit].after)
+    end
+  end)
+
+  it("rejects combat, sandbox, non-admin and actual-actor failures at the command boundary", function()
+    local dibs, db = scene(true)
+    local payload = { seasonId = "s1", entityType = "GROUP", expectedRevision = 0, data = { name = "Group" } }
+    wow.setCombat(true)
+    local result = dibs.ProtectedActions.Execute("season.calendar.write", nil, payload)
+    assert_false(result.ok); assert_equal("COMBAT_OR_UNAVAILABLE", result.reasonCode)
+    wow.setCombat(false)
+    dibs.DeveloperSandbox.IsActive = function() return true end
+    result = dibs.ProtectedActions.Execute("season.calendar.write", nil, payload)
+    assert_false(result.ok); assert_equal("MIXED_PROVIDER_REJECTED", result.reasonCode)
+    dibs.DeveloperSandbox.IsActive = function() return false end
+    result = dibs.ProtectedActions.Execute("season.calendar.write", "SomeoneElse-Realm", payload)
+    assert_false(result.ok); assert_equal("GUILD_ADMIN_REQUIRED", result.reasonCode)
+    result = dibs.ProtectedActions.Execute("season.calendar.write", nil, payload)
+    assert_false(result.ok); assert_equal("ROSTER_FRESHNESS_UNAVAILABLE", result.reasonCode)
+    dibs.Identity.RefreshRoster = function() return false end
+    result = dibs.ProtectedActions.Execute("season.calendar.write", nil, payload)
+    assert_false(result.ok); assert_equal("ROSTER_FRESHNESS_UNAVAILABLE", result.reasonCode)
+    assert_nil(db.seasonCalendar)
+  end)
+
+  it("does not grant calendar authority to raid leaders or RCLootCouncil award roles", function()
+    local _, dibs = loader.load({ withAce3 = true, wow = { guildLeader = false, inRaid = true,
+      raidLeader = true, masterLooter = true, guildRankIndices = { 3 } },
+      rclootcouncil = loader.makeRCLootCouncil() })
+    local result = dibs.ProtectedActions.Execute("season.calendar.write", nil, {
+      seasonId = "s1", entityType = "GROUP", expectedRevision = 0, data = { name = "Group" },
+    })
+    assert_false(result.ok)
+    assert_equal("GUILD_ADMIN_REQUIRED", result.reasonCode)
+  end)
+
+  it("shows service failures instead of an empty calendar and blocks bootstrap", function()
+    local dibs, db, frame, find = scene(true)
+    dibs.SeasonCalendar.GetChoices = function() return nil, "CALENDAR_SCHEMA_UNSUPPORTED" end
+    frame:Refresh()
+    assert_not_nil(find("Label", "Calendar could not be displayed."))
+    assert_not_nil(find("Label", "Calendar status: CALENDAR_SCHEMA_UNSUPPORTED"))
+    assert_nil(find("Label", "No sessions in this calendar range."))
+    assert_nil(find("Button", "Groups and instances"))
+    assert_nil(db.seasonCalendar)
+  end)
+
+  writeDependentIt("passes real event identity and revisions for edits and cancellations", function()
+    local dibs, db, frame, find, click, set = scene(true)
+    click("Groups and instances")
+    set("EditBox", "Group name", "Group"); click("Create group")
+    set("EditBox", "Instance name", "Raid"); click("Create instance")
+    local state = db.seasonCalendar.seasons.s1
+    local groupId, instanceId = next(state.groups), next(state.instances)
+    local payload = { seasonId = "s1", entityType = "EVENT", expectedRevision = 0,
+      data = { groupId = groupId, instanceId = instanceId, date = "2026-09-01", time = "20:00",
+        timeBasis = "server", duration = 120, difficulty = "NORMAL" } }
+    local result = dibs.ProtectedActions.Execute("season.calendar.write", nil, payload)
+    assert_true(result.ok, tostring(result.diagnostic))
+    local eventId = next(state.events)
+    click("Calendar")
+    click("Punctual sessions")
+    local selector = assert(find("Dropdown", "Select a session"))
+    assert_equal("20:00 — Group — Raid", selector.list[eventId])
+    local getChoices = dibs.SeasonCalendar.GetChoices
+    dibs.SeasonCalendar.GetChoices = function(id)
+      local result, reason = getChoices(id)
+      if result then result.groups[groupId] = nil end
+      return result, reason
+    end
+    frame:Refresh()
+    assert_not_nil(find("Label", "Calendar could not be displayed."))
+    assert_nil(find("Dropdown", "Select a session"))
+    dibs.SeasonCalendar.GetChoices = getChoices
+    frame:Refresh()
+    set("Dropdown", "Select a session", eventId)
+    click("Edit selected session")
+    click("Next")
+    set("EditBox", "Start time (HH:MM)", "21:00")
+    click("Calendar"); click("Next month"); click("Return to session draft")
+    click("Next"); click("Confirm changes"); click("Save")
+    assert_equal(2, state.events[eventId].revision)
+    assert_equal("21:00", state.events[eventId].data.time)
+    click("Calendar"); click("Previous month"); click("Punctual sessions")
+    set("Dropdown", "Select a session", eventId)
+    click("Cancel selected session"); click("Confirm cancellation")
+    assert_equal(3, state.events[eventId].revision)
+    assert_true(state.events[eventId].cancelled)
+    assert_equal(eventId, db.seasonCalendar.audit[#db.seasonCalendar.audit].entityId)
+  end)
+end)

@@ -1,6 +1,15 @@
 # Changelog
 
-## Unreleased — 0.9.0 working candidate
+## Unreleased — 0.9.1-dev.1 working candidate
+
+- (2026-12-02) Add a local-only seasonal calendar trial, with historical
+  schedules displayed separately. Calendar writes and remote commits are blocked
+  because roster freshness cannot currently be proven; delegation and Retail
+  validation remain unavailable. Reject full restores with incompatible calendar
+  references or roster history, and reject calendar imports or roster replacements
+  that could invalidate local calendar data. This is not a release.
+
+## Historical — 0.9.0 working candidate
 
 - (2026-12-01) Add an isolated, bounded civil-date projection foundation for
   the planned seasonal calendar. It is not loaded by the addon and changes no

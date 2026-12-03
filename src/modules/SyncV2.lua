@@ -21,6 +21,7 @@ local CHANNEL_TEST_RESULT_LIMIT = 30
 local CHANNEL_TEST_PENDING_LIMIT = 16
 local CHANNEL_TEST_RESPONSE_TTL = 120
 local CHANNEL_TEST_PEER_WINDOW, CHANNEL_TEST_PEER_LIMIT = 60, 6
+local MAX_CALENDAR_PENDING = 32
 local TTL, HEARTBEAT, MAX_VAULT_RETRIES = 300, 60, 3
 local MAX_CACHED_REQUEST_INDEXES = 8
 local requestIndexCache, requestIndexCacheOrder = {}, {}
@@ -31,6 +32,7 @@ TYPES.CHANNEL_TEST, TYPES.CHANNEL_TEST_ACK = true, true
 TYPES.SYNC_REPAIR_REQUEST, TYPES.SYNC_REPAIR_ACK = true, true
 local CHANNEL_TEST_CHANNELS = { GUILD = true, OFFICER = true, RAID = true, PARTY = true, INSTANCE_CHAT = true, WHISPER = true, CHANNEL = true }
 local GUILD_DETAIL_ENTITIES = { GOVERNANCE = true, OPERATIONAL_POLICY = true, LEGACY_BASELINE = true, AUTHORITY_SIGNAL = true, AWARD_COMMIT = true, LEDGER_OPERATION_COMMIT = true, SEASON_CATALOG = true, SEASONAL_ROSTER = true, SEASON_ACTIVATION = true, SEASON_IDENTITY = true, LEDGER_CATALOG = true, LEDGER_BATCH = true }
+GUILD_DETAIL_ENTITIES.SEASON_CALENDAR_OPERATION = true
 local WHISPER_DETAIL_ENTITIES = { PREDIB_REQUEST = true, VAULT_DETAIL = true, LEGACY_RECOVERY_PACKAGE = true, AUTHORITY_ORPHAN = true, AWARD_PROPOSAL = true, REQUEST_MESSAGE = true }
 local TRUSTED_RELAY_ENTITIES = { GOVERNANCE = true, OPERATIONAL_POLICY = true, SEASON_CATALOG = true, LEGACY_BASELINE = true }
 Sync._activationTransport = {}
@@ -107,6 +109,8 @@ local function expectedTransportChannel(message, transfer)
   return nil
 end
 local function allowsLegacyWhisper(message, transfer)
+  if message.entityType == "SEASON_CALENDAR_OPERATION"
+    or transfer and transfer.entityType == "SEASON_CALENDAR_OPERATION" then return false end
   if message.entityType == "SEASONAL_ROSTER" or (message.entityType == "SEASON_ACTIVATION" or message.entityType == "SEASON_IDENTITY")
     or message.entityType == "LEDGER_OPERATION_COMMIT"
     or transfer and (transfer.entityType == "SEASONAL_ROSTER" or transfer.entityType == "SEASON_ACTIVATION"
@@ -1290,7 +1294,11 @@ function Sync.BuildEnvelope(message)
     requestTombstones = true, ledgerDigestOnly = true, ledgerScopedCommits = true, awardReservationReleases = true,
     ledgerOperationCommit = operationCommitEnabled,
     authoritySignals = true, requestDelivery = true,
-    guildRepair = true, seasonalRoster = true, seasonalAllocationSnapshot = true, seasonalActivationManifest = true },
+    guildRepair = true, seasonalRoster = true, seasonalAllocationSnapshot = true, seasonalActivationManifest = true,
+    -- Transport support is not a claim that remote calendar commits can be applied.
+    calendarTransport = type(Dibs.SeasonCalendar) == "table"
+      and type(Dibs.SeasonCalendar.ValidateReceivedOperation) == "function" },
+    calendarProtocolVersion = 1, calendarSchemaVersion = 1,
     operationProtocolVersion = operationCommitEnabled and 1 or nil,
     operationSchemaVersion = operationCommitEnabled and 1 or nil }
   message.messageId = message.messageId or Dibs.NewId("v2msg")
@@ -2347,7 +2355,104 @@ local function prunePredibPending()
   end
   return next(pending) == nil
 end
+
+Sync._calendarTransport = {}
+function Sync._calendarTransport.allowed(protocol)
+  local allowed, reason = repairContextAllowed()
+  if not allowed then return false, reason end
+  if not Dibs.FeatureRegistry or not Dibs.FeatureRegistry.RequireEnabled
+    or Dibs.FeatureRegistry.RequireEnabled("seasonalRoster", { silent = true }) ~= true then
+    return false, "MODULE_DISABLED"
+  end
+  if not Dibs.SeasonCalendar or type(Dibs.SeasonCalendar.ValidateReceivedOperation) ~= "function" then
+    return false, "CALENDAR_UNAVAILABLE"
+  end
+  if type(protocol) ~= "table" or type(protocol.capabilities) ~= "table"
+    or protocol.capabilities.calendarTransport ~= true
+    or protocol.calendarProtocolVersion ~= 1 or protocol.calendarSchemaVersion ~= 1 then
+    return false, "CALENDAR_PEER_UNSUPPORTED"
+  end
+  return true
+end
+
+function Sync._calendarTransport.validPayload(payload, entityId, revision, contentHash)
+  if type(payload) ~= "table" or payload.schema ~= 1 then return false, "CALENDAR_SCHEMA_UNSUPPORTED" end
+  if Sync.ContainsForbiddenLiveLootData and Sync.ContainsForbiddenLiveLootData(payload) then
+    return false, "FORBIDDEN_LIVE_LOOT_DATA"
+  end
+  for key in pairs(payload) do
+    if key ~= "schema" and key ~= "operation" then return false, "INVALID_CALENDAR_PAYLOAD" end
+  end
+  local operation = payload.operation
+  if type(operation) ~= "table" or type(operation.operationId) ~= "string"
+    or #operation.operationId < 1 or #operation.operationId > 96
+    or operation.guildKey ~= Dibs.GetGuildKey()
+    or type(operation.expectedRevision) ~= "number"
+    or not finiteInteger(operation.expectedRevision) or operation.expectedRevision < 0
+    or operation.expectedRevision > 2147483645
+    or operation.operationId ~= entityId or operation.expectedRevision + 1 ~= revision then
+    return false, "ENTITY_IDENTITY_MISMATCH"
+  end
+  if hash(payload) ~= contentHash then return false, "CONTENT_HASH_MISMATCH" end
+  return true
+end
+
+-- These are unaccepted diagnostic candidates, never a replication head or a
+-- retry queue. In particular, do not call ApplyLocalOperation for remote data.
+function Sync._calendarTransport.receive(payload, transfer, sender)
+  local valid, reason = Sync._calendarTransport.validPayload(payload, transfer.entityId,
+    transfer.revision, transfer.contentHash)
+  if not valid then return false, reason end
+  local validated, validationReason = Dibs.SeasonCalendar.ValidateReceivedOperation(payload.operation, sender)
+  reason = validated and "CALENDAR_REMOTE_APPLY_UNAVAILABLE" or validationReason or "AUTHORITY_UNAVAILABLE"
+  if reason ~= "ROSTER_FRESHNESS_UNAVAILABLE" and reason ~= "CALENDAR_REMOTE_APPLY_UNAVAILABLE"
+    and reason ~= "REVISION_CONFLICT" and reason ~= "OPERATION_ID_CONFLICT" then return false, reason end
+  local persistence = Dibs.GetPersistenceStatus and Dibs.GetPersistenceStatus()
+  if type(persistence) ~= "table" or persistence.readOnly ~= false then return false, "PERSISTENCE_READ_ONLY" end
+  local state, operation = ensure(), payload.operation
+  state.calendarPending = state.calendarPending or {}
+  local conflicts = {}
+  for _, candidate in ipairs(state.calendarPending) do
+    local prior = candidate.payload.operation
+    if candidate.senderMemberKey == transfer.sender and candidate.contentHash == transfer.contentHash
+      and serialize(candidate.payload) == serialize(payload) then
+      return false, reason
+    end
+    if prior.operationId == operation.operationId
+      or (prior.seasonId == operation.seasonId and prior.entityType == operation.entityType
+        and prior.entityId == operation.entityId and prior.expectedRevision == operation.expectedRevision) then
+      conflicts[#conflicts + 1] = candidate
+    end
+  end
+  if #state.calendarPending >= MAX_CALENDAR_PENDING then return false, "CALENDAR_PENDING_CAPACITY" end
+  local candidate = { sender = sender, senderMemberKey = transfer.sender,
+    payload = copy(payload), contentHash = transfer.contentHash,
+    revision = transfer.revision, receivedAt = time(), reason = reason,
+    status = #conflicts > 0 and "CONFLICT" or "PENDING" }
+  for _, prior in ipairs(conflicts) do prior.status = "CONFLICT" end
+  state.calendarPending[#state.calendarPending + 1] = candidate
+  status(#conflicts > 0 and "CALENDAR_PENDING_CONFLICT" or reason)
+  return false, reason
+end
+
+function Sync.GetSeasonCalendarTransportStatus()
+  return { remoteApplyAvailable = false, pending = copy(ensure().calendarPending or {}),
+    capacity = MAX_CALENDAR_PENDING }
+end
+
 function Sync.SendDetail(entityType, entityId, revision, contentHash, payload, target)
+  if entityType == "SEASON_CALENDAR_OPERATION" then
+    local resolved = target and member(target)
+    local peer = resolved and ensure().peers[resolved.memberKey]
+    local allowed, reason = Sync._calendarTransport.allowed(peer and peer.protocol)
+    if not allowed then return false, reason end
+    local valid, payloadReason = Sync._calendarTransport.validPayload(payload, entityId, revision, contentHash)
+    if not valid then return false, payloadReason end
+    local validated, validationReason = Dibs.SeasonCalendar.ValidateReceivedOperation(payload.operation, Dibs.GetPlayerName())
+    if not validated and validationReason ~= "ROSTER_FRESHNESS_UNAVAILABLE" then
+      return false, validationReason or "AUTHORITY_UNAVAILABLE"
+    end
+  end
   local activation = entityType == "SEASON_ACTIVATION" or entityType == "SEASON_IDENTITY"
   local operationCommit = entityType == "LEDGER_OPERATION_COMMIT"
   if operationCommit then
@@ -2370,7 +2475,7 @@ function Sync.SendDetail(entityType, entityId, revision, contentHash, payload, t
       and Dibs.FeatureRegistry.RequireEnabled("seasonalRoster", { silent = true })
     if enabled ~= true then return false, "MODULE_DISABLED" end
   end
-  if entityType ~= "PREDIB_REQUEST" and entityType ~= "VAULT_DETAIL" and entityType ~= "GOVERNANCE" and entityType ~= "OPERATIONAL_POLICY" and entityType ~= "LEGACY_BASELINE" and entityType ~= "LEGACY_RECOVERY_PACKAGE" and entityType ~= "AUTHORITY_SIGNAL" and entityType ~= "AUTHORITY_ORPHAN" and entityType ~= "AWARD_COMMIT" and entityType ~= "LEDGER_OPERATION_COMMIT" and entityType ~= "AWARD_PROPOSAL" and entityType ~= "SEASON_CATALOG" and entityType ~= "SEASONAL_ROSTER" and entityType ~= "SEASON_ACTIVATION" and entityType ~= "SEASON_IDENTITY" and entityType ~= "REQUEST_MESSAGE" then return false, "UNSUPPORTED_ENTITY" end
+  if entityType ~= "SEASON_CALENDAR_OPERATION" and entityType ~= "PREDIB_REQUEST" and entityType ~= "VAULT_DETAIL" and entityType ~= "GOVERNANCE" and entityType ~= "OPERATIONAL_POLICY" and entityType ~= "LEGACY_BASELINE" and entityType ~= "LEGACY_RECOVERY_PACKAGE" and entityType ~= "AUTHORITY_SIGNAL" and entityType ~= "AUTHORITY_ORPHAN" and entityType ~= "AWARD_COMMIT" and entityType ~= "LEDGER_OPERATION_COMMIT" and entityType ~= "AWARD_PROPOSAL" and entityType ~= "SEASON_CATALOG" and entityType ~= "SEASONAL_ROSTER" and entityType ~= "SEASON_ACTIVATION" and entityType ~= "SEASON_IDENTITY" and entityType ~= "REQUEST_MESSAGE" then return false, "UNSUPPORTED_ENTITY" end
   if not transportReady() then return false, "SYNC_UNAVAILABLE" end
   if entityType == "SEASONAL_ROSTER" then
     if target and not peerSupports(target, "seasonalRoster") then return false, "SEASONAL_ROSTER_PEER_UNSUPPORTED" end
@@ -2385,7 +2490,7 @@ function Sync.SendDetail(entityType, entityId, revision, contentHash, payload, t
   local channel = detailChannel(entityType)
   if not channel then return false, "UNSUPPORTED_ENTITY" end
   channel = routeForPeer(channel, target)
-  if (entityType == "SEASONAL_ROSTER" or activation or operationCommit) and channel ~= "GUILD" then return false, "GUILD_DETAIL_WHISPER_FALLBACK_DISABLED" end
+  if (entityType == "SEASON_CALENDAR_OPERATION" or entityType == "SEASONAL_ROSTER" or activation or operationCommit) and channel ~= "GUILD" then return false, "GUILD_DETAIL_WHISPER_FALLBACK_DISABLED" end
   local recipient = channel == "WHISPER" and target or nil
   local wirePayload = entityType == "SEASON_ACTIVATION"
     and Sync._activationTransport.compactManifest(payload) or payload
@@ -2629,8 +2734,15 @@ function Sync.Receive(message, sender, channel)
   if not resolved or reason then if reason == "LEDGER_DETAIL_FORBIDDEN" then Sync.MarkSyncBehind(reason) end; return false, reason end
   if message.type == "DIGEST" and not Sync._activationTransport.digestEntities[message.entityType] then return false, "INVALID_DIGEST" end
   local state = ensure(); local key = replayKey(resolved, message.messageId)
-  if state.replay[key] then return true, "IDEMPOTENT_MESSAGE_REPLAY" end
-  markReplay(resolved, message.messageId)
+  local calendarTransfer = message.entityType == "SEASON_CALENDAR_OPERATION"
+    or message.transferId and Dibs.runtime.v2Transfers[message.transferId]
+      and Dibs.runtime.v2Transfers[message.transferId].entityType == "SEASON_CALENDAR_OPERATION"
+  -- The generic cache only means "seen", not "accepted". A blocked calendar
+  -- operation must never turn into a successful commit on message replay.
+  if not calendarTransfer then
+    if state.replay[key] then return true, "IDEMPOTENT_MESSAGE_REPLAY" end
+    markReplay(resolved, message.messageId)
+  end
   local peer = state.peers[resolved.memberKey] or {}
   peer.at = time()
   peer.lastSeenAt = peer.at
@@ -3419,7 +3531,18 @@ function Sync.Receive(message, sender, channel)
   end
   if message.type == "TRANSFER_BEGIN" then
     if type(message.transferId) ~= "string" or #message.transferId > 128 or type(message.entityType) ~= "string" or type(message.entityId) ~= "string" or not finiteInteger(message.revision) or not finiteInteger(message.chunkCount) or message.chunkCount < 1 or message.chunkCount > MAX_CHUNKS or type(message.contentHash) ~= "string" or type(message.payloadHash) ~= "string" then return false, "INVALID_TRANSFER_BEGIN" end
-    if message.entityType ~= "PREDIB_REQUEST" and message.entityType ~= "VAULT_DETAIL" and message.entityType ~= "GOVERNANCE" and message.entityType ~= "OPERATIONAL_POLICY" and message.entityType ~= "LEGACY_BASELINE" and message.entityType ~= "LEGACY_RECOVERY_PACKAGE" and message.entityType ~= "AUTHORITY_SIGNAL" and message.entityType ~= "AUTHORITY_ORPHAN" and message.entityType ~= "AWARD_COMMIT" and message.entityType ~= "LEDGER_OPERATION_COMMIT" and message.entityType ~= "AWARD_PROPOSAL" and message.entityType ~= "SEASON_CATALOG" and message.entityType ~= "SEASONAL_ROSTER" and message.entityType ~= "SEASON_ACTIVATION" and message.entityType ~= "SEASON_IDENTITY" and message.entityType ~= "REQUEST_MESSAGE" then return false, "UNSUPPORTED_ENTITY" end
+    if message.entityType ~= "SEASON_CALENDAR_OPERATION" and message.entityType ~= "PREDIB_REQUEST" and message.entityType ~= "VAULT_DETAIL" and message.entityType ~= "GOVERNANCE" and message.entityType ~= "OPERATIONAL_POLICY" and message.entityType ~= "LEGACY_BASELINE" and message.entityType ~= "LEGACY_RECOVERY_PACKAGE" and message.entityType ~= "AUTHORITY_SIGNAL" and message.entityType ~= "AUTHORITY_ORPHAN" and message.entityType ~= "AWARD_COMMIT" and message.entityType ~= "LEDGER_OPERATION_COMMIT" and message.entityType ~= "AWARD_PROPOSAL" and message.entityType ~= "SEASON_CATALOG" and message.entityType ~= "SEASONAL_ROSTER" and message.entityType ~= "SEASON_ACTIVATION" and message.entityType ~= "SEASON_IDENTITY" and message.entityType ~= "REQUEST_MESSAGE" then return false, "UNSUPPORTED_ENTITY" end
+    if message.entityType == "SEASON_CALENDAR_OPERATION" then
+      if channel ~= "GUILD" then return false, "INVALID_SYNC_CHANNEL" end
+      local allowed, calendarReason = Sync._calendarTransport.allowed(message.protocol)
+      if not allowed then return false, calendarReason end
+      if type(message.revision) ~= "number" or message.revision < 1 or message.revision > 2147483646
+        or #message.transferId < 1 or #message.entityId < 1 or #message.entityId > 96
+        or #message.contentHash < 1 or #message.contentHash > 128
+        or #message.payloadHash < 1 or #message.payloadHash > 128 then
+        return false, "INVALID_CALENDAR_TRANSFER"
+      end
+    end
     if (message.entityType == "SEASON_ACTIVATION" or message.entityType == "SEASON_IDENTITY") then
       local allowed, activationReason = Sync._activationTransport.peerAllowed(message, resolved)
       if not allowed then return false, activationReason end
@@ -3553,6 +3676,12 @@ function Sync.Receive(message, sender, channel)
     Dibs.runtime.v2Transfers[message.transferId] = nil
     local raw = table.concat(chunks); if hash(raw) ~= transfer.payloadHash then return false, "PAYLOAD_HASH_MISMATCH" end
     local payload = Dibs.Ace3.Deserialize(raw); if type(payload) ~= "table" then return false, "DESERIALIZE_FAILED" end
+    if transfer.entityType == "SEASON_CALENDAR_OPERATION" then
+      if channel ~= "GUILD" then return false, "INVALID_SYNC_CHANNEL" end
+      local allowed, calendarReason = Sync._calendarTransport.allowed(message.protocol)
+      if not allowed then return false, calendarReason end
+      return Sync._calendarTransport.receive(payload, transfer, sender)
+    end
     if transfer.entityType == "SEASON_IDENTITY" then
       local allowed, identityReason = Sync._activationTransport.peerAllowed(message, resolved)
       if not allowed then return false, identityReason end
