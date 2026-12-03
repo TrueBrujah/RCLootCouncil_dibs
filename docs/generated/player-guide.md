@@ -3,7 +3,7 @@ DO NOT EDIT MANUALLY.
 
 # Player Documentation Reference
 
-Addon version: 0.9.1-dev.1
+Addon version: 0.9.1-dev.2
 
 ## Dibs audit history
 

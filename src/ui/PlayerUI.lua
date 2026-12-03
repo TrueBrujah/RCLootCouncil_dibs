@@ -168,33 +168,56 @@ function Dibs.PlayerUI.RenderSeasonCalendar(shell, parent, frame, editable)
       if grid and grid[1].date == first and grid[42].date == last then return candidate end
     end
   end
-  local function projection(first, last)
+  local function displayOccurrence(row, currentChoices)
+    return {
+      date = row.date, groupLabel = currentChoices.groups[row.groupId],
+      instanceLabel = currentChoices.instances[row.instanceId],
+      timeLabel = tostring(row.time or calendarText("SEASON_CALENDAR_UNKNOWN", "Unknown")) .. " ("
+        .. tostring(row.timeBasis or calendarText("SEASON_CALENDAR_UNKNOWN", "Unknown")) .. ")",
+      difficultyLabel = row.difficulty,
+    }
+  end
+  -- read(month) returns the service result; shared failure mapping for both providers.
+  local function readMonth(first, last, read)
     local month = monthForRange(first, last)
-    if not month then frame.calendarFailure = "INVALID_RANGE"; return { status = "error" } end
+    if not month then frame.calendarFailure = "INVALID_RANGE"; return nil, { status = "error" } end
     local currentChoices, choiceFailure = choices()
-    local called, rows, failure = pcall(service.ProjectMonth, seasonId, month.year, month.month, 1)
-    if not called then rows, failure = nil, "ERROR" end
-    if not currentChoices or not rows then
+    local called, result, failure = pcall(read, month)
+    if not called then result, failure = nil, "ERROR" end
+    if not currentChoices or not result then
       local why = not currentChoices and choiceFailure or failure
       frame.calendarFailure = code(why)
       if choiceFailure == "CALENDAR_NOT_INITIALIZED" and failure == "CALENDAR_NOT_INITIALIZED" then
-        return { status = "missing" }
+        return nil, { status = "missing" }
       end
-      return { status = "error" }
+      return nil, { status = "error" }
     end
     frame.calendarFailure = nil
+    return result, currentChoices
+  end
+  local function perSessionTimeBasis()
+    return calendarText("SEASON_CALENDAR_PER_SESSION_TIME_BASIS", "Shown per session; no conversion")
+  end
+  local function projection(first, last)
+    local rows, currentChoices = readMonth(first, last, function(month)
+      return service.ProjectMonth(seasonId, month.year, month.month, 1)
+    end)
+    if not rows then return currentChoices end
     local occurrences = {}
-    for _, row in ipairs(rows) do
-      occurrences[#occurrences + 1] = {
-        date = row.date, groupLabel = currentChoices.groups[row.groupId],
-        instanceLabel = currentChoices.instances[row.instanceId],
-        timeLabel = tostring(row.time or calendarText("SEASON_CALENDAR_UNKNOWN", "Unknown")) .. " ("
-          .. tostring(row.timeBasis or calendarText("SEASON_CALENDAR_UNKNOWN", "Unknown")) .. ")",
-        difficultyLabel = row.difficulty,
-      }
-    end
-    return { status = "ready", timeBasis = calendarText("SEASON_CALENDAR_PER_SESSION_TIME_BASIS",
-      "Shown per session; no conversion"), occurrences = occurrences }
+    for _, row in ipairs(rows) do occurrences[#occurrences + 1] = displayOccurrence(row, currentChoices) end
+    return { status = "ready", timeBasis = perSessionTimeBasis(), occurrences = occurrences }
+  end
+  -- Bounded read-only provider: only day counts and one page of rows are built.
+  local function projectionPage(first, last, day, page, size)
+    local result, currentChoices = readMonth(first, last, function(month)
+      return service.ProjectMonthPage(seasonId, month.year, month.month, 1, day, page, size)
+    end)
+    if not result then return currentChoices end
+    if type(result.rows) ~= "table" then frame.calendarFailure = "ERROR"; return { status = "error" } end
+    local occurrences = {}
+    for _, row in ipairs(result.rows) do occurrences[#occurrences + 1] = displayOccurrence(row, currentChoices) end
+    return { status = "ready", timeBasis = perSessionTimeBasis(), counts = result.counts, total = result.total,
+      selectedTotal = result.selectedTotal, page = result.page, occurrences = occurrences }
   end
   local function shortName(name)
     if type(name) ~= "string" or not name:match("%S") then return nil end
@@ -336,6 +359,7 @@ function Dibs.PlayerUI.RenderSeasonCalendar(shell, parent, frame, editable)
   end
   local options = { groups = initial and initial.groups or {}, instances = initial and initial.instances or {},
     getProjection = projection, getEventPage = eventPage, onRefresh = function() frame:Refresh() end }
+  if not editable and type(service.ProjectMonthPage) == "function" then options.getProjectionPage = projectionPage end
   if editable then
     options.onCreateGroup = function(name) return submit("GROUP", nil, 0, { name = name }) end
     options.onCreateInstance = function(name) return submit("INSTANCE", nil, 0, { name = name }) end

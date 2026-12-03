@@ -97,7 +97,7 @@ Category: `setup` | Module: `PlayerUI` | Audience: player
 
 **English:** Explains whether your personal Dibs information is available. If features are limited or unavailable, retry later or contact an Officer; RCLootCouncil is optional and Standalone mode can remain available.
 **Francais:** Indique si vos informations Dibs personnelles sont disponibles. Si certaines fonctions sont limitees ou indisponibles, reessayez plus tard ou contactez un officier; RCLootCouncil est optionnel et le mode Standalone peut rester disponible.
-Source: `src/ui/PlayerUI.lua:1021` (`Dibs.PlayerUI.GetStatusPresentation`)
+Source: `src/ui/PlayerUI.lua:1045` (`Dibs.PlayerUI.GetStatusPresentation`)
 
 ## Announcement channels (`predibs.announcement.channels`)
 

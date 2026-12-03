@@ -10,6 +10,14 @@
 -- The provider owns authorization, guild/season isolation, completeness, ordering,
 -- recurrence expansion and synchronization evidence for this inclusive 42-day range.
 -- Other statuses: missing, unavailable, stale, conflicted, error (no data displayed).
+-- Optional bounded provider, preferred over getProjection when present:
+--   options.getProjectionPage(firstISO, lastISO, selectedISO, page, 10) ->
+--   { status = "ready", timeBasis, counts = { [ISO] = positiveInteger }, total = N,
+--     selectedTotal = M, page = P, occurrences = { the dense page rows } }.
+-- counts cover the whole range and sum to total; M equals counts[selectedISO] or 0;
+-- P is page clamped to 1..ceil(M / 10) (1 when M is 0); occurrences hold exactly
+-- page P of the selected day in the order getProjection would supply. Any
+-- inconsistency is a projection error. Other statuses are handled as above.
 -- No status is inferred as ready. Missing labels/time basis are visibly unknown.
 -- Projection failures show error and log only static codes through DebugLogs,
 -- when available; provider errors, records and identifiers are never logged.
@@ -60,6 +68,62 @@ local function projectionError(code)
   return { status = "error" }
 end
 
+local function displayRow(occurrence)
+  return {
+    date = occurrence.date, groupLabel = label(occurrence.groupLabel),
+    instanceLabel = label(occurrence.instanceLabel), timeLabel = label(occurrence.timeLabel),
+    difficultyLabel = label(occurrence.difficultyLabel),
+  }
+end
+
+local function validCount(value)
+  return type(value) == "number" and value >= 0 and value == math.floor(value) and value < math.huge
+end
+
+local function readProjectionPage(options, first, last, selectedDate, page)
+  local ok, projection = pcall(options.getProjectionPage, first, last, selectedDate, page, PAGE_SIZE)
+  if not ok then return projectionError("provider-exception") end
+  if type(projection) ~= "table" then return projectionError("invalid-projection") end
+  if projection.status == "error" then return projectionError("provider-error") end
+  if projection.status ~= "ready" then
+    return { status = STATUS_TEXT[projection.status] and projection.status or "unavailable" }
+  end
+  if type(projection.counts) ~= "table" or not validCount(projection.total)
+    or not validCount(projection.selectedTotal) then return projectionError("invalid-counts") end
+  local counts, sum = {}, 0
+  for date, count in pairs(projection.counts) do
+    if not Dibs.RaidCalendar.ValidateDate(date) or date < first or date > last
+      or not validCount(count) or count < 1 then return projectionError("invalid-counts") end
+    counts[date], sum = count, sum + count
+  end
+  if sum ~= projection.total or projection.selectedTotal ~= (counts[selectedDate] or 0) then
+    return projectionError("invalid-counts")
+  end
+  local selectedTotal = projection.selectedTotal
+  local current = math.max(1, math.min(math.ceil(selectedTotal / PAGE_SIZE), page))
+  if projection.page ~= current then return projectionError("invalid-page") end
+  if type(projection.occurrences) ~= "table" then return projectionError("invalid-occurrences") end
+  local expected = math.min(PAGE_SIZE, math.max(0, selectedTotal - (current - 1) * PAGE_SIZE))
+  local keys = 0
+  for key in pairs(projection.occurrences) do
+    if type(key) ~= "number" or key < 1 or key > expected or key ~= math.floor(key) then
+      return projectionError("invalid-occurrences")
+    end
+    keys = keys + 1
+  end
+  if keys ~= expected then return projectionError("invalid-occurrences") end
+  local result = { status = "ready", timeBasis = label(projection.timeBasis), counts = counts,
+    total = projection.total, selectedTotal = selectedTotal, page = current, occurrences = {} }
+  for index = 1, expected do
+    local occurrence = projection.occurrences[index]
+    if type(occurrence) ~= "table" or occurrence.date ~= selectedDate then
+      return projectionError("invalid-occurrence")
+    end
+    result.occurrences[index] = displayRow(occurrence)
+  end
+  return result
+end
+
 local function readProjection(options, first, last)
   if type(options.getProjection) ~= "function" then return { status = "unavailable" } end
   local ok, projection = pcall(options.getProjection, first, last)
@@ -77,11 +141,7 @@ local function readProjection(options, first, last)
       or occurrence.date < first or occurrence.date > last then
       return projectionError("invalid-occurrence")
     end
-    result.occurrences[#result.occurrences + 1] = {
-      date = occurrence.date, groupLabel = label(occurrence.groupLabel),
-      instanceLabel = label(occurrence.instanceLabel), timeLabel = label(occurrence.timeLabel),
-      difficultyLabel = label(occurrence.difficultyLabel),
-    }
+    result.occurrences[#result.occurrences + 1] = displayRow(occurrence)
   end
   return result
 end
@@ -97,16 +157,26 @@ function View.Render(shell, parent, state, options)
   end
   if state.selectedDate == nil then state.selectedDate = string.format("%04d-%02d-01", state.year, state.month) end
   local first, last = cells[1].date, cells[42].date
-  local projection = readProjection(options, first, last)
+  local requestedPage = type(state.page) == "number" and state.page == state.page
+    and math.floor(state.page) or 1
+  local projection, counts, selected, rangeTotal, pageRows
+  if type(options.getProjectionPage) == "function" then
+    projection = readProjectionPage(options, first, last, state.selectedDate, math.max(1, requestedPage))
+    counts, selected = projection.counts or {}, projection.selectedTotal or 0
+    rangeTotal, pageRows = projection.total or 0, projection.occurrences
+  else
+    projection = readProjection(options, first, last)
+    counts, pageRows = {}, {}
+    for _, occurrence in ipairs(projection.occurrences or {}) do
+      counts[occurrence.date] = (counts[occurrence.date] or 0) + 1
+      if occurrence.date == state.selectedDate then pageRows[#pageRows + 1] = occurrence end
+    end
+    selected, rangeTotal = #pageRows, #(projection.occurrences or {})
+  end
   local model = {
     status = projection.status, cells = cells, startDate = first, endDate = last,
     rows = {}, total = 0, pageCount = 1,
   }
-  local counts, selected = {}, {}
-  for _, occurrence in ipairs(projection.occurrences or {}) do
-    counts[occurrence.date] = (counts[occurrence.date] or 0) + 1
-    if occurrence.date == state.selectedDate then selected[#selected + 1] = occurrence end
-  end
 
   local navigation = ui.AddInlineGroup(shell, parent)
   local function monthButton(offset, title)
@@ -128,7 +198,7 @@ function View.Render(shell, parent, state, options)
     ui.AddLabel(shell, parent, text(string.upper(projection.status), STATUS_TEXT[projection.status]), true)
   else
     ui.AddLabel(shell, parent, text("TIME_BASIS", "Time basis:") .. " " .. projection.timeBasis, true)
-    if #projection.occurrences == 0 then
+    if rangeTotal == 0 then
       ui.AddLabel(shell, parent, text("EMPTY", "No sessions in this calendar range."), true)
     end
   end
@@ -160,17 +230,16 @@ function View.Render(shell, parent, state, options)
     ui.AddLabel(shell, parent, text("OUTSIDE_RANGE", "Selected day is outside the visible range."), true)
     return model
   end
-  if #selected == 0 then
+  if selected == 0 then
     ui.AddLabel(shell, parent, text("EMPTY_DAY", "No sessions on this day."), true)
     return model
   end
-  model.total, model.pageCount = #selected, math.ceil(#selected / PAGE_SIZE)
-  local page = type(state.page) == "number" and state.page == state.page
-    and math.floor(state.page) or 1
-  state.page = math.max(1, math.min(model.pageCount, page))
+  model.total, model.pageCount = selected, math.ceil(selected / PAGE_SIZE)
+  state.page = projection.page or math.max(1, math.min(model.pageCount, requestedPage))
   model.page = state.page
-  for index = (state.page - 1) * PAGE_SIZE + 1, math.min(state.page * PAGE_SIZE, #selected) do
-    local event = selected[index]
+  local offset = projection.page and 0 or (state.page - 1) * PAGE_SIZE
+  for index = offset + 1, math.min(offset + PAGE_SIZE, #pageRows) do
+    local event = pageRows[index]
     model.rows[#model.rows + 1] = { event.groupLabel, event.instanceLabel, event.timeLabel, event.difficultyLabel }
   end
   ui.AddTable(shell, parent, {

@@ -3,7 +3,7 @@ DO NOT EDIT MANUALLY.
 
 # Developer Documentation Reference
 
-Addon version: 0.9.1-dev.1
+Addon version: 0.9.1-dev.2
 
 ## Guild Ledger status
 
@@ -149,7 +149,7 @@ Source: [src/modules/Readiness.lua:226](../../src/modules/Readiness.lua#L226) - 
 **Francais:** Indique si vos informations Dibs personnelles sont disponibles. Si certaines fonctions sont limitees ou indisponibles, reessayez plus tard ou contactez un officier; RCLootCouncil est optionnel et le mode Standalone peut rester disponible.
 
 Scope: `guild` | Audit: `false` | Reason required: `false`
-Source: [src/ui/PlayerUI.lua:1021](../../src/ui/PlayerUI.lua#L1021) - `Dibs.PlayerUI.GetStatusPresentation`
+Source: [src/ui/PlayerUI.lua:1045](../../src/ui/PlayerUI.lua#L1045) - `Dibs.PlayerUI.GetStatusPresentation`
 
 ## Announcement channels
 

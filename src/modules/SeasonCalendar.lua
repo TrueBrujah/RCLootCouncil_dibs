@@ -739,8 +739,10 @@ function Calendar.GetSeriesDetails(seasonId, seriesId, originalDate)
   }
 end
 
--- Returns a fresh projection for the 42-cell grid, never an unbounded range.
-local function projectSeriesMonth(context, seasonId, year, month, weekStartsOn)
+-- Validates and walks one 42-cell grid without materializing rows. emit receives
+-- eventId, revision, seriesId, originalDate, date, groupId, instanceId, source.
+-- Validation, limits and failure order are shared by every month projection.
+local function walkMonth(context, seasonId, year, month, weekStartsOn, includeEvents, emit)
   if not validId(seasonId) then return nil, "INVALID_INPUT" end
   local roster = context.db.seasonalRoster
   if type(roster) ~= "table" or type(roster.seasons) ~= "table"
@@ -760,7 +762,7 @@ local function projectSeriesMonth(context, seasonId, year, month, weekStartsOn)
     return nil, "CALENDAR_SCHEMA_UNSUPPORTED"
   end
   local exceptions = season.occurrences or {}
-  local result, count = {}, 0
+  local rows, count = 0, 0
   for id, record in pairs(season.series or {}) do
     count = count + 1
     if count > MAX_OPERATIONS then return nil, "PROJECTION_LIMIT" end
@@ -791,11 +793,9 @@ local function projectSeriesMonth(context, seasonId, year, month, weekStartsOn)
       if not dates then return nil, datesReason end
       for _, date in ipairs(dates) do
         if exceptions[id .. "#" .. date] == nil then
-          if #result >= MAX_MONTH_ROWS then return nil, "PROJECTION_LIMIT" end
-          result[#result + 1] = { guildKey = context.guildKey, seasonId = seasonId,
-            seriesId = id, originalDate = date, date = date, groupId = data.groupId,
-            instanceId = data.instanceId, time = data.time, timeBasis = data.timeBasis,
-            duration = data.duration, difficulty = data.difficulty }
+          if rows >= MAX_MONTH_ROWS then return nil, "PROJECTION_LIMIT" end
+          rows = rows + 1
+          emit(nil, nil, id, date, date, data.groupId, data.instanceId, data)
         end
       end
     end
@@ -820,40 +820,19 @@ local function projectSeriesMonth(context, seasonId, year, month, weekStartsOn)
     if data.originalDate < rule.startDate or (rule.endDate and data.originalDate > rule.endDate)
       or civil.GetWeekday(data.originalDate) ~= rule.weekday then return nil, "CALENDAR_SCHEMA_UNSUPPORTED" end
     if not data.cancelled and data.date >= grid[1].date and data.date <= grid[42].date then
-      if #result >= MAX_MONTH_ROWS then return nil, "PROJECTION_LIMIT" end
-      result[#result + 1] = { guildKey = context.guildKey, seasonId = seasonId,
-        seriesId = data.seriesId, originalDate = data.originalDate, date = data.date,
-        groupId = rule.groupId, instanceId = rule.instanceId, time = data.time,
-        timeBasis = data.timeBasis, duration = data.duration, difficulty = data.difficulty }
+      if rows >= MAX_MONTH_ROWS then return nil, "PROJECTION_LIMIT" end
+      rows = rows + 1
+      emit(nil, nil, data.seriesId, data.originalDate, data.date, rule.groupId, rule.instanceId, data)
     end
   end
-  table.sort(result, function(a, b)
-    if a.date ~= b.date then return a.date < b.date end
-    if a.seriesId ~= b.seriesId then return a.seriesId < b.seriesId end
-    return a.originalDate < b.originalDate
-  end)
-  return result
-end
-
-function Calendar.ProjectSeriesMonth(seasonId, year, month, weekStartsOn)
-  local context, reason = ready()
-  if not context then return nil, reason end
-  return projectSeriesMonth(context, seasonId, year, month, weekStartsOn)
-end
-
-function Calendar.ProjectMonth(seasonId, year, month, weekStartsOn)
-  local context, reason = ready()
-  if not context then return nil, reason end
-  local result
-  result, reason = projectSeriesMonth(context, seasonId, year, month, weekStartsOn)
-  if not result then return nil, reason end
-  local season = context.store and context.store.seasons[seasonId]
+  if not includeEvents then return grid end
+  season = context.store and context.store.seasons[seasonId]
   if type(season) ~= "table" or type(season.events) ~= "table" then
     return nil, "CALENDAR_SCHEMA_UNSUPPORTED"
   end
-  local grid, gridReason = Dibs.RaidCalendar.GetMonthGrid(year, month, weekStartsOn)
+  grid, gridReason = civil.GetMonthGrid(year, month, weekStartsOn)
   if not grid then return nil, gridReason end
-  local count = 0
+  count = 0
   for id, record in pairs(season.events) do
     count = count + 1
     if count > MAX_OPERATIONS then return nil, "PROJECTION_LIMIT" end
@@ -875,19 +854,123 @@ function Calendar.ProjectMonth(seasonId, year, month, weekStartsOn)
       return nil, "CALENDAR_SCHEMA_UNSUPPORTED"
     end
     if not record.cancelled and data.date >= grid[1].date and data.date <= grid[42].date then
-      if #result >= MAX_MONTH_ROWS then return nil, "PROJECTION_LIMIT" end
-      result[#result + 1] = { guildKey = context.guildKey, seasonId = seasonId,
-        eventId = id, revision = record.revision, date = data.date, groupId = data.groupId,
-        instanceId = data.instanceId, time = data.time, timeBasis = data.timeBasis,
-        duration = data.duration, difficulty = data.difficulty }
+      if rows >= MAX_MONTH_ROWS then return nil, "PROJECTION_LIMIT" end
+      rows = rows + 1
+      emit(id, record.revision, nil, nil, data.date, data.groupId, data.instanceId, data)
     end
   end
-  table.sort(result, function(a, b)
-    if a.date ~= b.date then return a.date < b.date end
-    local aId, bId = a.eventId or a.seriesId, b.eventId or b.seriesId
-    if aId ~= bId then return aId < bId end
-    if (a.eventId ~= nil) ~= (b.eventId ~= nil) then return a.eventId ~= nil end
-    return (a.originalDate or "") < (b.originalDate or "")
-  end)
+  return grid
+end
+
+local function monthRow(context, seasonId, eventId, revision, seriesId, originalDate, date,
+    groupId, instanceId, source)
+  return { guildKey = context.guildKey, seasonId = seasonId, eventId = eventId, revision = revision,
+    seriesId = seriesId, originalDate = originalDate, date = date, groupId = groupId,
+    instanceId = instanceId, time = source.time, timeBasis = source.timeBasis,
+    duration = source.duration, difficulty = source.difficulty }
+end
+
+-- Total order of ProjectMonth rows: date, entity ID, punctual first, original date.
+local function monthRowLess(a, b)
+  if a.date ~= b.date then return a.date < b.date end
+  local aId, bId = a.eventId or a.seriesId, b.eventId or b.seriesId
+  if aId ~= bId then return aId < bId end
+  if (a.eventId ~= nil) ~= (b.eventId ~= nil) then return a.eventId ~= nil end
+  return (a.originalDate or "") < (b.originalDate or "")
+end
+
+local function collectMonth(context, seasonId, year, month, weekStartsOn, includeEvents)
+  local result = {}
+  local grid, reason = walkMonth(context, seasonId, year, month, weekStartsOn, includeEvents,
+    function(eventId, revision, seriesId, originalDate, date, groupId, instanceId, source)
+      result[#result + 1] = monthRow(context, seasonId, eventId, revision, seriesId, originalDate,
+        date, groupId, instanceId, source)
+    end)
+  if not grid then return nil, reason end
+  table.sort(result, monthRowLess)
   return result
+end
+
+function Calendar.ProjectSeriesMonth(seasonId, year, month, weekStartsOn)
+  local context, reason = ready()
+  if not context then return nil, reason end
+  return collectMonth(context, seasonId, year, month, weekStartsOn, false)
+end
+
+-- Returns a fresh projection for the 42-cell grid, never an unbounded range.
+function Calendar.ProjectMonth(seasonId, year, month, weekStartsOn)
+  local context, reason = ready()
+  if not context then return nil, reason end
+  return collectMonth(context, seasonId, year, month, weekStartsOn, true)
+end
+
+-- Read-only bounded equivalent of ProjectMonth for display. It applies the same
+-- validation, failures and order, but retains only per-date counts and the
+-- smallest page * pageSize rows of selectedDate (never more than that day holds).
+-- Returns { counts = { [date] = n }, total, selectedTotal, page, pageSize, rows },
+-- where page is clamped to the last non-empty page (1 when the day is empty) and
+-- rows contains exactly that page, shaped as ProjectMonth rows.
+function Calendar.ProjectMonthPage(seasonId, year, month, weekStartsOn, selectedDate, page, pageSize)
+  local context, reason = ready()
+  if not context then return nil, reason end
+  local civil = Dibs.RaidCalendar
+  if not civil or type(civil.ValidateDate) ~= "function" then return nil, "CALENDAR_UNAVAILABLE" end
+  if civil.ValidateDate(selectedDate) ~= true or type(page) ~= "number" or page ~= math.floor(page)
+    or page < 1 or not integer(pageSize, 1, MAX_MONTH_ROWS) then return nil, "INVALID_INPUT" end
+  local counts, total, selectedTotal = {}, 0, 0
+  local limit, heap, size = page * pageSize, {}, 0
+  local function above(a, b)
+    return monthRowLess(b, a)
+  end
+  -- Same-date ordering on scalars, so rows beyond the retained page are never built.
+  local function keyLess(aId, aEvent, aOriginal, b)
+    local bId = b.eventId or b.seriesId
+    if aId ~= bId then return aId < bId end
+    if aEvent ~= (b.eventId ~= nil) then return aEvent end
+    return (aOriginal or "") < (b.originalDate or "")
+  end
+  local grid
+  grid, reason = walkMonth(context, seasonId, year, month, weekStartsOn, true,
+    function(eventId, revision, seriesId, originalDate, date, groupId, instanceId, source)
+      total = total + 1
+      counts[date] = (counts[date] or 0) + 1
+      if date ~= selectedDate then return end
+      selectedTotal = selectedTotal + 1
+      if size >= limit and not keyLess(eventId or seriesId, eventId ~= nil, originalDate, heap[1]) then
+        return
+      end
+      local row = monthRow(context, seasonId, eventId, revision, seriesId, originalDate, date,
+        groupId, instanceId, source)
+      local index
+      if size < limit then
+        size = size + 1
+        index = size
+        while index > 1 do
+          local parent = math.floor(index / 2)
+          if not above(row, heap[parent]) then break end
+          heap[index] = heap[parent]
+          index = parent
+        end
+      else
+        index = 1
+        while true do
+          local child = index * 2
+          if child > size then break end
+          if child < size and above(heap[child + 1], heap[child]) then child = child + 1 end
+          if not above(heap[child], row) then break end
+          heap[index] = heap[child]
+          index = child
+        end
+      end
+      heap[index] = row
+    end)
+  if not grid then return nil, reason end
+  local current = math.max(1, math.min(math.ceil(selectedTotal / pageSize), page))
+  table.sort(heap, monthRowLess)
+  local rows = {}
+  for index = (current - 1) * pageSize + 1, math.min(current * pageSize, selectedTotal) do
+    rows[#rows + 1] = heap[index]
+  end
+  return { counts = counts, total = total, selectedTotal = selectedTotal, page = current,
+    pageSize = pageSize, rows = rows }
 end

@@ -9,7 +9,7 @@ inventorient des images Retail manquantes, pas des preuves de validation.
 
 ## A quoi sert Dibs ?
 
-### Répondre à un officier — candidat 0.9.1-dev.1
+### Répondre à un officier — candidat 0.9.1-dev.2
 
 Quand un officier attend des informations sur votre signalement, Mes Dibs propose
 « Répondre à un officier » après le résumé du solde. Le raccourci ouvre votre dossier;

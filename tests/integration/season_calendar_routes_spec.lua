@@ -38,7 +38,7 @@ local function scene(editable)
     widget.callbacks[event](widget, event, value)
   end
   frame:Refresh()
-  return dibs, db, frame, find, click, set
+  return dibs, db, frame, find, click, set, parent
 end
 
 describe("Local season calendar routes", function()
@@ -86,6 +86,75 @@ describe("Local season calendar routes", function()
     assert_nil(find("Button", "Groups and instances"))
     assert_nil(find("Button", "Group assignments"))
     assert_nil(db.seasonCalendar)
+  end)
+
+  it("renders the read-only view from the bounded month page exactly like the full projection", function()
+    local dibs, db, frame, _, _, _, parent = scene(false)
+    local guildKey = assert(dibs.GetGuildKey())
+    local function record(id, data)
+      return { guildKey = guildKey, seasonId = "s1", id = id, revision = 1, data = data }
+    end
+    local season = { groups = { g1 = record("g1", { name = "Group" }) },
+      instances = { i1 = record("i1", { name = "Raid" }) }, series = {}, occurrences = {}, events = {} }
+    for index = 1, 12 do
+      local id = string.format("s%02d", index)
+      season.series[id] = record(id, { groupId = "g1", instanceId = "i1", startDate = "2026-09-01", weekday = 2,
+        time = string.format("20:%02d", index), timeBasis = "server", duration = 120, difficulty = "HEROIC" })
+    end
+    season.occurrences["s01#2026-09-08"] = record("s01#2026-09-08", { seriesId = "s01", seriesRevision = 1,
+      originalDate = "2026-09-08", cancelled = false, date = "2026-09-01", time = "22:00", timeBasis = "server",
+      duration = 120, difficulty = "NORMAL" })
+    season.occurrences["s02#2026-09-01"] = record("s02#2026-09-01", { seriesId = "s02", seriesRevision = 1,
+      originalDate = "2026-09-01", cancelled = true })
+    season.events.e1 = record("e1", { groupId = "g1", instanceId = "i1", date = "2026-09-01", time = "19:00",
+      timeBasis = "server", duration = 60, difficulty = "MYTHIC" })
+    db.seasonCalendar = { schema = 1, guildKey = guildKey, seasons = { s1 = season },
+      operations = {}, audit = {}, operationCount = 0 }
+    local service = dibs.SeasonCalendar
+    local function texts(root, out)
+      out = out or {}
+      for _, child in ipairs(root.children or {}) do
+        out[#out + 1] = tostring(child.kind) .. "=" .. tostring(child.text or child.label)
+          .. "/" .. tostring(child.disabled)
+        texts(child, out)
+      end
+      return out
+    end
+    local projectMonth, captured, pageCalls = service.ProjectMonth, {}, 0
+    local projectMonthPage = service.ProjectMonthPage
+    service.ProjectMonthPage = function(...)
+      pageCalls = pageCalls + 1
+      return projectMonthPage(...)
+    end
+    for _, page in ipairs({ 1, 2, 9 }) do
+      service.ProjectMonth = function() error("full month projection used") end
+      frame.calendarStates.s1.calendar.selectedDate = "2026-09-01"
+      frame.calendarStates.s1.calendar.page = page
+      frame:Refresh()
+      captured[page] = { bounded = texts(parent), page = frame.calendarStates.s1.calendar.page }
+      service.ProjectMonth = projectMonth
+      local bounded = service.ProjectMonthPage
+      service.ProjectMonthPage = nil
+      frame.calendarStates.s1.calendar.page = page
+      frame:Refresh()
+      captured[page].full = texts(parent)
+      captured[page].fullPage = frame.calendarStates.s1.calendar.page
+      service.ProjectMonthPage = bounded
+    end
+    assert_true(pageCalls >= 3)
+    for _, page in ipairs({ 1, 2, 9 }) do
+      local result = captured[page]
+      assert_equal(result.fullPage, result.page)
+      assert_equal(#result.full, #result.bounded)
+      for index, value in ipairs(result.full) do assert_equal(value, result.bounded[index]) end
+    end
+    assert_equal(2, captured[9].page)
+    local joined = table.concat(captured[1].bounded, "\n")
+    assert_not_nil(joined:find("[1 · 13]", 1, true))
+    assert_not_nil(joined:find("Label=Raid/", 1, true))
+    assert_nil(joined:find("Calendar could not be displayed.", 1, true))
+    assert_equal(0, #db.seasonCalendar.audit)
+    assert_equal(0, db.seasonCalendar.operationCount)
   end)
 
   it("shows legacy weekly patterns separately without deriving calendar occurrences", function()

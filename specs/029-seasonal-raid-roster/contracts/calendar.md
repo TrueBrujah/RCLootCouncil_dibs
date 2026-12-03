@@ -99,6 +99,9 @@ time basis, difficulty, group and instance; distinguish missing, stale and
 conflicted sync state from an empty calendar. Do not promise automatic DST or
 time-zone conversion without a verified WoW API and corresponding tests.
 With 1,000 sessions on one date, the view must still mount only 42 day selectors
-and at most ten session rows. Mutation and audit storage must not repeatedly
+and at most ten session rows. The read-only month-page projection returns daily
+counts, totals and one selected-day page without retaining the whole month.
+Existing full projection APIs remain available; transient work may depend on the
+requested page and the number of sessions on that day. Mutation and audit storage must not repeatedly
 copy the complete history without a measured acceptable bound; capacity failures
 must preserve existing data and be visible.

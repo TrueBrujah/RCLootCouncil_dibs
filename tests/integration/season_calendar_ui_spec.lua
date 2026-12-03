@@ -45,6 +45,16 @@ local function click(widget)
   widget.callbacks.OnClick(widget, "OnClick")
 end
 
+local function deepEqualRows(left, right)
+  if #left ~= #right then return false end
+  for index, row in ipairs(left) do
+    for column = 1, math.max(#row, #right[index]) do
+      if row[column] ~= right[index][column] then return false end
+    end
+  end
+  return true
+end
+
 local function hasLabel(controls, text)
   for _, value in ipairs(controls.labels) do if value == text then return true end end
   return false
@@ -319,6 +329,94 @@ describe("Reusable seasonal calendar UI (explicit synthetic projection)", functi
     assert_nil(occurrences[1].selected)
     click(controls.pager.previous)
     assert_equal(2, state.page)
+  end)
+
+  it("prefers a bounded page provider and renders the same counts, rows and pager", function()
+    local occurrences = {}
+    for index = 1, 23 do
+      occurrences[index] = { date = "2026-12-01", groupLabel = "Group " .. index, instanceLabel = "Raid",
+        timeLabel = "20:30", difficultyLabel = "Heroic" }
+    end
+    occurrences[24] = { date = "2026-12-03", groupLabel = "Other" }
+    local full = { status = "ready", occurrences = occurrences, timeBasis = "Guild civil time" }
+    local _, legacyState, _, legacyControls, _, legacyRender = mount(full, { year = 2026, month = 12, page = 99 })
+    local legacyModel = legacyRender()
+    local _, state, options, controls, requests, render = mount(function() error("full projection used") end,
+      { year = 2026, month = 12, page = 99 })
+    local calls = {}
+    options.getProjectionPage = function(first, last, selected, page, size)
+      calls[#calls + 1] = { first, last, selected, page, size }
+      local current = math.max(1, math.min(3, page))
+      local rows = {}
+      for index = (current - 1) * size + 1, math.min(current * size, 23) do rows[#rows + 1] = occurrences[index] end
+      return { status = "ready", timeBasis = "Guild civil time", counts = { ["2026-12-01"] = 23, ["2026-12-03"] = 1 },
+        total = 24, selectedTotal = 23, page = current, occurrences = rows }
+    end
+    local model = render()
+    assert_equal(0, #requests)
+    assert_equal("2026-11-30", calls[1][1]); assert_equal("2027-01-10", calls[1][2])
+    assert_equal("2026-12-01", calls[1][3]); assert_equal(99, calls[1][4]); assert_equal(10, calls[1][5])
+    assert_equal(3, state.page); assert_equal(legacyState.page, state.page)
+    assert_true(deepEqualRows(legacyModel.rows, model.rows))
+    assert_equal(legacyModel.total, model.total); assert_equal(legacyModel.pageCount, model.pageCount)
+    assert_equal(#legacyControls.labels, #controls.labels)
+    for index, value in ipairs(legacyControls.labels) do assert_equal(value, controls.labels[index]) end
+    for index, button in ipairs(legacyControls.buttons) do assert_equal(button.text, controls.buttons[index].text) end
+    assert_true(controls.pager.next.disabled)
+    click(controls.pager.previous)
+    model = render()
+    assert_equal(2, calls[#calls][4]); assert_equal("Group 11", model.rows[1][1])
+    occurrences[11].groupLabel = "Provider change"
+    assert_equal("Group 11", model.rows[1][1])
+  end)
+
+  it("fails a bounded page provider closed on inconsistent counts, pages or rows", function()
+    local dibs, _, options, controls, _, render = mount({ status = "ready", occurrences = {} })
+    dibs.DebugLogs.entries = {}
+    local function base()
+      local rows = {}
+      for index = 1, 10 do rows[index] = { date = "2026-12-01", groupLabel = "G" .. index } end
+      return { status = "ready", counts = { ["2026-12-01"] = 12, ["2026-12-02"] = 1 }, total = 13,
+        selectedTotal = 12, page = 1, occurrences = rows }
+    end
+    local cases = {
+      { function(p) p.counts = nil end, "invalid-counts" },
+      { function(p) p.total = 14 end, "invalid-counts" },
+      { function(p) p.total = math.huge end, "invalid-counts" },
+      { function(p) p.selectedTotal = 1 end, "invalid-counts" },
+      { function(p) p.counts["2027-01-11"] = 1; p.total = 14 end, "invalid-counts" },
+      { function(p) p.counts["2026-12-02"] = 0; p.total = 12 end, "invalid-counts" },
+      { function(p) p.counts["2026-12-02"] = 0.5; p.total = 12.5 end, "invalid-counts" },
+      { function(p) p.page = 2 end, "invalid-page" },
+      { function(p) p.page = nil end, "invalid-page" },
+      { function(p) p.occurrences = nil end, "invalid-occurrences" },
+      { function(p) p.occurrences[10] = nil end, "invalid-occurrences" },
+      { function(p) p.occurrences[11] = { date = "2026-12-01" } end, "invalid-occurrences" },
+      { function(p) p.occurrences.extra = true end, "invalid-occurrences" },
+      { function(p) p.occurrences[3] = { date = "2026-12-02" } end, "invalid-occurrence" },
+      { function(p) p.occurrences[3] = "row" end, "invalid-occurrence" },
+      { function(p) p.status = "error" end, "provider-error" },
+    }
+    for index, case in ipairs(cases) do
+      options.getProjectionPage = function() local p = base(); case[1](p); return p end
+      assert_equal("error", render().status, case[2] .. " " .. index)
+      assert_true(hasLabel(controls, "Calendar could not be displayed."))
+      assert_equal("SEASON_CALENDAR_PROJECTION_ERROR " .. case[2], dibs.DebugLogs.entries[index].message)
+    end
+    options.getProjectionPage = function() error("PRIVATE synthetic provider") end
+    assert_equal("error", render().status)
+    assert_equal("SEASON_CALENDAR_PROJECTION_ERROR provider-exception", dibs.DebugLogs.entries[#cases + 1].message)
+    for _, status in ipairs({ "missing", "stale", "conflicted", "unavailable" }) do
+      options.getProjectionPage = function() return { status = status } end
+      assert_equal(status, render().status)
+    end
+    options.getProjectionPage = function() return { status = "other" } end
+    assert_equal("unavailable", render().status)
+    options.getProjectionPage = function()
+      return { status = "ready", counts = {}, total = 0, selectedTotal = 0, page = 1, occurrences = {} }
+    end
+    assert_equal("ready", render().status)
+    assert_true(hasLabel(controls, "No sessions in this calendar range."))
   end)
 
   it("keeps the mounted day controls and rows bounded for 1000 concurrent sessions", function()

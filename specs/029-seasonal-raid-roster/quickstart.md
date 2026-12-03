@@ -51,6 +51,13 @@ Discover exact test names and the repository's PowerShell test convention during
 
 - 2026-11-15 — Initial focused service/UI/sync/performance pass before adding the oversized-identity transport regression: **85 passed, 0 failed (13 files)** under both Fengari and native Lua 5.1.5. The cohort integration covered 30 and 60 approved participants plus 900 unrelated guild characters, canonical initial allocations, previous-season preservation, a canonical spend, active rank drift, append-only apply and replay. The Lua 5.1.5 run exposed a test assertion relying on Lua's multiple-return behavior from `next`; the assertion was changed to compare deterministic ledger content hashes.
 - 2026-11-15 — Focused 13-file selection after adding precommit size validation for each immutable Main/Alt identity entity: **86 passed, 0 failed** with Fengari and native Lua 5.1.5. The 8,193-byte identity injection is refused without publishing any guild-bucket change. The compact activation-manifest wire representation fits the unchanged 8,192-byte limit for 30 and 60 approved participants; a focused sync test confirms the receiver expands it before validating and adopting the canonical manifest. Final native Lua 5.1.5 projection cold/warm-all-pages timings (seconds) were 20: 0.000/0.000; 60: 0.001/0.000; 500: 0.006/0.001; 1,000: 0.013/0.004. Timing values are local offline measurements and do not represent Retail CPU or heap usage.
+- 2026-12-02 — After bounded paging, the staged 17-file calendar and backup
+  selection passed **197/197** in Lua 5.4.6 and Fengari; **44 write-dependent
+  scenarios remained blocked and were not executed**. The projection review
+  reported no major defect. Retail rendering and performance remain unverified.
+- 2026-12-02 — The staged bounded-paging candidate passed the complete Lua
+  5.4.6 suite: **2,356 passed, 0 failed across 286 files; 44 write-dependent
+  scenarios blocked and not executed**.
 - 2026-12-02 — Before the later full-import fix, a 16-file calendar
   and backup selection ran in Fengari and Lua 5.4.6: **177 passed, 0 failed;
   44 write-dependent scenarios blocked and not executed**. The blocked scenarios
@@ -66,7 +73,7 @@ Discover exact test names and the repository's PowerShell test convention during
   remained blocked and were not executed**. Documentation check passed with ten
   existing orphan-help-key warnings; 71 staged first-party Lua sources passed
   syntax compilation with Lua 5.4.6.
-- 2026-12-02 — A preceding staged snapshot passed the full Lua 5.4.6 suite:
+- 2026-12-02 — A preceding staged snapshot passed the full Lua 5.4.6 and Fengari suites:
   **2,348 passed, 0 failed across 286 files; 44 write-dependent scenarios
   blocked**. Two later UI message tests were validated in the targeted run above.
   An earlier working-tree run was stopped after concurrent edits caused transient
@@ -86,11 +93,11 @@ Discover exact test names and the repository's PowerShell test convention during
   an incomplete synthetic roster fixture (24/25); after supplying its required
   schema fields, the same selection passed. Actual Retail behavior remains
   unverified.
-- 2026-12-02 — A worst-case synthetic 42-day recurrence projection retained
-  approximately **36 MiB** in offline Lua. The UI limits mounted rows but still
-  materializes the full projection; this is not a Retail memory measurement.
-  A native count-and-page projection with stable ordering and invalidation is
-  needed before large-scale performance can be claimed.
+- 2026-12-02 — Before bounded paging, a synthetic 42-day recurrence projection
+  retained approximately **36 MiB** in offline Lua. After the change, a separate
+  9,990-series fixture (59,939 rows) retained 26,779 KiB with full projection
+  versus 6.28 KiB with the bounded page; transient heap was 29,133 versus 1,394
+  KiB. These are Lua 5.4.6 test measurements, not Retail memory measurements.
 - 2026-12-02 — After local route integration, an 11-file Fengari selection
   reported **162 passed / 1 failed**. The French weekly-editor assertion still
   expected its English fallback after the French label was added; the assertion

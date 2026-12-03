@@ -1,7 +1,7 @@
 # RCLootCouncil_dibs
 
 Development compatibility family: **0.9.x**. Latest published stable release:
-**0.8.11**. The source declares **0.9.1-dev.1** (unreleased working candidate).
+**0.8.11**. The source declares **0.9.1-dev.2** (unreleased working candidate).
 
 The current candidate includes seasonal roster activation/reconciliation and
 Great Vault capture repairs. Real-client validation remains pending; use the

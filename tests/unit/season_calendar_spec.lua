@@ -476,6 +476,126 @@ describe("Season calendar local operational subset", function()
     assert_true(movedSeen)
   end)
 
+  local function bounded(date, page, size)
+    return calendar.ProjectMonthPage("season-1", 2026, 3, 1, date, page, size or 10)
+  end
+  local function deepEqual(a, b)
+    if type(a) ~= "table" or type(b) ~= "table" then return a == b end
+    for key, value in pairs(a) do if not deepEqual(value, b[key]) then return false end end
+    for key in pairs(b) do if a[key] == nil then return false end end
+    return true
+  end
+  local function mixedMonthFixture()
+    fixtureReferences()
+    local season = db.seasonCalendar.seasons["season-1"]
+    season.series = {}
+    for _, id in ipairs({ "e1", "s01", "s02", "s03", "s04", "s05", "s06", "s07", "s08", "s09", "s10", "s11" }) do
+      season.series[id] = fixtureRecord(id, weeklyRule())
+    end
+    fixtureOccurrence("s01#2026-03-01", { seriesId = "s01", seriesRevision = 1, originalDate = "2026-03-01",
+      cancelled = false, date = "2026-03-08", time = "21:00", timeBasis = "server", duration = 120, difficulty = "NORMAL" })
+    fixtureOccurrence("s02#2026-03-08", { seriesId = "s02", seriesRevision = 1, originalDate = "2026-03-08", cancelled = true })
+    fixtureOccurrence("s03#2026-03-22", { seriesId = "s03", seriesRevision = 1, originalDate = "2026-03-22",
+      cancelled = false, date = "2026-05-01", time = "21:00", timeBasis = "server", duration = 120, difficulty = "NORMAL" })
+    for id, date in pairs({ e1 = "2026-03-08", b = "2026-03-08", zz = "2026-03-08", c = "2026-04-02", far = "2026-06-01" }) do
+      local data = event(id, id).data
+      data.date = date
+      season.events[id] = fixtureRecord(id, data)
+    end
+    season.events.zz.cancelled = true
+    return season
+  end
+
+  it("pages the bounded month projection exactly like the full projection, including moved and cancelled rows", function()
+    mixedMonthFixture()
+    local full = assert(calendar.ProjectMonth("season-1", 2026, 3, 1))
+    local counts = {}
+    for _, row in ipairs(full) do counts[row.date] = (counts[row.date] or 0) + 1 end
+    assert_equal(14, counts["2026-03-08"])
+    for _, cell in ipairs(_G.Dibs.RaidCalendar.GetMonthGrid(2026, 3, 1)) do
+      local day = {}
+      for _, row in ipairs(full) do if row.date == cell.date then day[#day + 1] = row end end
+      for _, page in ipairs({ 1, 2, 3, 99, math.huge }) do
+        local result, reason = bounded(cell.date, page)
+        assert_not_nil(result, reason)
+        local expectedPage = math.max(1, math.min(math.ceil(#day / 10), page))
+        assert_equal(expectedPage, result.page)
+        assert_equal(#full, result.total)
+        assert_equal(#day, result.selectedTotal)
+        assert_true(deepEqual(counts, result.counts))
+        local expected = {}
+        for index = (expectedPage - 1) * 10 + 1, math.min(expectedPage * 10, #day) do
+          expected[#expected + 1] = day[index]
+        end
+        assert_true(deepEqual(expected, result.rows), cell.date .. " page " .. tostring(page))
+      end
+    end
+    local outside = assert(bounded("2026-05-01", 1))
+    assert_equal(0, outside.selectedTotal)
+    assert_equal(1, outside.page)
+    assert_equal(0, #outside.rows)
+    local first = assert(bounded("2026-03-08", 1))
+    assert_equal("b", first.rows[1].eventId)
+    assert_equal("e1", first.rows[2].eventId)
+    assert_equal("e1", first.rows[3].seriesId)
+    assert_equal("2026-03-01", first.rows[4].originalDate)
+    assert_equal("2026-03-08", first.rows[5].originalDate)
+    assert_equal("s01", first.rows[5].seriesId)
+    first.rows[1].date = "tampered"
+    assert_equal("2026-03-08", db.seasonCalendar.seasons["season-1"].events.b.data.date)
+    local one = assert(bounded("2026-03-08", 4, 3))
+    assert_equal(4, one.page)
+    assert_equal(3, #one.rows)
+    assert_equal(0, #db.seasonCalendar.audit)
+  end)
+
+  it("fails the bounded month projection closed with the same reasons as the full projection", function()
+    local season = mixedMonthFixture()
+    local function both(code, seasonId, month)
+      local full, fullReason = calendar.ProjectMonth(seasonId or "season-1", 2026, month or 3, 1)
+      local page, pageReason = calendar.ProjectMonthPage(seasonId or "season-1", 2026, month or 3, 1, "2026-03-08", 1, 10)
+      assert_nil(full); assert_nil(page)
+      assert_equal(code, fullReason); assert_equal(code, pageReason)
+    end
+    both("CALENDAR_NOT_INITIALIZED", "season-2")
+    both("SEASON_NOT_FOUND", "season-3")
+    both("INVALID_INPUT", "bad id")
+    both("invalid-month", nil, 13)
+    season.series.s05.data.weekday = 8
+    both("CALENDAR_SCHEMA_UNSUPPORTED")
+    season.series.s05.data.weekday = 7
+    season.occurrences["s01#2026-03-01"].data.seriesRevision = 2
+    both("CALENDAR_SCHEMA_UNSUPPORTED")
+    season.occurrences["s01#2026-03-01"].data.seriesRevision = 1
+    season.events.far.data.date = "2026-02-30"
+    both("CALENDAR_SCHEMA_UNSUPPORTED")
+    season.events.far.data.date = "2026-06-01"
+    season.events.zz.cancelled = "yes"
+    both("CALENDAR_SCHEMA_UNSUPPORTED")
+    season.events.zz.cancelled = true
+    local events = season.events
+    season.events = nil
+    both("CALENDAR_SCHEMA_UNSUPPORTED")
+    season.events = {}
+    for index = 1, 10001 do
+      local id = "bulk-" .. index
+      season.events[id] = { guildKey = "realm:guild", seasonId = "season-1", id = id, revision = 1, data = events.far.data }
+    end
+    both("PROJECTION_LIMIT")
+    season.events = events
+    readOnly = true
+    both("PERSISTENCE_READ_ONLY")
+    readOnly = false
+    for _, arguments in ipairs({ { "2026-02-30", 1, 10 }, { "2026-03-08", 0, 10 }, { "2026-03-08", 1.5, 10 },
+      { "2026-03-08", "1", 10 }, { "2026-03-08", 0 / 0, 10 }, { "2026-03-08", 1, 0 }, { "2026-03-08", 1, 2.5 } }) do
+      local result, reason = bounded(arguments[1], arguments[2], arguments[3])
+      assert_nil(result)
+      assert_equal("INVALID_INPUT", reason)
+    end
+    assert_not_nil(bounded("2026-03-08", 1))
+    assert_equal(0, #db.seasonCalendar.audit)
+  end)
+
   writeDependentIt("rejects new entities and splits at the existing collection capacity without partial writes", function()
     setupReferences()
     local store = db.seasonCalendar

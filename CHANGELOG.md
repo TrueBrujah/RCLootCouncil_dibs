@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased — 0.9.1-dev.1 working candidate
+## Unreleased — 0.9.1-dev.2 working candidate
+
+- (2026-12-02) Reduce read-only calendar projection memory by returning day
+  counts and only the requested page. Existing full projections remain compatible;
+  Retail performance and calendar writes remain unverified.
+
+## Historical — 0.9.1-dev.1 working candidate
 
 - (2026-12-02) Add a local-only seasonal calendar trial, with historical
   schedules displayed separately. Calendar writes and remote commits are blocked
