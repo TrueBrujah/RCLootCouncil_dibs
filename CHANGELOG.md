@@ -2,6 +2,10 @@
 
 ## Unreleased — 0.9.1-dev.2 working candidate
 
+- (2026-12-03) Document reported roster request and update-event limitations
+  to explain the calendar authority gate. This documentation change does not
+  alter addon behavior or data.
+
 - (2026-12-02) Reduce read-only calendar projection memory by returning day
   counts and only the requested page. Existing full projections remain compatible;
   Retail performance and calendar writes remain unverified.
