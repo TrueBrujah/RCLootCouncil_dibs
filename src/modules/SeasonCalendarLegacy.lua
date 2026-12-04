@@ -19,7 +19,7 @@ local Legacy = Dibs.SeasonCalendarLegacy
 
 local DIFFICULTIES = { NORMAL = true, HEROIC = true, MYTHIC = true }
 local ENTRY_FIELDS = { weekday = true, startTime = true, durationMinutes = true,
-  timeZone = true, difficulty = true }
+  timeZone = true, difficulty = true, startDate = true, endDate = true }
 
 local function integer(value, minimum, maximum)
   return type(value) == "number" and value >= minimum and value <= maximum
@@ -32,7 +32,8 @@ end
 
 function Legacy.Project(store, seasonId, revision, firstDate, lastDate)
   local civil = Dibs.RaidCalendar
-  if type(civil) ~= "table" or type(civil.GetWeeklyDates) ~= "function" then
+  if type(civil) ~= "table" or type(civil.GetWeeklyDates) ~= "function"
+    or type(civil.ValidateDate) ~= "function" then
     return nil, "CALENDAR_UNAVAILABLE"
   end
   local _, rangeReason = civil.GetWeeklyDates(firstDate, lastDate, 1)
@@ -100,7 +101,10 @@ function Legacy.Project(store, seasonId, revision, firstDate, lastDate)
       or (entry.durationMinutes ~= nil and not integer(entry.durationMinutes, 30, 600))
       or (entry.timeZone ~= nil and (type(entry.timeZone) ~= "string" or #entry.timeZone > 64))
       or (entry.difficulty ~= nil and (type(entry.difficulty) ~= "string"
-        or (entry.difficulty ~= "" and not DIFFICULTIES[entry.difficulty]))) then
+        or (entry.difficulty ~= "" and not DIFFICULTIES[entry.difficulty])))
+      or (entry.startDate ~= nil and civil.ValidateDate(entry.startDate) ~= true)
+      or (entry.endDate ~= nil and civil.ValidateDate(entry.endDate) ~= true)
+      or (entry.startDate ~= nil and entry.endDate ~= nil and entry.endDate < entry.startDate) then
       return nil, "LEGACY_ENTRY_CORRUPT", index
     end
     local key = tostring(entry.weekday) .. "@" .. entry.startTime
@@ -110,6 +114,13 @@ function Legacy.Project(store, seasonId, revision, firstDate, lastDate)
     local isoWeekday = (entry.weekday + 5) % 7 + 1
     local dates, reason = civil.GetWeeklyDates(firstDate, lastDate, isoWeekday)
     if not dates then return nil, reason end
+    local boundedDates = {}
+    for _, date in ipairs(dates) do
+      if (entry.startDate == nil or date >= entry.startDate)
+        and (entry.endDate == nil or date <= entry.endDate) then
+        boundedDates[#boundedDates + 1] = date
+      end
+    end
     result.patterns[index] = {
       sourceIndex = index, weekday = entry.weekday, weekdayBasis = "SUNDAY_1",
       startTime = entry.startTime, durationMinutes = entry.durationMinutes,
@@ -118,7 +129,8 @@ function Legacy.Project(store, seasonId, revision, firstDate, lastDate)
       timeBasisStatus = (entry.timeZone == nil or entry.timeZone == "") and "UNSPECIFIED" or "DESCRIPTIVE_ONLY",
       difficulty = entry.difficulty,
       difficultyStatus = (entry.difficulty == nil or entry.difficulty == "") and "UNSPECIFIED" or "PRESENT",
-      candidateDates = dates, candidateStatus = "SEASON_BOUNDS_NOT_APPLIED",
+      startDate = entry.startDate, endDate = entry.endDate,
+      candidateDates = boundedDates, candidateStatus = "SEASON_BOUNDS_NOT_APPLIED",
     }
   end
   return result

@@ -55,6 +55,140 @@ local function advanceSeasonFormToReview(dibs, controls, render)
 end
 
 describe("Seasonal roster completion UI", function()
+  it("edits rank rows for the selected season without borrowing another season's drafts", function()
+    local dibs = load("frFR")
+    local controls, view = capture(dibs), frame()
+    local sections, writes, guild = {}, {}, "guild-a"
+    local rules = {
+      A = { ["0"] = { rankIndex = 0, allocation = 4, enabled = true } },
+      B = { ["0"] = { rankIndex = 0, allocation = 8, enabled = true } },
+    }
+    dibs.GetGuildKey = function() return guild end
+    dibs.RankRules.GetRulesForSeason = function(id) return rules[id] or {} end
+    dibs.OperationalPolicy.IsModuleEnabled = function() return true end
+    dibs.ProtectedActions.Execute = function(action, _, payload)
+      assert_equal("rank.set", action)
+      writes[#writes + 1] = payload
+      return { ok = true }
+    end
+    dibs.AceGUI.AddSection = function(_, _, label)
+      local section = { label = label, buttons = {}, checks = {} }
+      sections[#sections + 1] = section
+      return section
+    end
+    dibs.AceGUI.AddInlineGroup = function(_, parent) return parent end
+    dibs.AceGUI.AddTooltip = function() end
+    dibs.AceGUI.AddButton = function(_, parent, label, callback)
+      parent.buttons[label] = callback
+      return {}
+    end
+    dibs.AceGUI.AddCheckBox = function(_, parent, label, _, callback)
+      parent.checks[label] = callback
+      return {}
+    end
+    local function render(id)
+      sections = {}
+      dibs.OfficerUI.RenderSeasonRankConfiguration({}, {}, view, { seasonId = id })
+    end
+
+    view.selectedSeasonId = "active-not-selected"
+    render("A")
+    assert_equal(0, #writes)
+    rules.A["0"].allocation = 6
+    render("A")
+    sections[1].buttons["+"]()
+    render("B")
+    sections[1].checks[dibs.L.RANK_DIBS_ENABLED](false)
+    sections[1].buttons[dibs.L.SEASONAL_ROSTER_SAVE_RANK]()
+    assert_equal("B", writes[1].seasonId)
+    assert_equal(8, writes[1].allocation)
+    assert_false(writes[1].enabled)
+    render("A")
+    sections[1].buttons[dibs.L.SEASONAL_ROSTER_SAVE_RANK]()
+    assert_equal("A", writes[2].seasonId)
+    assert_equal(7, writes[2].allocation)
+    assert_true(writes[2].enabled)
+    guild = "guild-b"
+    sections[1].buttons[dibs.L.SEASONAL_ROSTER_SAVE_RANK]()
+    assert_equal(2, #writes)
+    assert_equal(dibs.L.SEASONAL_ROSTER_CODE_GUILD_CONTEXT_CHANGED, view.seasonalRosterMessage)
+    render("A")
+    assert_nil(view.seasonRankDrafts.A[0])
+    sections[1].buttons[dibs.L.SEASONAL_ROSTER_SAVE_RANK]()
+    assert_equal(6, writes[3].allocation)
+  end)
+
+  it("keeps an unconfigured rank unsaved and surfaces protected-action failure", function()
+    local dibs = load()
+    local controls, view = capture(dibs), frame()
+    local sections, writes = {}, 0
+    dibs.RankRules.GetRulesForSeason = function() return {} end
+    dibs.OperationalPolicy.IsModuleEnabled = function() return true end
+    dibs.ProtectedActions.Execute = function(_, _, payload)
+      writes = writes + 1
+      assert_equal(0, payload.allocation)
+      assert_false(payload.enabled)
+      return { ok = false, code = "GUILD_ADMIN_REQUIRED" }
+    end
+    dibs.AceGUI.AddSection = function(_, _, label)
+      local section = { label = label, buttons = {} }
+      sections[#sections + 1] = section
+      return section
+    end
+    dibs.AceGUI.AddInlineGroup = function(_, parent) return parent end
+    dibs.AceGUI.AddTooltip = function() end
+    dibs.AceGUI.AddButton = function(_, parent, label, callback)
+      parent.buttons[label] = callback
+      return {}
+    end
+    dibs.OfficerUI.RenderSeasonRankConfiguration({}, {}, view, { seasonId = "A" })
+    assert_equal(0, writes)
+    local found = false
+    for _, label in ipairs(controls.labels) do
+      if label == dibs.L.SEASONAL_ROSTER_RANK_UNCONFIGURED then found = true end
+    end
+    assert_true(found)
+    sections[1].buttons[dibs.L.SEASONAL_ROSTER_SAVE_RANK]()
+    assert_equal(1, writes)
+    assert_equal(dibs.OfficerUI.SeasonalText("GUILD_ADMIN_REQUIRED"), view.seasonalRosterMessage)
+    dibs.OperationalPolicy.IsModuleEnabled = function() return false end
+    sections[1].buttons[dibs.L.SEASONAL_ROSTER_SAVE_RANK]()
+    assert_equal(1, writes)
+    assert_equal(dibs.OfficerUI.SeasonalText("MODULE_DISABLED"), view.seasonalRosterMessage)
+  end)
+
+  it("saves a rank to the selected season through the real protected action", function()
+    local dibs = load()
+    local first = dibs.ProtectedActions.Execute("season.create", nil, { name = "First" })
+    local second = dibs.ProtectedActions.Execute("season.create", nil, { name = "Second" })
+    assert_true(first.ok)
+    assert_true(second.ok)
+    local activeBefore = dibs.GetCurrentSeasonId()
+    local controls, view = capture(dibs), frame()
+    local sections = {}
+    dibs.AceGUI.AddSection = function()
+      local section = { buttons = {} }
+      sections[#sections + 1] = section
+      return section
+    end
+    dibs.AceGUI.AddInlineGroup = function(_, parent) return parent end
+    dibs.AceGUI.AddTooltip = function() end
+    dibs.AceGUI.AddButton = function(_, parent, label, callback)
+      parent.buttons[label] = callback
+      return {}
+    end
+    view.selectedSeasonId = first.value.id
+    dibs.OfficerUI.RenderSeasonRankConfiguration({}, {}, view, { seasonId = second.value.id })
+    sections[1].buttons["+"]()
+    sections[1].buttons[dibs.L.SEASONAL_ROSTER_SAVE_RANK]()
+    local saved = dibs.RankRules.GetRankAllocation(second.value.id, 0)
+    assert_not_nil(saved)
+    assert_equal(1, saved.allocation)
+    assert_false(saved.enabled)
+    assert_nil(dibs.RankRules.GetRankAllocation(first.value.id, 0))
+    assert_equal(activeBefore, dibs.GetCurrentSeasonId())
+  end)
+
   it("requires reason and explicit preview-bound confirmation before activation", function()
     local dibs = load()
     local controls, view, calls = capture(dibs), frame(), 0

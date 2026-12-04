@@ -9,7 +9,7 @@ manquantes ; ils ne constituent pas une validation du client actuel.
 
 ## A quoi sert Dibs ?
 
-### Consolidation de la gestion — candidat 0.9.1-dev.4
+### Consolidation de la gestion — candidat 0.9.1-dev.5
 
 Le tableau de bord présente d’abord l’état des services et une prochaine action,
 puis l’activité et les statistiques. « Saison disponible » décrit la disponibilité
@@ -25,7 +25,7 @@ Les sauvegardes locales partagent les fichiers SavedVariables : conserver une
 copie indépendante avant nettoyage. La récupération externe vierge n’est pas
 encore un parcours complet autorisé. Vérifications Retail : N16–N18.
 
-### Première installation et menus progressifs — candidat 0.9.1-dev.4
+### Première installation et menus progressifs — candidat 0.9.1-dev.5
 
 Une nouvelle installation montre uniquement **Guided Setup**. Choisissez un
 profil, examinez les changements puis configurez la fondation de guilde avec les
@@ -81,6 +81,15 @@ brouillon. Les catégories personnalisées des saisons publiées et les inscript
 existantes restent inchangées; le catalogue technique reste accessible uniquement
 pour les saisons déjà publiées. Les anciens descripteurs retirés d'un brouillon
 sont conservés inactifs, jamais supprimés.
+
+Dans les paramètres complémentaires de la saison, dépliez les allocations de
+rang : chaque rang utilise les mêmes commandes d'activation et +/- que **Rank
+Rules**. Enregistrez chaque valeur provisoire explicitement; un rang non
+configuré le reste tant qu'il n'est pas enregistré. Publiez séparément
+l'instantané des allocations de saison avant l'activation. Ces changements ne
+réécrivent pas les transactions existantes.
+Les dates de début et de fin propres à chaque soirée ne sont pas encore
+disponibles; les dates de saison ne créent pas d'événements datés au calendrier.
 
 Dans **Configurer**, les profils progression et standard peuvent aussi préparer
 un brouillon de saison de raid. Cochez **Préparer un brouillon de saison avec cette

@@ -1,6 +1,17 @@
 # Changelog
 
-## Unreleased — 0.9.1-dev.4 working candidate
+## Unreleased — 0.9.1-dev.5 working candidate
+
+- (2026-12-03) Present each guild rank in season settings with the same
+  enable and increment controls as Rank Rules, to simplify configuration.
+  Saving remains explicit and season-scoped; the seasonal allocation snapshot
+  still requires separate publication. Existing ledger entries are unchanged.
+- (2026-12-03) Validate and protect proposed civil-date bounds on historical
+  raid nights without silently dropping them in edits, copies or synchronization.
+  Setting these bounds remains unavailable until mixed-client compatibility is
+  safe; existing schedules and historical revisions are preserved.
+
+## Historical — 0.9.1-dev.4 working candidate
 
 - (2026-12-03) Make the read-only season calendar a larger monthly grid with
   bounded day previews and a paginated detail list for easier browsing. Legacy

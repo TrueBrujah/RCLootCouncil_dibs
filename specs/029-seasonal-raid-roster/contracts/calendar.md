@@ -104,6 +104,11 @@ ordered previews per date and one selected-day page without retaining the whole
 month. Day cells show the previews and the number of additional sessions; the
 selected day retains its paginated complete list. Legacy weekly patterns stay
 separate and must not be presented as confirmed dated calendar events.
+The read-only legacy projection accepts optional strict civil `startDate` and
+`endDate` on caller-supplied entries and filters candidate dates inclusively.
+It still does not apply season timestamp bounds or assert confirmed sessions.
+This read path is not connected to the visible calendar and does not authorize
+or enable entry, storage or sync of those fields.
 Existing full projection APIs remain available; transient work may depend on the
 requested page and the number of sessions on that day. Mutation and audit storage must not repeatedly
 copy the complete history without a measured acceptable bound; capacity failures

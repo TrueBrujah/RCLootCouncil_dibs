@@ -182,6 +182,40 @@ local function sendDependencies(target, bundle, omit)
 end
 
 describe("seasonal roster bounded synchronization", function()
+  it("does not transmit a preserved revision containing unsupported civil bounds", function()
+    local coordinator, _, seasonId = source()
+    local dibs = coordinator.dibs
+    local record = dibs.SeasonalRoster.GetSyncRevision(seasonId, 1)
+    record.raidSchedule = { { weekday = 1, startTime = "20:00", endDate = "2026-03-08" } }
+    record.contentHash = nil
+    record.contentHash = dibs.Sync.CalculateContentHash(record)
+    local sent = 0
+    local send = dibs.Sync.Send
+    dibs.Sync.Send = function() sent = sent + 1; return true end
+    local ok, reason = dibs.Sync.SendDetail("SEASONAL_ROSTER", seasonId, 1, record.contentHash, record)
+    dibs.Sync.Send = send
+    assert_false(ok)
+    assert_equal("RAID_SCHEDULE_DATES_UNSUPPORTED", reason)
+    assert_equal(0, sent)
+  end)
+
+  it("rejects a correctly hashed revision carrying unsupported civil bounds", function()
+    local record, _, target, seasonId = prepare()
+    record.raidSchedule = { { weekday = 1, startTime = "20:00", durationMinutes = 180,
+      timeZone = "", startDate = "2026-03-01" } }
+    local oldNormalized = { { weekday = 1, startTime = "20:00", durationMinutes = 180, timeZone = "" } }
+    assert_true(target.dibs.Sync.CalculateContentHash(oldNormalized)
+      ~= target.dibs.Sync.CalculateContentHash(record.raidSchedule))
+    record.contentHash = nil
+    record.contentHash = target.dibs.Sync.CalculateContentHash(record)
+    local before = target.dibs.Sync.CalculateContentHash(target.dibs.GetDB().seasonalRoster)
+    local ok, reason = transfer(target, "SEASONAL_ROSTER", seasonId, record, GM, "bounded-create")
+    assert_false(ok)
+    assert_equal("INVALID_ROSTER_REVISION", reason)
+    assert_equal(before, target.dibs.Sync.CalculateContentHash(target.dibs.GetDB().seasonalRoster))
+    assert_equal(0, target.dibs.SeasonalRoster.GetCurrentRevision(seasonId))
+  end)
+
   it("adopts configuration over chunks and replays without replacing ledger or current season", function()
     local record, coordinator, target, seasonId = prepare()
     local dibs = target.dibs

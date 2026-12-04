@@ -8,7 +8,7 @@ Navigation labels are localized, and disabled modules can hide their pages.
 Screenshot paths marked pending identify missing Retail captures, not delivered
 images or proof of current-client validation.
 
-### Operational consolidation — 0.9.1-dev.4 candidate
+### Operational consolidation — 0.9.1-dev.5 candidate
 
 The dashboard shows service state and a contextual next action before activity and
 statistics. “Season available” is a data-availability statement, not a guarantee of
@@ -24,7 +24,7 @@ authority decision. Actual Retail interaction remains unverified (N16–N18).
 
 ## Purpose and limits
 
-### Progressive setup — 0.9.1-dev.4 candidate
+### Progressive setup — 0.9.1-dev.5 candidate
 
 A fresh guild installation exposes only **Guided Setup**. Choose a profile,
 review changes and configure the guild foundation with the required permissions;
@@ -51,6 +51,14 @@ categories before opening a draft's registration. Published custom categories an
 existing registrations remain unchanged; the technical catalog is available only
 for already-published seasons. Historical descriptors removed from a draft are
 retained inactive, not deleted.
+
+In the season's supplementary settings, expand rank allocations to review each
+guild rank with the same enable and +/- controls as **Rank Rules**. Save each
+working value explicitly; unconfigured ranks remain unconfigured until saved.
+Publish the season allocation snapshot separately before activation. Changing
+these settings does not rewrite existing ledger entries.
+Individual raid nights do not yet support start and end dates; the season's own
+dates do not create dated calendar events.
 
 In **Configure**, progression and standard profiles can also prepare a raid-season
 draft. Select **Prepare a raid-season draft with this setup**, enter its name,

@@ -63,6 +63,11 @@ to the uncommitted performance work).
 
 ## Evidence log
 
+- 2026-12-03 — An isolated 0.9.1-dev.5 candidate passed **2,368 tests**
+  across 286 files under Lua 5.4.6; 44 calendar-write scenarios were blocked
+  and not run. Nine focused season, rank and synchronization suites passed
+  **144/144** under both Lua 5.4.6 and Fengari. Raid-night date bounds remain
+  unavailable for editing or synchronization; Retail validation is pending.
 - 2026-12-03 — Calendar month previews and pooled widget restoration passed
   **55/55** across five focused suites under Fengari and Lua 5.4.6; 41
   write-dependent cases in those suites remained blocked and were not run.

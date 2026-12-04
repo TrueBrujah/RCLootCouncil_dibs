@@ -1,6 +1,39 @@
 local loader = require("helpers.load_addon")
 
 describe("seasonal raid lifecycle foundations", function()
+  it("validates optional civil bounds without accepting an incompatible revision", function()
+    local _, dibs = loader.load({ withAce3 = true })
+    local validate = dibs.SeasonalRoster.ValidateScheduleDateBounds
+    assert_true(validate(nil, nil))
+    assert_true(validate("2024-02-29", "2024-02-29"))
+    assert_true(validate("0001-01-01", "9999-12-31"))
+    assert_true(validate(nil, "2026-03-01"))
+    assert_true(validate("2026-03-01", nil))
+    for _, bounds in ipairs({ { "2026-02-29" }, { "1900-02-29" }, { "2024-2-29" }, { false },
+      { "0000-01-01" }, { "2026-03-02", "2026-03-01" } }) do
+      local valid, reason = validate(bounds[1], bounds[2])
+      assert_false(valid)
+      assert_equal("INVALID_INPUT", reason)
+    end
+    local input = { name = "Test", raidSchedule = {
+      { weekday = 1, startTime = "20:00", startDate = "2024-02-29" } } }
+    local valid, reason = dibs.SeasonalRoster.ValidateSeasonInput(input)
+    assert_false(valid)
+    assert_equal("RAID_SCHEDULE_DATES_UNSUPPORTED", reason)
+    input.raidSchedule[1].startDate = nil
+    local normalized
+    valid, normalized = dibs.SeasonalRoster.ValidateSeasonInput(input)
+    assert_true(valid)
+    assert_equal(dibs.Sync.CalculateContentHash({ { weekday = 1, startTime = "20:00",
+      durationMinutes = 180, timeZone = "" } }), dibs.Sync.CalculateContentHash(normalized.raidSchedule))
+    local calendar = dibs.RaidCalendar
+    dibs.RaidCalendar = nil
+    valid, reason = validate("2024-02-29", nil)
+    assert_false(valid)
+    assert_equal("CALENDAR_UNAVAILABLE", reason)
+    dibs.RaidCalendar = calendar
+  end)
+
   it("validates legal lifecycle transitions and their date gates", function()
     local _, dibs = loader.load({ withAce3 = true })
     local validate = dibs.SeasonalRoster.ValidateLifecycleTransition
@@ -229,6 +262,19 @@ describe("seasonal raid lifecycle foundations", function()
       "copy-settings-target", "GameMaster-Realm")
     assert_true(source.ok, tostring(source.code))
     assert_true(target.ok, tostring(target.code))
+    local prior = dibs.Sync.CalculateContentHash(dibs.GetDB().seasonalRoster)
+    local rejectedCreate = dibs.SeasonalRoster.CreateSeason({ name = "Bounded",
+      startAt = now + 10000, registrationStartAt = now + 9000,
+      raidSchedule = { { weekday = 1, startTime = "20:00", endDate = "2026-03-08" } },
+    }, "bounded-create", "GameMaster-Realm")
+    assert_false(rejectedCreate.ok)
+    assert_equal("RAID_SCHEDULE_DATES_UNSUPPORTED", rejectedCreate.code)
+    local rejectedUpdate = dibs.SeasonalRoster.UpdateDraft(target.value,
+      { raidSchedule = { { weekday = 1, startTime = "20:00", startDate = "2026-03-01" } } },
+      1, "bounded-update", "Do not discard bounds", "GameMaster-Realm")
+    assert_false(rejectedUpdate.ok)
+    assert_equal("RAID_SCHEDULE_DATES_UNSUPPORTED", rejectedUpdate.code)
+    assert_equal(prior, dibs.Sync.CalculateContentHash(dibs.GetDB().seasonalRoster))
     local sourceSeason = dibs.GetDB().seasonalRoster.seasons[source.value]
     sourceSeason.enrollments["prior-player"] = { enrollmentId = "prior-player", character = "Prior-Realm" }
     local ledgerBefore = dibs.GetDB().ledgers
@@ -246,6 +292,24 @@ describe("seasonal raid lifecycle foundations", function()
     assert_equal("20:00", targetConfig.raidSchedule[1].startTime)
     assert_equal(0, #targetSeason.enrollments)
     assert_equal(ledgerBefore, dibs.GetDB().ledgers)
+
+    local currentSource = dibs.GetDB().seasonalRoster.seasons[source.value].revisions["1"]
+    currentSource.raidSchedule[1].startDate = "2026-03-01"
+    local before = dibs.Sync.CalculateContentHash(dibs.GetDB().seasonalRoster)
+    local rejected = dibs.SeasonalRoster.CopySeasonSettings(source.value, target.value, copied.revision,
+      "copy-bounded", "Do not discard bounds", "GameMaster-Realm")
+    assert_false(rejected.ok)
+    assert_equal("RAID_SCHEDULE_DATES_UNSUPPORTED", rejected.code)
+    assert_equal(before, dibs.Sync.CalculateContentHash(dibs.GetDB().seasonalRoster))
+    currentSource.raidSchedule[1].startDate = nil
+    local targetCurrent = dibs.GetDB().seasonalRoster.seasons[target.value].revisions[tostring(copied.revision)]
+    targetCurrent.raidSchedule[1].endDate = "2026-03-08"
+    before = dibs.Sync.CalculateContentHash(dibs.GetDB().seasonalRoster)
+    rejected = dibs.SeasonalRoster.UpdateDraft(target.value, { raidSchedule = {} }, copied.revision,
+      "replace-bounded", "Do not discard bounds", "GameMaster-Realm")
+    assert_false(rejected.ok)
+    assert_equal("RAID_SCHEDULE_DATES_UNSUPPORTED", rejected.code)
+    assert_equal(before, dibs.Sync.CalculateContentHash(dibs.GetDB().seasonalRoster))
   end)
 
   it("rejects season rule text that exceeds the bounded saved and sync payload", function()

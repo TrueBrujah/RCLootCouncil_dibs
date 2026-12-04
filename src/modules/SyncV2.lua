@@ -2486,6 +2486,14 @@ function Sync.SendDetail(entityType, entityId, revision, contentHash, payload, t
     local enabled = Dibs.FeatureRegistry and Dibs.FeatureRegistry.RequireEnabled
       and Dibs.FeatureRegistry.RequireEnabled("seasonalRoster", { silent = true })
     if enabled ~= true then return false, "MODULE_DISABLED" end
+    local schedule = type(payload) == "table" and payload.raidSchedule
+    if type(schedule) == "table" then
+      for _, entry in pairs(schedule) do
+        if type(entry) == "table" and (entry.startDate ~= nil or entry.endDate ~= nil) then
+          return false, "RAID_SCHEDULE_DATES_UNSUPPORTED"
+        end
+      end
+    end
   end
   local channel = detailChannel(entityType)
   if not channel then return false, "UNSUPPORTED_ENTITY" end

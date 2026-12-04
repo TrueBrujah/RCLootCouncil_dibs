@@ -9,6 +9,41 @@ SyncV2 carries bounded, guild-scoped seasonal state under the existing transfer 
 
 ## Requirements
 
+### Civil schedule bounds compatibility gate — 2026-12-03
+
+No persisted or SyncV2 format change is enabled for `raidSchedule.startDate`
+or `raidSchedule.endDate`. Old roster normalizers discard unknown entry fields
+and compare the normalized schedule hash with the transmitted schedule, so an
+old receiver rejects a bounded revision; it cannot safely follow later parent
+revisions. Old writers operating on stale state may independently fork the
+chain. Detail transfers use the guild channel even when a requester is targeted;
+the existing per-peer capability check does not exclude other guild recipients,
+and offline or undiscovered writers cannot be proven upgraded. A new capability
+alone is therefore insufficient to guarantee safe mixed-version editing.
+
+The current validator rejects such incoming revisions with
+`INVALID_ROSTER_REVISION` without adopting or rewriting them, even if their
+content hash is valid. `SendDetail` also rejects a date-bearing schedule with
+`RAID_SCHEDULE_DATES_UNSUPPORTED` before serializing or sending it, including
+an externally supplied record. Local creation, draft updates and copying are
+similarly blocked; historical hashes and unbounded traffic are unchanged. Enabling
+storage or wire transport requires a separately established, fail-closed
+mixed-version writer/receiver and offline-recovery strategy, not an implicit
+downgrade, stripped fields, or a claim that all peers have synchronized.
+
+SyncV2 advertises protocol 2.1, requires the same major on receipt, and compares
+addon major/minor versions; an unknown addon version is ordinarily recorded but
+not rejected (award proposals are stricter). The existing `seasonalRoster`,
+`seasonalAllocationSnapshot`, and `seasonalActivationManifest` capabilities
+do not establish support for civil schedule bounds. `CanEnforceV2` checks only
+its supplied writer list and `authoritySignals`; it is not a comprehensive,
+fresh inventory or a date-specific write gate. Hash/parent checks detect
+divergence but do not prevent an offline old writer from creating a branch.
+The existing detail-fetch handler does not surface the `SendDetail` return
+code; a digest may still advertise a preserved unsupported revision while its
+detail is withheld. This is not a successful synchronization or a recovery
+mechanism, and should not be presented as one.
+
 1. Current revision records include canonical `seasonId`/`enrollmentId`, schema-2 record hashes and parent revision/hash; SyncV2 transfer metadata supplies entity type, revision, content hash and sender context. Existing season IDs are guild-bucket scoped.
 2. Enrollment changes transfer as individual bounded entities or bounded pages; one edit must not resend every guild character or the entire season history.
 3. The exact rank-allocation snapshot is included in the published `SEASON_ALLOCATION_PUBLISHED` season revision and covered by its content hash. The snapshot validator checks schema, rank keys, rank values, and its own rules hash. SyncV2 advertises a separate `seasonalAllocationSnapshot` capability and refuses to serve or adopt this action for peers that do not advertise it. This synchronizes allocation inputs; it does not activate a season.

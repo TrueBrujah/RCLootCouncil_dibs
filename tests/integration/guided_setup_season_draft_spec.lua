@@ -109,6 +109,24 @@ describe("Guided Setup optional seasonal draft", function()
     end
   end)
 
+  it("refuses bounded raid nights before applying setup or saving its resume draft", function()
+    local dibs = load()
+    local input = options(dibs)
+    input.seasonDraft.raidSchedule[1].startDate = "2026-03-01"
+    local before = digest(dibs)
+    local preview = dibs.Wizard.PreviewProfile("progression", nil, input)
+    assert_false(preview.canApply)
+    assert_equal("RAID_SCHEDULE_DATES_UNSUPPORTED", preview.reasonCode)
+    local result = dibs.Wizard.ApplyProfile("progression", nil, input)
+    assert_false(result.ok)
+    assert_equal("RAID_SCHEDULE_DATES_UNSUPPORTED", result.reasonCode)
+    assert_equal(before, digest(dibs))
+    local saved, reason = dibs.Wizard.SaveSetupProgress({ seasonDraft = {
+      scheduleRows = { { weekday = 3, startTime = "19:30", startDate = "2026-03-01" } } } })
+    assert_nil(saved)
+    assert_equal("INVALID_SETUP_PROGRESS", reason)
+  end)
+
   it("keeps custom profiles completely manual even with invalid options", function()
     local dibs = load()
     local before = digest(dibs)

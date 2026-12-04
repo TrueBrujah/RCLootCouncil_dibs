@@ -18,6 +18,26 @@ the canonical ledger protocol.
 
 ## Lifecycle operations
 
+- Schedule civil-bound preparation (2026-12-03): `ValidateScheduleDateBounds`
+  accepts independently optional `startDate` and `endDate` strings in strict
+  Gregorian `YYYY-MM-DD`, years 0001–9999, inclusive, with end >= start.
+  Invalid values return `INVALID_INPUT`; if validation is needed but the civil
+  calendar is unavailable it returns `CALENDAR_UNAVAILABLE`. No timezone or
+  season-timestamp comparison is inferred. `ValidateSeasonInput` and writes
+  reject otherwise-valid bounds with `RAID_SCHEDULE_DATES_UNSUPPORTED` until
+  mixed-version synchronization is safe. Updating a draft that already has
+  either field is rejected, including a replacement schedule, to prevent loss.
+  Consequently copy also rejects a bounded source or target without mutation;
+  eventual supported copy must retain the source bounds verbatim and leave
+  target season dates unchanged. Existing unbounded schedules behave as before.
+  The current Officer/Guided Setup raid-night editor has no civil-bound inputs:
+  its row converter reconstructs only weekday, time, duration, time zone and
+  difficulty, and would discard date fields before the service sees them.
+  Adding controls without first fixing that converter would silently lose input.
+  Guided Setup resume rejects date-bearing schedule rows with
+  `INVALID_SETUP_PROGRESS`. Direct API inputs are not the same as a functional
+  user interface; the date validator and read-only projection do not save data.
+
 - Date validation (FR-058): new seasons, explicit draft updates and draft
   publication require `registrationStartAt < startAt`; when both end timestamps
   exist, `registrationEndAt <= endAt`. Violations return

@@ -10,6 +10,22 @@
 
 ## Clarifications
 
+### Session 2026-12-03 — bornes civiles des soirées
+
+- Les champs prévus par entrée `raidSchedule` sont `startDate` et `endDate`,
+  facultatifs et indépendants, au format civil grégorien strict `YYYY-MM-DD`
+  (années 0001–9999). Les bornes sont inclusives; si les deux sont présentes,
+  la fin ne précède pas le début. Une borne absente est ouverte. Aucune
+  conversion de fuseau ni comparaison implicite aux timestamps de saison.
+- La copie prévue conserve ces bornes à l'identique sans modifier les dates de
+  la saison cible. Les anciennes révisions et leurs hashes restent inchangés.
+- **Blocage de compatibilité** : ces champs ne sont pas encore enregistrables
+  ni synchronisables. Le service refuse leur écriture et leur réception plutôt
+  que de les éliminer silencieusement; la copie est également refusée si elle
+  les perdrait. La projection historique en lecture seule sait filtrer des
+  candidats sur des bornes fournies, sans en faire des séances confirmées.
+  La compatibilité des auteurs anciens et hors ligne reste un préalable.
+
 ### Session 2026-11-03
 
 - Q: Comment traiter les champs « Dibs Used » et « Raid Token » du classeur dans cette feature? → A: Les omettre pour le moment.

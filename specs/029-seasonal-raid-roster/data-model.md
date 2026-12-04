@@ -25,6 +25,12 @@ This is a planning contract. Existing persisted objects are migrated additively;
 - **Legacy schedules**: remain stored exactly as before. Calendar projection may
   display their original recurrence with an explicit legacy label; it must not
   invent group, instance, delegation or participant identity.
+- **Weekly schedule civil bounds**: proposed optional `startDate` and `endDate`
+  are inclusive strict Gregorian `YYYY-MM-DD` dates (0001–9999), independent of
+  season timestamps and time zones; omitted bounds are open. Copy is intended
+  to preserve both exactly. No new persisted or wire format is enabled: local
+  and sync writes carrying them fail closed pending mixed-version safety. The
+  read-only legacy projection can filter caller-supplied bounded entries.
 
 ## Season
 

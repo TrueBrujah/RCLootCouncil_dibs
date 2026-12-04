@@ -9,7 +9,7 @@ missing Retail captures, not available images or validation evidence.
 
 ## Purpose and limits
 
-### Replying to an Officer — 0.9.1-dev.4 candidate
+### Replying to an Officer — 0.9.1-dev.5 candidate
 
 When a reviewer needs information about your report, My Dibs offers “Reply to an
 Officer” after the balance summary. It opens your own dossier without sending a

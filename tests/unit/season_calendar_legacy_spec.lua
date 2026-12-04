@@ -93,6 +93,23 @@ describe("Read-only legacy season schedule projection", function()
     assert_equal("2024-02-29", result.patterns[5].candidateDates[1])
   end)
 
+  it("applies optional inclusive civil bounds only to unconfirmed candidates", function()
+    local entry = store.seasons["old-season"].revisions["1"].raidSchedule[1]
+    entry.startDate, entry.endDate = "2026-03-08", "2026-03-08"
+    local pattern = assert_not_nil(project()).patterns[1]
+    assert_equal(1, #pattern.candidateDates)
+    assert_equal("2026-03-08", pattern.candidateDates[1])
+    assert_equal("SEASON_BOUNDS_NOT_APPLIED", pattern.candidateStatus)
+    entry.startDate, entry.endDate = "2026-03-09", nil
+    assert_equal(0, #assert_not_nil(project()).patterns[1].candidateDates)
+    entry.startDate, entry.endDate = nil, "2026-03-01"
+    assert_equal("2026-03-01", assert_not_nil(project()).patterns[1].candidateDates[1])
+    entry.startDate, entry.endDate = "2026-03-09", "2026-03-08"
+    reject("LEGACY_ENTRY_CORRUPT", 1)
+    entry.startDate, entry.endDate = "2026-02-29", nil
+    reject("LEGACY_ENTRY_CORRUPT", 1)
+  end)
+
   it("distinguishes an empty schedule from a missing schedule or snapshot", function()
     local empty = assert_not_nil(legacy.Project(store, "old-season", 2, "2026-03-01", "2026-03-14"))
     assert_equal("EMPTY", empty.scheduleStatus)

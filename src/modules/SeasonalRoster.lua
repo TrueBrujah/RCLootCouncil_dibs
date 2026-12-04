@@ -1187,6 +1187,28 @@ local function registrationWindowError(input)
 end
 
 -- Strict chronology applies to new/draft writes, not immutable historical sync.
+function Roster.ValidateScheduleDateBounds(startDate, endDate)
+  if startDate == nil and endDate == nil then return true end
+  local calendar = Dibs.RaidCalendar
+  if type(calendar) ~= "table" or type(calendar.ValidateDate) ~= "function" then
+    return false, "CALENDAR_UNAVAILABLE"
+  end
+  if (startDate ~= nil and calendar.ValidateDate(startDate) ~= true)
+    or (endDate ~= nil and calendar.ValidateDate(endDate) ~= true)
+    or (startDate ~= nil and endDate ~= nil and endDate < startDate) then
+    return false, "INVALID_INPUT"
+  end
+  return true
+end
+
+local function hasScheduleDateBounds(schedule)
+  if type(schedule) ~= "table" then return false end
+  for _, entry in pairs(schedule) do
+    if type(entry) == "table" and (entry.startDate ~= nil or entry.endDate ~= nil) then return true end
+  end
+  return false
+end
+
 function Roster.ValidateSeasonInput(input, enforceRegistrationWindow)
   if type(input) ~= "table" then return false, "INVALID_INPUT" end
   local name = type(input.name) == "string" and input.name:match("^%s*(.-)%s*$") or nil
@@ -1279,6 +1301,12 @@ function Roster.ValidateSeasonInput(input, enforceRegistrationWindow)
     if count ~= #input.raidSchedule then return false, "INVALID_INPUT" end
     for index, entry in ipairs(input.raidSchedule) do
       if index > 7 or type(entry) ~= "table" then return false, "INVALID_INPUT" end
+      local validBounds, boundsReason = Roster.ValidateScheduleDateBounds(entry.startDate, entry.endDate)
+      if not validBounds then return false, boundsReason end
+      -- Existing peers cannot safely adopt or edit these fields in the hash chain.
+      if entry.startDate ~= nil or entry.endDate ~= nil then
+        return false, "RAID_SCHEDULE_DATES_UNSUPPORTED"
+      end
       local weekday, timeText = entry.weekday, entry.startTime
       local duration = entry.durationMinutes == nil and 180 or entry.durationMinutes
       local timezone = entry.timeZone == nil and "" or entry.timeZone
@@ -1594,6 +1622,9 @@ function Roster.UpdateDraft(seasonId, patch, expectedRevision, operationId, reas
   local currentRevision = tonumber(season.currentRevision)
   local current = season.revisions and season.revisions[tostring(currentRevision)]
   if type(current) ~= "table" then return { ok = false, code = "ROSTER_SCHEMA_UNSUPPORTED" } end
+  if hasScheduleDateBounds(current.raidSchedule) then
+    return { ok = false, code = "RAID_SCHEDULE_DATES_UNSUPPORTED" }
+  end
   if not VALID_LIFECYCLE_STATES[current.lifecycleState] then
     return { ok = false, code = "SEASON_READ_ONLY" }
   end

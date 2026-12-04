@@ -1120,41 +1120,42 @@ function Dibs.OfficerUI.RenderSeasonConfiguration(shell, parent, frame, season, 
   end
 end
 
+local renderRankAllocationRows
+
 function Dibs.OfficerUI.RenderSeasonRankConfiguration(shell, parent, frame, season)
   local ui, labels = Dibs.AceGUI, Dibs.L or {}
   ui.AddHeader(shell, parent, labels.SEASONAL_ROSTER_RANK_CONFIG)
   ui.AddLabel(shell, parent, labels.SEASONAL_ROSTER_ALLOCATION_PUBLISH_HELP, true)
-  local rules = Dibs.RankRules.GetRulesForSeason(season.seasonId)
-  local rows = {}
-  for _, rule in pairs(rules or {}) do rows[#rows + 1] = { tostring(rule.rankIndex), rule.rankName,
-    tostring(rule.allocation), Dibs.OfficerUI.SeasonalText(rule.enabled == false and "DISABLED" or "ENABLED") } end
-  table.sort(rows, function(a, b) return tonumber(a[1]) < tonumber(b[1]) end)
-  ui.AddTable(shell, parent, { { title = labels.SEASONAL_ROSTER_RANK, width = 70 },
-    { title = labels.SEASONAL_ROSTER_NAME, width = 160 }, { title = labels.SEASONAL_ROSTER_EXPECTED, width = 110 },
-    { title = labels.SEASONAL_ROSTER_ENROLLMENT_STATUS, width = 110 } }, rows, 150, nil,
-    { fluidColumns = true, widthHint = 680, shrinkToFit = true })
-  local rank = ui.AddEditBox(shell, parent, labels.SEASONAL_ROSTER_RANK, function(value) frame.seasonRankIndex = value end, 160)
-  local amount = ui.AddEditBox(shell, parent, labels.SEASONAL_ROSTER_EXPECTED, function(value) frame.seasonRankAllocation = value end, 160)
-  if rank and rank.SetText then rank:SetText(frame.seasonRankIndex or "") end
-  if amount and amount.SetText then amount:SetText(frame.seasonRankAllocation or "") end
-  ui.AddCheckBox(shell, parent, labels.SEASONAL_ROSTER_RANK_ENABLED, frame.seasonRankEnabled ~= false,
-    function(value) frame.seasonRankEnabled = value == true end)
-  ui.AddButton(shell, parent, labels.SEASONAL_ROSTER_SAVE_RANK, function()
-    if not Dibs.OperationalPolicy.IsModuleEnabled("seasonalRoster") then
-      frame.seasonalRosterMessage = Dibs.OfficerUI.SeasonalText("MODULE_DISABLED"); frame:Refresh(); return
-    end
-    local rankIndex, allocation = tonumber(frame.seasonRankIndex), tonumber(frame.seasonRankAllocation)
-    if not rankIndex or rankIndex % 1 ~= 0 or rankIndex < 0 or rankIndex > 9
-      or not allocation or allocation % 1 ~= 0 or allocation < 0 or allocation > 100000 then
-      frame.seasonalRosterMessage = Dibs.OfficerUI.SeasonalText("INVALID_ALLOCATION"); frame:Refresh(); return
-    end
-    local result = Dibs.ProtectedActions.Execute("rank.set", nil, { seasonId = season.seasonId,
-      rankIndex = tonumber(frame.seasonRankIndex), allocation = tonumber(frame.seasonRankAllocation), enabled = frame.seasonRankEnabled ~= false })
-    frame.seasonalRosterMessage = result.ok and labels.SEASONAL_ROSTER_RANK_SAVED
-      or Dibs.OfficerUI.SeasonalText(result.code or result.reasonCode)
-    frame.seasonalRosterActivationPreview, frame.seasonalRosterReconciliationPreview = nil, nil
-    frame:Refresh()
-  end, 220)
+  local guildKey = Dibs.GetGuildKey and Dibs.GetGuildKey()
+  if frame.seasonRankGuildKey ~= guildKey then
+    frame.seasonRankGuildKey, frame.seasonRankDrafts = guildKey, {}
+  end
+  frame.seasonRankDrafts = frame.seasonRankDrafts or {}
+  frame.seasonRankDrafts[season.seasonId] = frame.seasonRankDrafts[season.seasonId] or {}
+  local drafts = frame.seasonRankDrafts[season.seasonId]
+  renderRankAllocationRows(shell, parent, frame, season.seasonId, {
+    drafts = drafts, seasonal = true,
+    onSave = function(row)
+      if not guildKey or not Dibs.GetGuildKey or Dibs.GetGuildKey() ~= guildKey then
+        frame.seasonalRosterMessage = Dibs.OfficerUI.SeasonalText("GUILD_CONTEXT_CHANGED"); frame:Refresh(); return
+      end
+      if not Dibs.OperationalPolicy.IsModuleEnabled("seasonalRoster") then
+        frame.seasonalRosterMessage = Dibs.OfficerUI.SeasonalText("MODULE_DISABLED"); frame:Refresh(); return
+      end
+      local rankIndex, allocation = tonumber(row.rankIndex), tonumber(row.allocation)
+      if not rankIndex or rankIndex % 1 ~= 0 or rankIndex < 0 or rankIndex > 9
+        or not allocation or allocation % 1 ~= 0 or allocation < 0 or allocation > 100000 then
+        frame.seasonalRosterMessage = Dibs.OfficerUI.SeasonalText("INVALID_ALLOCATION"); frame:Refresh(); return
+      end
+      local result = Dibs.ProtectedActions.Execute("rank.set", nil, { seasonId = season.seasonId,
+        rankIndex = rankIndex, rankName = row.rankName, allocation = allocation, enabled = row.enabled ~= false })
+      frame.seasonalRosterMessage = result.ok and labels.SEASONAL_ROSTER_RANK_SAVED
+        or Dibs.OfficerUI.SeasonalText(result.code or result.reasonCode)
+      if result.ok then drafts[rankIndex] = nil end
+      frame.seasonalRosterActivationPreview, frame.seasonalRosterReconciliationPreview = nil, nil
+      frame:Refresh()
+    end,
+  })
 end
 
   local function historyDateTimestamp(value, endOfDay)
@@ -2132,16 +2133,19 @@ local function getGuildRankCount(rankNames, rules, drafts)
   return math.max(1, math.min(100, math.floor(count or 1)))
 end
 
-local function renderRankAllocationRows(shell, parent, frame, seasonId)
+renderRankAllocationRows = function(shell, parent, frame, seasonId, options)
+  options = options or {}
+  local drafts = options.drafts or frame.rankDrafts
   local rules = Dibs.RankRules and Dibs.RankRules.GetRulesForSeason
     and Dibs.RankRules.GetRulesForSeason(seasonId) or {}
   local rankNames = getGuildRankNames()
-  local rankCount = getGuildRankCount(rankNames, rules, frame.rankDrafts)
-  frame.rankRows = {}
-  frame.rankRowCount = rankCount
+  local rankCount = getGuildRankCount(rankNames, rules, drafts)
+  if options.seasonal then rankCount = math.min(rankCount, 10)
+  else frame.rankRows, frame.rankRowCount = {}, rankCount end
   for rankIndex = 0, rankCount - 1 do
-    local source = frame.rankDrafts[rankIndex] or rules[tostring(rankIndex)] or rules[rankIndex]
-      or { rankIndex = rankIndex, allocation = 1 }
+    local saved = rules[tostring(rankIndex)] or rules[rankIndex]
+    local source = drafts[rankIndex] or saved
+      or { rankIndex = rankIndex, allocation = options.seasonal and 0 or 1, enabled = not options.seasonal }
     local row = {
       rankIndex = rankIndex,
       rankName = rankNames[rankIndex] or source.rankName or ("Rank " .. tostring(rankIndex)),
@@ -2149,39 +2153,51 @@ local function renderRankAllocationRows(shell, parent, frame, seasonId)
       enabled = source.enabled ~= false,
     }
     row.displayLabel = tostring(rankIndex) .. " - " .. row.rankName
-    frame.rankDrafts[rankIndex] = row
-    frame.rankRows[#frame.rankRows + 1] = row
+    if not options.seasonal then
+      drafts[rankIndex] = row
+      frame.rankRows[#frame.rankRows + 1] = row
+    end
 
     local section = Dibs.AceGUI.AddSection(shell, parent, row.displayLabel,
       (Dibs.L or {}).UI_HELP_RANK_ALLOCATION)
+    if options.seasonal and not saved then
+      Dibs.AceGUI.AddLabel(shell, section, (Dibs.L or {}).SEASONAL_ROSTER_RANK_UNCONFIGURED
+        or "Not configured. Save this rank to set a working value.", true)
+    end
     local controls = Dibs.AceGUI.AddInlineGroup(shell, section)
     local enabled = Dibs.AceGUI.AddCheckBox(shell, controls,
       (Dibs.L or {}).RANK_DIBS_ENABLED or "Enable Dibs for this rank", row.enabled, function(value)
         row.enabled = value == true
-        frame.rankDrafts[rankIndex] = row
+        drafts[rankIndex] = row
         frame:Refresh()
       end, 210)
-    Dibs.AceGUI.AddTooltip(enabled, "Enable Dibs for " .. row.rankName,
+    Dibs.AceGUI.AddTooltip(enabled, options.seasonal and ((Dibs.L or {}).RANK_DIBS_ENABLED or "Enable Dibs for this rank")
+      or "Enable Dibs for " .. row.rankName,
       (Dibs.L or {}).UI_HELP_RANK_DIBS_ENABLED or (Dibs.L or {}).UI_HELP_RANK_ALLOCATION)
     local decrease = Dibs.AceGUI.AddButton(shell, controls, "−", function()
       row.allocation = math.max(0, row.allocation - 1)
-      frame.rankDrafts[rankIndex] = row
+      drafts[rankIndex] = row
       frame:Refresh()
     end, 34)
-    Dibs.AceGUI.AddTooltip(decrease, "Decrease starting Dibs")
+    Dibs.AceGUI.AddTooltip(decrease, options.seasonal and ((Dibs.L or {}).SEASONAL_ROSTER_RANK_DECREASE or "Decrease starting Dibs")
+      or "Decrease starting Dibs")
     local value = Dibs.AceGUI.AddLabel(shell, controls,
-      "Starting Dibs: " .. tostring(row.allocation), false)
+      (options.seasonal and ((Dibs.L or {}).SEASONAL_ROSTER_RANK_STARTING or "Starting Dibs") or "Starting Dibs")
+        .. ": " .. tostring(row.allocation), false)
     row.valueText = value
     local increase = Dibs.AceGUI.AddButton(shell, controls, "+", function()
-      row.allocation = row.allocation + 1
-      frame.rankDrafts[rankIndex] = row
+      row.allocation = options.seasonal and math.min(100000, row.allocation + 1) or row.allocation + 1
+      drafts[rankIndex] = row
       frame:Refresh()
     end, 34)
-    Dibs.AceGUI.AddTooltip(increase, "Increase starting Dibs")
-    local save = Dibs.AceGUI.AddButton(shell, controls, "Save rank", function()
-      applyRankRule(frame, row)
-    end, 86)
-    Dibs.AceGUI.AddTooltip(save, "Save starting Dibs for " .. row.rankName,
+    Dibs.AceGUI.AddTooltip(increase, options.seasonal and ((Dibs.L or {}).SEASONAL_ROSTER_RANK_INCREASE or "Increase starting Dibs")
+      or "Increase starting Dibs")
+    local save = Dibs.AceGUI.AddButton(shell, controls,
+      options.seasonal and ((Dibs.L or {}).SEASONAL_ROSTER_SAVE_RANK or "Save rank") or "Save rank", function()
+      if options.onSave then options.onSave(row) else applyRankRule(frame, row) end
+    end, options.seasonal and 190 or 86)
+    Dibs.AceGUI.AddTooltip(save, options.seasonal and ((Dibs.L or {}).SEASONAL_ROSTER_SAVE_RANK or "Save rank")
+      or "Save starting Dibs for " .. row.rankName,
       (Dibs.L or {}).UI_HELP_RANK_RULE_SAVE)
   end
 end
@@ -11783,7 +11799,7 @@ local function createAceWindow(initialRoute, deferInitialRender)
       "disputeStatusMessage", "disputeTechnicalExpanded", "disputeAdvancedExpanded", "disputeHistoryExpanded", "disputeDetailOpen", "requestDetailShell", "requestDetailRoot",
       "disputeAmount", "disputeConfirmed", "disputeTargetRequestId", "disputeCorrectPlayer", "disputeCorrectItem",
       "disputeCorrectPlayerQuery", "disputeCorrectItemQuery", "disputeCorrectItemKey", "disputeItemCatalogByKey",
-      "rankRows", "rankDrafts", "rankRowCount", "selectedSeasonId", "inputBoundSeasonId", "ledgerPage", "ledgerQuery",
+      "rankRows", "rankDrafts", "rankRowCount", "seasonRankGuildKey", "seasonRankDrafts", "selectedSeasonId", "inputBoundSeasonId", "ledgerPage", "ledgerQuery",
       "preDibRequestDetailsId", "statisticsFromDate", "statisticsToDate", "statisticsPage",
       "healthFindingPreview", "healthFindingExport", "anonymousAuditExport", "setupGuidanceReport",
       "ledgerTitle", "ledgerText", "aceLedgerScroll", "pageText", "summaryText", "statusText", "activeTab",

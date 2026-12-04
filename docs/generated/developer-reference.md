@@ -3,7 +3,7 @@ DO NOT EDIT MANUALLY.
 
 # Developer Documentation Reference
 
-Addon version: 0.9.1-dev.4
+Addon version: 0.9.1-dev.5
 
 ## Guild Ledger status
 
@@ -101,7 +101,7 @@ Source: [src/modules/Ledger.lua:1870](../../src/modules/Ledger.lua#L1870) - `Led
 **Francais:** Indique si une categorie de butin peut utiliser les Dibs selon la politique active, et pourquoi elle est bloquee ou a verifier.
 
 Scope: `guild-season` | Audit: `false` | Reason required: `false`
-Source: [src/ui/OfficerUI.lua:1583](../../src/ui/OfficerUI.lua#L1583) - `Dibs.OfficerUI.GetEligibilityProjection`
+Source: [src/ui/OfficerUI.lua:1584](../../src/ui/OfficerUI.lua#L1584) - `Dibs.OfficerUI.GetEligibilityProjection`
 
 ## Request audit timeline
 
@@ -352,7 +352,7 @@ Source: [src/modules/RaidRelay.lua:105](../../src/modules/RaidRelay.lua#L105) - 
 **Reference technique:** Page Synchronisation : Reparer la synchronisation et Verifier de nouveau localement; Reparer le pair ou Resynchroniser la guilde (GM/Officier). Forcer la remise a zero efface seulement un indicateur local.
 
 Scope: `character-local` | Audit: `false` | Reason required: `false`
-Source: [src/modules/SyncV2.lua:4148](../../src/modules/SyncV2.lua#L4148) - `Sync.RequestResync`
+Source: [src/modules/SyncV2.lua:4156](../../src/modules/SyncV2.lua#L4156) - `Sync.RequestResync`
 
 ## Synchronization
 
