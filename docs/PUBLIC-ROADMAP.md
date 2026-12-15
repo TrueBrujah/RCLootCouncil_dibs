@@ -1,5 +1,102 @@
 # Public Roadmap
 
+Le candidat source actuel est **0.9.1-dev.5** ; le cadrage 0.9.0 ci-dessous est
+historique et ses travaux non terminés restent ouverts.
+
+## Chantier 0.9.0 — périmètre confirmé le 2026-11-18
+
+L'utilisateur précise que passer à la 0.9.0 signifie reprendre **les idées,
+les fonctionnalités en attente et le nouveau design**, pas simplement changer
+le numéro. Le renumérotage déjà effectué constitue une métadonnée provisoire
+du candidat; il ne termine pas ce chantier. Aucune publication n'a été faite.
+
+Toutes les idées des sections ci-dessous font partie du recensement à reprendre.
+Les cases et verdicts historiques ne constituent pas une nouvelle vérification
+du code, une certification Retail ou une décision sur les règles métier encore
+indéfinies. Une fonctionnalité déjà présente doit être vérifiée et complétée,
+plutôt que reconstruite. Les tâches restent dans leurs fonctionnalités existantes.
+
+### Direction visuelle retrouvée — confirmation du 2026-11-19
+
+L'utilisateur confirme que le nouveau design évoqué est celui des propositions
+**UI/UX nextgen**, retrouvées dans les deux archives locales et remises en
+consultation interactive :
+
+- [Comparatif A / B / C](../reports/design/uiux-nextgen/mockups/index.html) :
+  Minimal Workspace, Contextual Workspace et Command-Centric.
+- **Concept D — Adaptive Contextual Workspace** :
+  [Dashboard / Today](../reports/design/uiux-nextgen/concepts/concept-d-adaptive-contextual/mockups/dashboard.html),
+  [Players](../reports/design/uiux-nextgen/concepts/concept-d-adaptive-contextual/mockups/players.html),
+  [Rules](../reports/design/uiux-nextgen/concepts/concept-d-adaptive-contextual/mockups/rules.html)
+  et [états](../reports/design/uiux-nextgen/concepts/concept-d-adaptive-contextual/mockups/states.html).
+
+Ces prototypes redeviennent les références du cadrage visuel 0.9.0. Les anciennes
+images Originale/Minimal restent des références historiques; l'aperçu simplifié
+de navigation créé le 2026-11-19 n'est pas une restitution de ces concepts.
+Le 2026-12-09, l'utilisateur choisit **D — Adaptive Contextual Workspace**,
+en y intégrant la recherche globale et les vues épinglées inspirées de C. La
+direction approuvée prévoit des composants réutilisables, une présentation
+adaptée au rôle autorisé et à la résolution, des préférences d'affichage, le
+chargement différé des composants lourds, la préservation des performances en
+raid, la compatibilité visuelle avec RCLootCouncil et une migration progressive.
+Le choix ne remplace pas le shell Midnight ni les règles WoW Retail; les
+permissions, protections et contrats des services restent inchangés. La
+spécification, le plan et les règles de design partagées doivent être alignés
+avant toute refonte du code. L'analyse du 2026-11-02 reste une référence de
+comparaison/validation, pas une directive de composition.
+
+| Chantier à reprendre | Références et contenu | État au cadrage |
+| --- | --- | --- |
+| Nouveau design Player, Officer/GM et intégration RC | [Feature 011](../specs/011-midnight-ui-developer-sandbox/spec.md), prototypes UI/UX nextgen ci-dessus, [règles Midnight](developer/b12-ui-design-rules.md), [normalisation](audits/DIBS_UI_Design_System_Normalization.md), [anciennes maquettes](design/mockups/) et idée de preset Minimal ci-dessous : hiérarchie, navigation, listes, formulaires, aide, états vides, responsive et FR/EN. | Concept D choisi le 2026-12-09 avec recherche globale/vues épinglées inspirées de C. Spécification, règles partagées et migration progressive à formaliser dans 011 avant les changements de code; validations Retail restent obligatoires. |
+| Gestion quotidienne et architecture | [Proposition P01–P15](audits/0.8.12-PROPOSITIONS-ARCHITECTURE-UX-SECURITE-FR.md) : parcours joueur, actions GM/Officer, états fiables, composition des pages et extraction progressive. | Premier lot documenté; ne pas assimiler l'extraction du dashboard à une refonte de toutes les pages. |
+| Fonctionnalités existantes à compléter | [Saisons et roster 029](../specs/029-seasonal-raid-roster/tasks.md), [setup 021](../specs/021-turnkey-guided-setup/tasks.md), [registre de fonctionnalités 027](../specs/027-feature-registry/tasks.md), [demandes 025](../specs/025-request-followup-delivery/tasks.md), [loot rules 018](../specs/018-guild-authoritative-loot-rules/tasks.md), [multi-ledger 020](../specs/020-multi-ledger-independent-raid/tasks.md), historique, coffre, éligibilité et notifications des sections suivantes. | Conserver les acquis et vérifier les critères manquants; les cases cochées ne dispensent pas de la revue du nouveau périmètre. |
+| Synchronisation, corrections et récupération | [Sync 017](../specs/017-guild-sync-reliability/tasks.md), [opérations canoniques 026](../specs/026-canonical-idempotent-corrections/tasks.md), [sauvegardes 007](../specs/007-backup-export-import-profiles/tasks.md) et [backlog d'audit](code-audit/SPECKIT-BACKLOG.md). | 026 T047–T050 et 007 T036 restent ouverts; l'autorité d'adoption externe vierge reste une décision métier non tranchée. Les écritures canoniques restent désactivées. |
+| Performance | [Feature 028](../specs/028-ui-performance/tasks.md) : navigation périodique joueur, récupération au démarrage, rapport historique, puis mesures des nouvelles compositions UI. | Trois coûts potentiels identifiés restent à traiter. Distinguer budgets de travail automatisés et mesures CPU/FPS/mémoire Retail. |
+| Autres idées et nouvelles fonctionnalités | Toutes les sections « Later », « À spécifier », « Backlog », « Idées », « Demandes possibles » et « Amélioration de l'information » ci-dessous : Ready Check, historique/inventaire, présentation du vote RC, profils et exceptions, règles main/alt par lockout, aide, rapports et pistes web. | À relire et raccorder aux spécifications existantes avant implémentation. Les choix de priorité, d'attribution, d'exception et d'accès non définis ne sont pas décidés implicitement par le numéro de version. |
+| Validation et livraison | [Feature 012](../specs/012-release-ui-stabilization/tasks.md), quickstarts des fonctionnalités et [campagne Retail](audits/0.8.12-TESTS-RETAIL-FR.md). | Les résultats automatisés existants qualifient le code testé, pas l'ensemble du chantier 0.9.0. Rendu, combat/taint, API et scénarios multi-clients restent distincts. |
+
+Ordre de reprise : vérifier les écarts de design et de fonctionnalités, rattacher
+le travail manquant aux spécifications et tâches existantes, réaliser des lots
+cohérents avec régressions et budgets de performance, puis qualifier le candidat
+en Retail avant toute publication. Les décisions métier non tranchées bloquent
+leurs seules dépendances; le reste du travail autorisé peut avancer.
+
+### Reprise du 2026-11-19 — Performance de la navigation
+
+- [x] Lot source [028 T204–T206](../specs/028-ui-performance/tasks.md) : la
+  vérification périodique des accès utilise une projection Installation réduite,
+  avec le même calcul d'état. Elle évite les diagnostics d'identité, de retard
+  de synchronisation et de compatibilité des écrivains qui ne servent pas à
+  afficher les pages. Les diagnostics complets conservent ces vérifications.
+  Aucun cache, changement de cadence ou nouveau droit.
+- Validation : **145/145 sur neuf suites**, sous chacun de Lua 5.4.6, Lua 5.1.5
+  et Fengari; compilation 5.1 **112/112**, préflight **121 fichiers**, documentation
+  et whitespace PASS. Équivalence des accès testée sur sept scénarios et deux
+  acteurs; rafraîchissement visible et conservation des formulaires vérifiés.
+- [ ] **T207 : comparaison CPU et parcours Retail**. Les lectures de baseline,
+  sources et règles restent présentes; aucun gain FPS/mémoire n'est annoncé.
+  Récupération au démarrage et rapport historique restent à traiter. Voir les
+  [preuves et limites](../specs/028-ui-performance/quickstart.md).
+
+### Reprise du 2026-11-18 — Historique joueur et aide des signalements
+
+- [x] Lot source [011 T073–T075](../specs/011-midnight-ui-developer-sandbox/tasks.md) :
+  Historique joueur intégré au tableau partagé Midnight, un seul défilement,
+  en-têtes et pagination fixes, 20 lignes par page, détails et signalement
+  conservés. Colonnes, détails, état vide et pagination partagée localisés FR/EN;
+  aide ajoutée au type de problème dans le formulaire et la liste des signalements.
+- Validation ciblée : **177/177 sur 12 suites**, sous chacun de Lua 5.4.6,
+  Fengari et Lua 5.1.5; compilation 5.1 **112/112**, préflight addon **121 fichiers**.
+  Les contrôles de largeur simulés couvrent 320/450/700/1000 px. Voir les
+  [preuves et limites](../specs/011-midnight-ui-developer-sandbox/quickstart.md).
+- [ ] **T076 : contrôle Retail de ce lot** (rendu, navigation, filtres, détails,
+  aide FR/EN et combat). Les autres routes, le preset Minimal, les fonctionnalités
+  restantes et les trois pistes performance restent à traiter. Prochain travail
+  indépendant : compléter l'aide et la composition des formulaires Officer
+  recensés dans l'[audit partagé](audits/DIBS_UI_Design_System_Normalization.md).
+
+## Inventaire antérieur — à rapprocher du chantier 0.9.0
+
 Revue documentaire : 2026-10-16. Cette page distingue le code implemente,
 les validations Retail restantes et les idees non approuvees. Un statut termine
 ne signifie pas une certification Retail ni une publication de tous les
@@ -209,17 +306,21 @@ pour un support ou une revue de guilde.
   révisions et l'audit, sans lui attribuer la capacité de garantir la vérité
   de l'inventaire local d'un joueur.
 
-## Idées à vérifier et à approuver
-Ces idées sont conservées pour discussion uniquement. Elles ne sont pas encore
-acceptées et ne doivent pas être implémentées sans validation préalable.
+## Idées à spécifier et à approuver
+Les idées restent des propositions jusqu'à leur spécification et décision
+explicites. Exception : le périmètre Ready Check ci-dessous a été défini par
+l'utilisateur le 2026-12-09 pour formalisation dans la Feature 016 existante;
+l'implémentation attend les tâches SpecKit et la vérification des dépendances.
 
 ### Idée forte
-- [ ] **Rappel des Dibs au Ready Check** : détecter un Ready Check avec Dibs
-  autonome, puis afficher les Pre-Dibs actifs connus du client avec l'item et
-  le joueur-realm concernés. Regrouper plusieurs Dibs dans une seule fenêtre,
-  éviter les répétitions pour un même Ready Check et prévoir un affichage
-  personnel, officier ou raid. DBM et BigWigs resteraient optionnels pour une
-  intégration supplémentaire au pull ou aux avertissements de boss.
+- [~] **Rappel des Dibs au Ready Check — spécification Feature 016 en cours** :
+  trois modes configurables par saison ou groupe de raid : personnel par défaut,
+  montrant uniquement les Pre-Dibs du joueur; GM/Officiers autorisés, montrant
+  les détails seulement après validation des permissions existantes; et raid,
+  montrant localement un rappel générique sans données individuelles. Les
+  notifications restent désactivables par joueur; visuel et son sont réglables
+  indépendamment; les répétitions sont supprimées. Si l'autorité ne peut pas
+  être validée, retomber sur le mode personnel. DBM et BigWigs restent optionnels.
 
 - [~] Profils de règles par raid, boss, difficulté et type de token.
 - [~] Mode simulation avant le pull pour afficher les joueurs qui seraient éligibles.
@@ -229,7 +330,7 @@ acceptées et ne doivent pas être implémentées sans validation préalable.
   règle en même temps.
 - [x] Journal d'audit avec une raison obligatoire pour chaque décision importante.
 - [x] Export, import et sauvegarde de l'historique de guilde.
-- [ ] Statistiques comparatives d'équité : loots reçus/refusés, priorités et temps d'attente. La page Officer actuelle compte l'activité Dibs par joueur et période, sans score ni classement de l'équité du loot.
+- [ ] Statistiques comparatives d'équité : loots reçus/refusés, priorités et temps d'attente. Le tableau Officer actuel expose déjà des comptes d'awards par période et des agrégats descriptifs (moyenne, médiane, minimum, maximum par bénéficiaire); il ne mesure pas l'équité, la présence, l'éligibilité, les refus ni le temps d'attente. Toute comparaison exige des définitions et dénominateurs explicites avant un score ou classement.
 - [~] Alertes lorsqu'une règle laisse trop peu de joueurs éligibles.
 - [~] Exceptions temporaires pour remplaçants, trials, nouveaux joueurs ou absences.
 - [x] Aperçu de l'éligibilité directement dans la fenêtre RCLootCouncil avant le vote.

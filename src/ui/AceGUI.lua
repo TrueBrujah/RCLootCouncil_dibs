@@ -234,7 +234,7 @@ function Adapter.AllocateFluidColumnWidths(columns, contentWidth, options)
   for index, column in ipairs(definitions) do
     local minimum = math.max(0, tonumber(column.minWidth) or 0)
     local width = math.max(minimum, tonumber(column.width) or minimum)
-    local weight = not column.fixed and math.max(0, tonumber(column.weight) or 0) or 0
+    local weight = not column.fixed and math.max(0, tonumber(column.weight) or (column.weight == nil and 1 or 0)) or 0
     if weight > 0 then
       widths[index] = minimum
       flexible[#flexible + 1] = { index = index, weight = weight }
@@ -254,7 +254,8 @@ function Adapter.AllocateFluidColumnWidths(columns, contentWidth, options)
     end
   end
 
-  local used = fixedTotal + flexibleMinimumTotal + math.max(0, remaining)
+  local used = 0
+  for _, width in ipairs(widths) do used = used + width end
   return widths, used > available, used + insets
 end
 
@@ -266,7 +267,7 @@ local function fluidColumnBudget(columns, options, preferred)
     + math.max(0, tonumber(options.scrollbarReserve) or 0)
   for _, column in ipairs(definitions) do
     local minimum = math.max(0, tonumber(column.minWidth) or 0)
-    local isFlexible = not column.fixed and (tonumber(column.weight) or 0) > 0
+    local isFlexible = not column.fixed and (tonumber(column.weight) or (column.weight == nil and 1 or 0)) > 0
     if preferred or not isFlexible then
       width = width + math.max(minimum, tonumber(column.width) or minimum)
     else
@@ -1443,28 +1444,31 @@ function Adapter.AddTable(shell, parent, columns, rows, height, rowActions, opti
             and (options.tooltipOnlyWhenTruncated ~= true or tooltip or cellWasTruncated) then
             Adapter.AddTooltip(cell, value, tooltip)
           end
-          if not header and record and (rowSelectionEnabled or rowContextEnabled) then
-            attachGridScript(cell, "OnMouseUp", function(_, mouseButton)
-              if mouseButton == "RightButton" then
-                if options.disableContextMenu then return true end
-                return showDataGridContextMenu(record)
-              end
-              if not rowSelectionEnabled then return false end
-              if mouseButton and mouseButton ~= "LeftButton" then return false end
-              gridState.selectedRow = gridState.selectedRow == record.source and nil or record.source
-              updateGridSelection()
-              if options.onRowClick then options.onRowClick(record.source, index) end
-              return true
-            end)
-            if cell.frame and cell.frame.EnableMouse then cell.frame:EnableMouse(true) end
-            if cell.frame and cell.frame.RegisterForClicks then cell.frame:RegisterForClicks("AnyUp") end
+          if not header and record then
+            if rowSelectionEnabled or rowContextEnabled then
+              attachGridScript(cell, "OnMouseUp", function(_, mouseButton)
+                if mouseButton == "RightButton" then
+                  if options.disableContextMenu then return true end
+                  return showDataGridContextMenu(record)
+                end
+                if not rowSelectionEnabled then return false end
+                if mouseButton and mouseButton ~= "LeftButton" then return false end
+                gridState.selectedRow = gridState.selectedRow == record.source and nil or record.source
+                updateGridSelection()
+                if options.onRowClick then options.onRowClick(record.source, index) end
+                return true
+              end)
+              if cell.frame and cell.frame.EnableMouse then cell.frame:EnableMouse(true) end
+              if cell.frame and cell.frame.RegisterForClicks then cell.frame:RegisterForClicks("AnyUp") end
+            end
+            -- Item tooltips are presentation behavior and must work even in
+            -- read-only tables that do not enable row selection or menus.
+            if options.disableCellTooltips ~= true and type(value) == "string" and value:find("|Hitem:", 1, true) then
+              attachGridScript(cell, "OnEnter", function(frame)
+                showTableCellTooltip(frame, value)
+              end)
+            end
           end
-        end
-        if not header and options.disableCellTooltips ~= true
-          and type(value) == "string" and value:find("|Hitem:", 1, true) then
-          attachGridScript(cell, "OnEnter", function(frame)
-            showTableCellTooltip(frame, value)
-          end)
         end
       end
     end
@@ -1523,10 +1527,17 @@ function Adapter.AddTable(shell, parent, columns, rows, height, rowActions, opti
         if rightOk then rightValue = rightSorted end
       end
       local leftNumber, rightNumber = tonumber(leftValue), tonumber(rightValue)
-      local less
-      if leftNumber and rightNumber then less = leftNumber < rightNumber
-      else less = string.lower(tostring(leftValue or "")) < string.lower(tostring(rightValue or "")) end
-      local equal = leftValue == rightValue or tostring(leftValue or "") == tostring(rightValue or "")
+      if leftNumber ~= leftNumber then leftNumber = nil end
+      if rightNumber ~= rightNumber then rightNumber = nil end
+      local leftKey, rightKey = string.lower(tostring(leftValue or "")), string.lower(tostring(rightValue or ""))
+      local less, equal
+      if leftNumber and rightNumber then
+        less, equal = leftNumber < rightNumber, leftNumber == rightNumber
+      elseif leftNumber or rightNumber then
+        less, equal = leftNumber ~= nil, false
+      else
+        less, equal = leftKey < rightKey, leftKey == rightKey
+      end
       if equal then return left.originalIndex < right.originalIndex end
       if direction == "asc" then return less end
       return not less
@@ -1690,6 +1701,104 @@ function Adapter.AddMultilineEditBox(shell, parent, label, callback, width, heig
     if callback then callback(value or "") end
   end)
   return edit
+end
+
+function Adapter.AddPlainTextEditor(shell, parent, label, value, callback, width, height)
+  local labels, current, updating = Dibs.L or {}, tostring(value or ""), false
+  local edit = Adapter.AddMultilineEditBox(shell, parent, label, function(text)
+    current = text
+    if not updating and callback then callback(text) end
+  end, width, height)
+  if not edit then return nil end
+  updating = true
+  call(edit, "SetText", current)
+  updating = false
+  call(edit, "SetFullWidth", true)
+  Adapter.AddLabel(shell, parent, labels.UI_TEXT_EDITOR_HELP
+    or "Plain text: insert lists or a URL, then preview. URLs can be copied; they do not open a browser. Inline bold and italic are not supported.", true)
+  local toolbar = Adapter.AddInlineGroup(shell, parent)
+  local function insertText(text)
+    local input = edit.editbox
+    if input and type(input.Insert) == "function" then
+      call(input, "SetFocus")
+      input:Insert(text)
+    else
+      current = current .. text
+      updating = true
+      call(edit, "SetText", current)
+      updating = false
+      if callback then callback(current) end
+    end
+  end
+  Adapter.AddButton(shell, toolbar, labels.UI_TEXT_EDITOR_LIST or "List", function() insertText("\n- ") end, 100)
+  Adapter.AddButton(shell, toolbar, labels.UI_TEXT_EDITOR_NUMBERED or "Numbered list",
+    function() insertText("\n1. ") end, 150)
+  Adapter.AddButton(shell, toolbar, "URL", function() insertText("https://") end, 80)
+  local previewParent = Adapter.AddInlineGroup(shell, parent)
+  Adapter.AddButton(shell, toolbar, labels.UI_TEXT_EDITOR_PREVIEW or "Update preview", function()
+    if previewParent.ReleaseChildren then previewParent:ReleaseChildren() end
+    local preview = Adapter.AddMultilineEditBox(shell, previewParent, labels.UI_TEXT_EDITOR_PREVIEW or "Preview",
+      nil, width, height)
+    if preview then
+      call(preview, "SetText", current)
+      call(preview, "SetFullWidth", true)
+    end
+    call(previewParent, "DoLayout")
+    call(parent, "DoLayout")
+    call(shell.window, "DoLayout")
+  end, 160)
+  return edit
+end
+
+function Adapter.AddRichTextEditor(shell, parent, label, value, callback, width, height, maxCharacters)
+  local labels = Dibs.L or {}
+  local header = Adapter.AddHeader(shell, parent, label)
+  local editor = Adapter.Create(shell, "RichTextEditor", parent)
+  if not editor then
+    return Adapter.AddPlainTextEditor(shell, parent, header and nil or label, value, callback, width, height)
+  end
+  call(editor, "SetWidth", width or 600)
+  call(editor, "SetHeight", height or 220)
+  call(editor, "SetFullWidth", true)
+  if maxCharacters then call(editor, "SetMaxLetters", maxCharacters) end
+  call(editor, "SetCallback", "OnTextChanged", function(_, _, source)
+    if callback then callback(source or "") end
+  end)
+  local ok, accepted, code = call(editor, "SetText", tostring(value or ""))
+  if not ok or accepted == false then
+    Adapter.AddLabel(shell, parent, labels.UI_TEXT_EDITOR_INVALID
+      or "The saved text cannot be edited until it is normalized.", true)
+    if editor.SetReadOnly then editor:SetReadOnly(true) end
+    if code then Adapter.AddLabel(shell, parent, tostring(code), true) end
+    Adapter.AddSelectableText(shell, parent, labels.UI_TEXT_EDITOR_SOURCE_FALLBACK
+      or "Original text (copyable)", value, width, height)
+  end
+  return editor
+end
+
+function Adapter.AddRichTextViewer(shell, parent, label, value, width, height, maxCharacters)
+  local labels = Dibs.L or {}
+  local header = Adapter.AddHeader(shell, parent, label)
+  local viewer = Adapter.Create(shell, "RichTextViewer", parent)
+  if not viewer then
+    return Adapter.AddSelectableText(shell, parent, header and nil or label, value, width, height)
+  end
+  call(viewer, "SetWidth", width or 600)
+  call(viewer, "SetHeight", height or 160)
+  call(viewer, "SetFullWidth", true)
+  if maxCharacters then call(viewer, "SetMaxLetters", maxCharacters) end
+  local ok, accepted, code = call(viewer, "SetText", tostring(value or ""))
+  if not ok or accepted == false then
+    Adapter.AddLabel(shell, parent, labels.UI_TEXT_EDITOR_INVALID
+      or "This text could not be rendered safely.", true)
+    if code then Adapter.AddLabel(shell, parent, tostring(code), true) end
+    Adapter.AddSelectableText(shell, parent, labels.UI_TEXT_EDITOR_SOURCE_FALLBACK
+      or "Original text (copyable)", value, width, height)
+  elseif viewer.GetValidationErrors and #viewer:GetValidationErrors() > 0 then
+    Adapter.AddSelectableText(shell, parent, labels.UI_TEXT_EDITOR_SOURCE_FALLBACK
+      or "Original text (copyable)", value, width, height)
+  end
+  return viewer
 end
 
 -- Add a read-only report surface that remains selectable in the live client.
@@ -1954,6 +2063,9 @@ function Adapter.AddPaginationFooter(shell, page, options)
   options = options or {}
   local metrics = Adapter.GetLayoutMetrics()
   local footer = page.footer
+  local labels = Dibs.L or {}
+  local previousText, nextText = labels.UI_PAGE_PREVIOUS or "Previous", labels.UI_PAGE_NEXT or "Next"
+  local rowsText = labels.UI_PAGE_ROWS or "Rows per page:"
   local navigation = Adapter.Create(shell, "SimpleGroup", footer)
   local showPageSize = options.showPageSize ~= false
   local pageSizeGroup = showPageSize and Adapter.Create(shell, "SimpleGroup", footer) or nil
@@ -1965,11 +2077,11 @@ function Adapter.AddPaginationFooter(shell, page, options)
     call(pageSizeGroup, "SetAutoAdjustHeight", false)
   end
 
-  local previousWidth = Adapter.GetContentSizedActionWidth({ "Previous" }, 72)
-  local nextWidth = Adapter.GetContentSizedActionWidth({ "Next" }, 64)
+  local previousWidth = Adapter.GetContentSizedActionWidth({ previousText }, 72)
+  local nextWidth = Adapter.GetContentSizedActionWidth({ nextText }, 64)
   local pageLabelWidth = 96
   local navigationGap = 6
-  local pageSizeLabelWidth = Adapter.MeasureTextWidth("Rows per page:") + 4
+  local pageSizeLabelWidth = Adapter.MeasureTextWidth(rowsText) + 4
   local pageSizeDropdownWidth = 76
   local pageSizeGap = 8
   local pageSizeHeight = math.max(metrics.buttonHeight, 26)
@@ -1978,17 +2090,17 @@ function Adapter.AddPaginationFooter(shell, page, options)
   if pageSizeGroup then call(pageSizeGroup, "SetHeight", pageSizeHeight) end
 
   local controls = {}
-  controls.previous = Adapter.AddButton(shell, navigation, "Previous", function()
+  controls.previous = Adapter.AddButton(shell, navigation, previousText, function()
     if options.onPrevious then options.onPrevious() end
   end, previousWidth)
-  controls.page = Adapter.AddLabel(shell, navigation, "Page 1 / 1", false)
+  controls.page = Adapter.AddLabel(shell, navigation, string.format(labels.UI_PAGE_FORMAT or "Page %d / %d", 1, 1), false)
   call(controls.page, "SetWidth", pageLabelWidth)
   call(controls.page, "SetHeight", metrics.buttonHeight)
-  controls.next = Adapter.AddButton(shell, navigation, "Next", function()
+  controls.next = Adapter.AddButton(shell, navigation, nextText, function()
     if options.onNext then options.onNext() end
   end, nextWidth)
   if pageSizeGroup then
-    controls.pageSizeLabel = Adapter.AddLabel(shell, pageSizeGroup, "Rows per page:", false)
+    controls.pageSizeLabel = Adapter.AddLabel(shell, pageSizeGroup, rowsText, false)
     call(controls.pageSizeLabel, "SetWidth", pageSizeLabelWidth)
     call(controls.pageSizeLabel, "SetHeight", metrics.buttonHeight)
     controls.pageSize = Adapter.AddDropdown(shell, pageSizeGroup, "",
@@ -2075,7 +2187,7 @@ function Adapter.AddPaginationFooter(shell, page, options)
   page.pagination.UpdateState = function(currentPage, rowCount, pageSize)
     local totalPages = math.max(1, math.ceil((tonumber(rowCount) or 0) / math.max(1, tonumber(pageSize) or 10)))
     local selectedPage = math.min(totalPages, math.max(1, math.floor(tonumber(currentPage) or 1)))
-    Adapter.SetText(controls.page, string.format("Page %d / %d", selectedPage, totalPages))
+    Adapter.SetText(controls.page, string.format(labels.UI_PAGE_FORMAT or "Page %d / %d", selectedPage, totalPages))
     Adapter.SetDisabled(controls.previous, selectedPage <= 1)
     Adapter.SetDisabled(controls.next, selectedPage >= totalPages)
     return selectedPage, totalPages
@@ -2130,16 +2242,36 @@ function Adapter.AddColorPicker(shell, parent, label, color, callback, width)
   return picker
 end
 
-function Adapter.AddTabs(shell, tabs, onSelect)
+function Adapter.AddTabs(shell, tabs, onSelect, parent, selectedValue)
   if not shell or not shell.gui then return nil end
-  local group = Adapter.Create(shell, "TabGroup", shell.window)
+  local group = Adapter.Create(shell, "TabGroup", parent or shell.window)
   if not group then return nil end
   call(group, "SetFullWidth", true)
-  call(group, "SetFullHeight", true)
+  -- A nested group sizes to its bounded scroll viewport; full height would
+  -- ignore the content already above it and overflow the window.
+  if not parent then call(group, "SetFullHeight", true) end
   call(group, "SetLayout", "List")
   call(group, "SetTabs", tabs)
+  local initializing = true
   call(group, "SetCallback", "OnGroupSelected", function(_, _, value)
-    if onSelect then onSelect(value) end
+    if not initializing and onSelect then onSelect(value) end
+  end)
+  if selectedValue ~= nil then call(group, "SelectTab", selectedValue) end
+  initializing = false
+  call(group, "SetCallback", "OnTabEnter", function(_, _, value, tabFrame)
+    if not GameTooltip or type(GameTooltip.SetOwner) ~= "function" then return end
+    for _, tab in ipairs(tabs or {}) do
+      if tab.value == value and tab.description and tab.description ~= "" then
+        GameTooltip:SetOwner(tabFrame, "ANCHOR_RIGHT")
+        GameTooltip:SetText(tostring(tab.text or ""), 1, 0.82, 0, 1)
+        if GameTooltip.AddLine then GameTooltip:AddLine(tostring(tab.description), 1, 1, 1, true) end
+        if GameTooltip.Show then GameTooltip:Show() end
+        return
+      end
+    end
+  end)
+  call(group, "SetCallback", "OnTabLeave", function()
+    if GameTooltip and type(GameTooltip.Hide) == "function" then GameTooltip:Hide() end
   end)
   return group
 end
@@ -2461,6 +2593,36 @@ function Adapter.RenderOptionsGroup(shell, parent, group, context)
   return true
 end
 
+-- Space kept below nested scroll viewports for the window footer and borders.
+local FIT_BOTTOM_RESERVE = 60
+
+-- Nested category pages sit below a variable amount of content (headers,
+-- badges, wrapped labels), so a fixed offset cannot keep them inside the
+-- window. Measure the real top of the viewport once laid out and fill the space
+-- down to the footer; keep the estimated height when frames cannot be measured.
+function Adapter.FitScrollToWindow(shell, scroll)
+  local windowFrame, frame = shell and shell.frame, scroll and scroll.frame
+  if not shell or shell._dibsActive == false or not windowFrame or not frame
+    or type(frame.GetTop) ~= "function" or type(windowFrame.GetBottom) ~= "function" then return false end
+  local top, bottom = tonumber(frame:GetTop()), tonumber(windowFrame:GetBottom())
+  if not top or not bottom then return false end
+  local height = math.max(120, math.floor(top - bottom - FIT_BOTTOM_RESERVE))
+  if scroll._dibsFitHeight == height then return true end
+  scroll._dibsFitHeight = height
+  call(scroll, "SetHeight", height)
+  local container = scroll.parent
+  if container and type(container.DoLayout) == "function" then pcall(container.DoLayout, container) end
+  return true
+end
+
+local function scheduleScrollFit(shell, scroll)
+  local timer = _G.C_Timer
+  if type(timer) ~= "table" or type(timer.After) ~= "function" then return end
+  for _, delay in ipairs({ 0, 0.1 }) do
+    timer.After(delay, function() pcall(Adapter.FitScrollToWindow, shell, scroll) end)
+  end
+end
+
 function Adapter.AddScrollableList(shell, parent, height, resizeOffset)
   local scroll = parent and (parent.type == "ScrollFrame" or parent.kind == "ScrollFrame") and parent or nil
   if scroll and not tonumber(resizeOffset) then return scroll end
@@ -2469,6 +2631,8 @@ function Adapter.AddScrollableList(shell, parent, height, resizeOffset)
     if not scroll then
       scroll = Adapter.Create(shell, "SimpleGroup", parent)
     end
+    -- AceGUI pools released widgets; drop fit state left by their previous use.
+    if scroll then scroll._dibsFitHeight, scroll._dibsViewportUpdater = nil, nil end
   end
   if not scroll then return nil end
   local metrics = Adapter.GetLayoutMetrics()
@@ -2490,6 +2654,10 @@ function Adapter.AddScrollableList(shell, parent, height, resizeOffset)
     scroll._dibsResizeOffset = fixedOffset
     shell._dibsResponsiveScrolls = shell._dibsResponsiveScrolls or {}
     shell._dibsResponsiveScrolls[#shell._dibsResponsiveScrolls + 1] = scroll
+    if parent and (parent.type == "TabGroup" or parent.kind == "TabGroup") then
+      scroll._dibsViewportUpdater = function() Adapter.FitScrollToWindow(shell, scroll) end
+      scheduleScrollFit(shell, scroll)
+    end
   elseif shell and requestedHeight >= 380 and frameHeight and frameHeight > requestedHeight then
     scroll._dibsShell = shell
     scroll._dibsResizeOffset = PAGE_SCROLL_BOTTOM_RESERVE
@@ -2497,6 +2665,21 @@ function Adapter.AddScrollableList(shell, parent, height, resizeOffset)
     shell._dibsResponsiveScrolls[#shell._dibsResponsiveScrolls + 1] = scroll
   end
   return scroll
+end
+
+-- Refresh rebuilds pages with a newly acquired ScrollFrame. Keep one AceGUI status
+-- table per owner and page key so FixScroll restores the previous offset after
+-- layout; another key (route, season or tab) starts again at the top.
+function Adapter.KeepScrollPosition(scroll, owner, key)
+  if type(scroll) ~= "table" or type(scroll.SetStatusTable) ~= "function"
+    or type(owner) ~= "table" or key == nil then return false end
+  key = tostring(key)
+  local memory = owner._dibsScrollMemory
+  if type(memory) ~= "table" or memory.key ~= key then
+    memory = { key = key, status = { scrollvalue = 0 } }
+    owner._dibsScrollMemory = memory
+  end
+  return pcall(scroll.SetStatusTable, scroll, memory.status) == true
 end
 
 function Adapter.AddTablePage(shell, parent, options)

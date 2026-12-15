@@ -25,6 +25,34 @@ B11 is divided into these independently revertible implementation batches:
 - **B11f - RCLootCouncil History Reconciliation UX**
 - **B11g - Responsive Layout / Accessibility / Polish**
 
+### Approved shared UI architecture — Concept D (2026-12-09)
+
+The approved architecture uses Concept D as the structural direction for one
+modular, responsive Midnight shell. It retains the existing shared Midnight
+visual and interaction rules; it does not adopt per-page themes, prototype
+business data, or sample actions. Concept C contributes only the ideas of
+global search and pinned views. The [Concept D dashboard
+prototype](../../reports/design/uiux-nextgen/concepts/concept-d-adaptive-contextual/mockups/dashboard.html)
+and [Concept C overview
+prototype](../../reports/design/uiux-nextgen/mockups/concept-c/dashboard.html)
+are design references, not addon implementation specifications.
+
+The shell adapts its available routes and presentation to the user's verified
+Player, Officer, GM, or explicitly authorized delegate scope. Delegation does
+not imply Officer or GM access: it exposes only a route/action already allowed
+by the current verified grant, and unknown, stale, or unavailable authority
+fails closed. Search, pins, and remembered display preferences remain within
+existing data ownership and privacy boundaries. Heavy route content is loaded
+only when needed, optional RCLootCouncil remains optional, and existing routes
+are migrated one at a time without cutover until the replacement is verified.
+
+The shared workspace uses modular navigation, a central primary-content area,
+and a persistent, collapsible contextual inspector composed from reusable
+Midnight components. The inspector follows the active authorized route or
+selection, adapts to supported narrow and wide layouts, and remembers only its
+local presentation state per character; it does not persist contextual records
+or add actions or authority.
+
 ## Clarifications
 
 ### Session 2026-09-13
@@ -228,6 +256,60 @@ modal dialogs, and high-contrast presentation hints.
    within one refresh interval, **then** the UI coalesces refresh work and does not
    rebuild the full complex screen for every event.
 
+### User Story 8 - Role-adaptive, searchable Midnight shell (Priority: P1)
+
+As a Dibs user, I want modular navigation, a central workspace, and an adaptive
+contextual inspector with reusable route components, global search, and pinned
+views that adapt to my verified permissions, so that common work remains
+discoverable without exposing data or actions I am not authorized to use.
+
+**Why this priority**: The selected architecture is the shared foundation for
+future UI migration; it must preserve existing route behavior and authority
+while improving discoverability and keeping inactive work lightweight.
+
+**Independent Test**: Exercise the shell as a Player, verified Officer, GM, and
+an explicitly authorized delegate; test authorized and denied routes/search
+results, inspector context and collapse-state persistence, narrow and wide
+layouts, lazy route activation, route fallback, and
+RCLootCouncil-present/absent cases.
+
+**Acceptance Scenarios**:
+
+1. **Given** a Player, verified Officer, GM, or authorized delegate opens Dibs,
+   **when** navigation is built or a route is requested directly, **then** only
+   routes and actions permitted by existing verified authorization are available;
+   a delegate receives only the explicitly granted scope and never inherits
+   Officer or GM access.
+2. **Given** a user searches from the shared shell, **when** matching results
+   exist, **then** results are bounded and limited to the data and routes that
+   user may already access; opening a result uses the existing read or mutation
+   service boundary.
+3. **Given** a user pins a view or changes a display preference, **when** the
+   window is refreshed or reopened, **then** the view preference is remembered
+   locally, contains no authoritative source data, and re-checks authorization
+   before opening.
+4. **Given** a supported narrow or wide window size, **when** the shared shell
+   displays any migrated route, **then** navigation, primary content, status,
+   and primary workflow actions remain usable without overlap or clipping.
+5. **Given** a heavy route has not been selected, **when** the shell opens or
+   another route refreshes, **then** that route's heavy content is not
+   initialized; selecting it loads only the required content and preserves
+   coalesced refresh and combat deferral.
+6. **Given** RCLootCouncil is absent, late, degraded, or unsupported, **when**
+   the shell and unrelated routes are used, **then** they remain functional and
+   relevant pages show the existing normalized fallback state without writing
+   to RCLootCouncil.
+7. **Given** a route is being migrated, **when** its replacement has not yet
+   passed focused automated and required Retail checks, **then** its existing
+   entry point continues to use the working route; cutover occurs only after
+   that route is verified.
+8. **Given** a user opens a permitted route or selects an authorized item,
+   **when** the contextual inspector is expanded or collapsed, **then** it
+   presents only current context permitted by that route, remains usable at
+   narrow and wide sizes, and restores the same character's local
+   expanded/collapsed preference after reopening. If the route or access
+   changes, stale context is not shown.
+
 ## Edge Cases
 
 - Developer Mode is enabled while the sandbox is inactive; no simulated authority is
@@ -256,6 +338,18 @@ modal dialogs, and high-contrast presentation hints.
   presents a human-readable state and does not read arbitrary integration internals.
 - A reconciliation result changes while the review page is open; stale confirmation
   is rejected or refreshed rather than silently confirming a different row.
+- A delegate's grant is missing, stale, revoked, or does not include the requested
+  route; the route remains unavailable and the existing authorization service fails
+  closed.
+- A search match belongs to another character/guild, is outside the user's role scope,
+  or contains live raid-session data; it is not returned or revealed by result counts.
+- A pinned view's route is no longer authorized or has become unavailable; opening it
+  revalidates access and does not restore the former privilege.
+- A heavy route is never opened, or RCLootCouncil loads after the shell; inactive
+  components remain uninitialized and optional integration failure does not block the
+  rest of the UI.
+- A replacement route fails a focused test or a narrow/wide Retail check; the existing
+  route remains available and is not cut over.
 - Combat lockdown begins while a window is opening, refreshing, moving, or changing
   a protected control; existing B08 deferral and readiness rules remain authoritative.
 
@@ -422,15 +516,21 @@ modal dialogs, and high-contrast presentation hints.
   state with technical diagnostics available on expansion.
 - **Reconciliation Workflow State**: Search, candidate review, decision, and completion
   state around existing immutable RCLootCouncil evidence and protected confirmation.
-- **Local Presentation Profile**: Character-local UI appearance and scale settings,
-  separate from guild policy and synchronized data.
+- **Local Presentation Profile**: Character-local UI appearance, scale, density, and
+  pinned-view preferences, separate from guild policy and synchronized data.
+- **Global Search Result**: A bounded, read-only result from an existing authorized
+  projection; it is not a new data owner or permission source.
+- **Pinned View**: A local reference to a supported route and its view/filter choices;
+  it contains no copied guild records and cannot preserve access after authorization
+  changes.
 
 ## Success Criteria
 
 ### Measurable Outcomes
 
-- **SC-001**: All seven B11 batches have independently reviewable scope and can be
-  reverted without removing or changing B00-B10 production semantics.
+- **SC-001**: The seven original B11 batches and every approved follow-on slice have
+  independently reviewable scope and can be reverted without removing or changing
+  B00-B10 production semantics.
 - **SC-002**: In sandbox isolation tests, 100% of balance, policy, ledger, coordinator,
   baseline, recovery, and authority mutations remain confined to the sandbox, including
   after reset, exit, and reload scenarios.
@@ -472,6 +572,11 @@ modal dialogs, and high-contrast presentation hints.
   are reused rather than replaced.
 - Optional UI environment adapters are best-effort presentation integrations and are
   never required dependencies.
+- The selected Concept D structure remains inside the existing Midnight shell and
+  Dibs-owned component boundary. Concept C contributes global-search and pinned-view
+  behavior only; neither prototype changes business semantics.
+- Search results and pinned views use the current character's existing authorization
+  and data scope. A delegate receives no access beyond a current, explicit grant.
 - The sandbox may show simulated coordinator, recovery, and RC conditions for UI and
   diagnostics, but it cannot create production addon traffic, live awards, or real
   authority.
@@ -492,3 +597,116 @@ modal dialogs, and high-contrast presentation hints.
 - Adding a second visual theme for an external UI addon.
 - Replacing B08 combat-safe scheduling or taking ownership of RC-protected controls.
 - Implementing planning artifacts beyond this specification in the specify phase.
+
+## Approved operational consolidation — 2026-11-16
+
+The user approved implementation of the [consolidation proposal](../../docs/audits/0.8.12-PROPOSITIONS-ARCHITECTURE-UX-SECURITE-FR.md). This extends the existing presentation work, not production authority or accounting rules.
+
+- **FR-044**: Dashboard MUST distinguish season availability from verified persistence/recovery health, show unknown diagnostics explicitly, and put service state and actionable work before statistics. Missing coordinator availability MUST NOT hide authorized historical reads.
+- **FR-045**: Administrative actions MUST state their actual effect. Resolving without an accounting correction MUST be labelled explicitly in FR/EN; a proposal or send acknowledgment MUST NOT be presented as an accepted correction.
+- **FR-046**: Dashboard, request delivery and data-recovery help MUST reuse existing services and shared widgets. Personal data remains role-scoped; draft folding and consultation MUST have no accounting effect. Existing seasonal forms, routes and business guards remain authoritative.
+- **FR-047**: Dashboard presentation MAY be extracted to a dedicated renderer receiving its already-authorized projection. The existing OfficerUI API remains compatible; the renderer MUST NOT depend on OfficerUI, define authority, scan ledgers, or mutate business data. Existing profiling phases and bounded lists remain available.
+- **FR-048**: Critical actions, states and recovery explanations MUST be localized in FR/EN. Technical details remain explicitly accessible; colors MUST have accompanying text. Candidate identity and manual Retail observations remain separate from automated acceptance.
+
+## Approved shared UI architecture — Concept D (2026-12-09)
+
+This decision extends Feature 011; it does not create a new feature number or
+change the existing Midnight visual gate. Prototypes linked above are
+non-normative design references.
+
+### B11h - Shared Responsive Workspace, Inspector, Search, and Progressive Migration
+
+- **FR-049**: All migrated Player and administrative routes MUST compose the
+  existing shared Midnight shell from reusable Dibs-owned UI modules, with
+  modular navigation and a central primary-content workspace. Route-specific
+  content MAY vary, but MUST NOT create a second shell, theme, or visual system.
+- **FR-050**: Route visibility, search results, and available actions MUST be derived
+  from existing verified authorization and permitted data projections for Player,
+  Officer, GM, or an explicitly authorized delegate. A delegate MUST receive only
+  actions covered by the current grant and MUST NOT inherit Officer or GM authority.
+  Unknown, stale, revoked, or unverifiable access MUST fail closed.
+- **FR-051**: Global search MUST return bounded results only from the active user's
+  existing permitted projections. It MUST NOT expose another character's or guild's
+  private data, live loot-session candidates, votes, or cross-raid session state, and
+  MUST NOT create an alternate mutation or authority path.
+- **FR-052**: Pinned views and remembered display preferences MUST remain local,
+  character-scoped presentation state. A pinned view MAY identify a route and bounded
+  view/filter preferences, but MUST NOT copy authoritative records or grant access;
+  authorization MUST be checked again whenever it is opened.
+- **FR-053**: The shared shell MUST adapt to supported narrow and wide resolutions
+  while preserving usable navigation, readable content, the stable footer, and visible
+  primary actions. Layout changes MUST remain within the Midnight shell and its
+  shared interaction rules.
+- **FR-054**: Heavy route content MUST be deferred until the route is selected.
+  Search and refresh work MUST remain bounded and MUST NOT perform an unbounded full
+  data scan or complete complex-screen rebuild for every keystroke or invalidation.
+  Existing coalescing, readiness, protected-action, and combat-deferral behavior MUST
+  remain in force. Performance claims MUST distinguish UI CPU timings from FPS and
+  memory observations.
+- **FR-055**: The core shell and non-RCLootCouncil routes MUST remain usable when
+  RCLootCouncil is absent, late-loaded, degraded, or unsupported. Integration routes
+  MUST consume only existing normalized capability/history projections and MUST NOT
+  modify RCLootCouncil core, live candidates, votes, sessions, or history.
+- **FR-056**: Existing route entry points MUST continue to reach the current working
+  route until that route's replacement passes focused automated checks and required
+  narrow/wide Retail validation. Migration and cutover MUST be route-by-route; a failed
+  replacement MUST leave the prior route available.
+- **FR-057**: The shared shell MUST provide a persistent, collapsible contextual
+  inspector as a consistent shell surface across migrated routes, for the active
+  authorized route or selection. It MUST use existing permitted projections, discard
+  or refresh context when the route or access scope changes, and MUST NOT add
+  authorization, mutation paths, or persisted domain data.
+  Its local expanded/collapsed preference MUST be character-scoped and remembered
+  across refresh/reopen. The inspector MUST adapt within the shared Midnight layout
+  at supported narrow and wide sizes without hiding navigation, the central workspace,
+  footer, or primary actions.
+- **FR-058**: Search, pins, inspector, and route content MUST use reusable shared
+  Midnight components and bounded presentation state. Persisted preferences MAY
+  retain compact route, filter, layout, display, and inspector-collapse choices;
+  contextual records and unauthorized projections MUST NOT be copied into preferences
+  or kept visible after access changes.
+- **FR-059**: The B11h baseline gate MUST include live Retail UI CPU timing and FPS
+  observations collected under comparable conditions; addon memory MUST be recorded
+  separately. A static route/access inventory is preparatory evidence only and MUST
+  NOT satisfy or close this gate. B11h regression tests and implementation tasks that
+  depend on the gate MUST NOT begin until the live baseline observations are recorded.
+
+### Additional measurable outcomes
+
+- **SC-012**: For every tested Player, Officer, GM, and delegate fixture, 100% of
+  displayed routes/actions match the existing verified permission scope, and 100% of
+  direct requests for unauthorized routes/actions are denied. Delegate fixtures prove
+  the exact granted scope only.
+- **SC-013**: Every migrated route passes the supported narrow and wide layout corpus
+  with zero overlapping controls, clipped primary actions, or inaccessible navigation;
+  each route also passes its required narrow and wide Retail check before cutover.
+- **SC-014**: 100% of global-search results come from the requester's already-authorized
+  projections; tests return zero unauthorized private or live-session results, while
+  representative large-data searches remain bounded and avoid a full complex-screen
+  rebuild on every keystroke.
+- **SC-015**: Display preferences and pinned-view choices persist across refresh/reopen
+  for the same character, with zero changes to guild policy, ledger, or synchronization
+  state; opening a pin after access changes never restores revoked access.
+- **SC-016**: In all route-activation tests, unvisited heavy route content remains
+  uninitialized until selected. Retail evidence records first-open/reopen UI CPU timing,
+  FPS, and addon memory separately under comparable conditions; no performance
+  improvement is claimed from mocks or timing counters alone.
+- **SC-017**: The shell and unrelated routes pass tests with RCLootCouncil absent and
+  degraded as well as available, with zero RCLootCouncil writes and no requirement to
+  load or use the integration for core Dibs navigation.
+- **SC-018**: No existing route is cut over before its replacement passes its focused
+  automated acceptance and required Retail narrow/wide checks; failed checks leave the
+  existing route usable.
+- **SC-019**: Every migrated route's inspector test confirms that displayed context
+  belongs to the active authorized route/selection; after access is removed or changes,
+  zero stale contextual details or actions remain visible. At supported narrow and wide
+  sizes, the inspector can be opened and collapsed without clipping navigation, the
+  central workspace, footer, or primary actions, and its expanded/collapsed preference
+  persists only for the same character.
+- **SC-020**: Search result counts remain at or below the configured result bound, and
+  automated tests confirm that search and inspector updates do not rebuild the complete
+  complex screen for each keystroke or invalidation. After one warm-up, a 20-cycle
+  Retail route-switch and inspector open/collapse check records addon memory and shows
+  no continuing per-cycle retained-memory growth. The evidence records actual UI CPU,
+  FPS, and memory observations separately; no numeric performance or memory improvement
+  is claimed without comparable Retail measurements.

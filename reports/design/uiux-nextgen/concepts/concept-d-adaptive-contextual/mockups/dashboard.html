@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Concept D · Today — Dibs</title>
+<meta name="viewport" content="width=1280">
+<link rel="stylesheet" href="d.css">
+<!-- Concept D prototype · Today (Dashboard). Synthetic data only (data.js ← mockups/_shared/sample-data.md).
+     Chrome (top bar, rail, footer) is static; the queue, status strip and context panel are drawn by d.js. -->
+</head>
+<body>
+<div class="stage">
+
+  <div class="proto" id="proto">
+    <div class="proto-row"><span>Concept D · prototype (HTML/CSS is for concept evaluation only — not the addon technology)</span></div>
+  </div>
+
+  <div class="window" id="win" data-tier="comfortable" data-panel="docked" data-role="officer" role="application" aria-label="Dibs — Today">
+
+    <header class="topbar">
+      <div class="brand">Dibs</div>
+      <button class="select" type="button" id="ctx" aria-haspopup="menu" aria-label="Season and ledger">Season 1 · Primary (Active) <span class="caret" aria-hidden="true">▾</span></button>
+      <span class="grow"></span>
+      <div class="find" id="find"><input class="field" type="search" placeholder="Find player, item…" aria-label="Find a player, request, Pre-Dib or award"></div>
+      <button class="sevchip" type="button" id="sevchip" data-sev="blocking" title="Open Status: four domains"><span class="g" aria-hidden="true">✕</span><span>1 blocking</span><span class="caret" aria-hidden="true">▾</span></button>
+      <button class="winclose" type="button" aria-label="Close window" title="Close (prototype)">×</button>
+    </header>
+
+    <div class="shell">
+      <nav class="rail" aria-label="Modes">
+        <a class="rail-item" data-href="dashboard.html" href="dashboard.html" aria-current="page"><span>Today</span><span class="badge" data-count="today">11</span></a>
+        <a class="rail-item" data-href="players.html" href="players.html"><span>Players</span></a>
+        <a class="rail-item off" href="#" title="not designed in this exploration"><span>Requests</span><span class="badge" data-count="requests">10</span></a>
+        <a class="rail-item" data-href="rules.html" href="rules.html"><span>Rules</span></a>
+        <a class="rail-item off" href="#" title="not designed in this exploration"><span>System</span></a>
+      </nav>
+
+      <div class="workspace">
+        <section class="main" aria-label="Today">
+          <div class="lensbar" id="lensbar">
+            <button class="lens" type="button" role="tab" data-lens="queue" aria-selected="true">Queue</button>
+            <button class="lens" type="button" role="tab" data-lens="session" aria-selected="false">Session</button>
+            <div class="lens-tools" id="lens-tools"></div>
+          </div>
+          <div class="strip" id="strip" aria-label="Status: four domains">
+            <button class="cell" type="button"><span class="k">System<span class="sc"> · SavedVariables</span></span><span class="v"><span class="st st-ok"><span class="g">✓</span><span class="w">Data valid</span></span></span></button>
+            <button class="cell" type="button"><span class="k">Sync<span class="sc"> · Guild</span></span><span class="v"><span class="st st-ok"><span class="g">✓</span><span class="w">Ready · 4 of 33 online</span></span></span></button>
+            <button class="cell" type="button"><span class="k">Readiness<span class="sc"> · This raid</span></span><span class="v"><span class="st st-block"><span class="g">✕</span><span class="w">4 of 6 checks · 1 blocking</span></span></span></button>
+            <button class="cell" type="button"><span class="k">Needs you</span><span class="v"><b>11</b> to decide</span></button>
+          </div>
+          <div class="sitline" id="sitline">
+            <span class="sit">Pre-raid · pull in 40 min</span>
+            <a data-href="players.html#lens=reconcile" href="players.html#lens=reconcile">Season 1 · 33 players · 27 need reconciliation ›</a>
+          </div>
+          <div class="listarea" id="listarea"><div class="list" id="list"><noscript><div class="empty"><div class="e-title">JavaScript is needed for the queue</div><div class="e-ctx">This prototype draws its lists and panel with d.js.</div></div></noscript></div></div>
+        </section>
+
+        <aside class="panel" id="panel"></aside>
+      </div>
+    </div>
+
+    <footer class="footer">
+      <span id="foot-ctx">Maelor · Officer · Ledger Primary · v0.8.10 · Sync ready</span>
+      <span class="grow foot-result" id="foot-result" role="status"></span>
+      <button class="btn btn-primary" type="button" id="foot-primary">Run readiness check</button>
+    </footer>
+  </div>
+</div>
+
+<script src="data.js"></script>
+<script src="d.js"></script>
+<script>
+(function () {
+  'use strict';
+  var DATA = window.DDATA, el = D.el;
+  var S = { sit: 'pre', group: 'type', lens: 'queue', session: false };
+  var list = document.getElementById('list'), area = document.getElementById('listarea');
+
+  D.on('hash', function (h) {
+    if (h.lens === 'session' || h.lens === 'queue') S.lens = h.lens;
+    if (h.group === 'enc' || h.group === 'type') S.group = h.group;
+  });
+
+  D.init({
+    page: 'dashboard',
+    extras: [{ label: 'Situation', value: S.sit, options: [{ id: 'pre', label: 'Pre-raid' }, { id: 'raid', label: 'In raid' }],
+      onChange: function (v) { S.sit = v; draw(); } }]
+  });
+  if (!D.hash.sel) D.Panel.select('chk-rank-rules', { keepMode: true });
+
+  /* ───────── queue rows ───────── */
+  function key(s) { return s.type + ':' + s.id; }
+  function row(subject, state, title, meta, age, strong) {
+    return { key: key(subject), subject: subject, state: state, strong: !!strong, cells: { title: title, meta: meta, age: age } };
+  }
+  function rCheck(c) {
+    var st = c.severity === 'blocking' ? { kind: 'block', word: 'Blocking' } : c.severity === 'warning' ? { kind: 'warn', word: 'Warning' } : { kind: 'info', word: 'Info' };
+    return row({ type: 'check', id: c.id }, st, c.title, c.queueMeta, '—', c.severity === 'blocking');
+  }
+  function rPre(p, byEnc) {
+    return row({ type: 'predib', id: p.id }, { kind: 'pend', word: 'Pending' },
+      [el('span', { class: 'who', text: p.player }), el('span', { class: 'sep', text: ' · ' }), p.item],
+      byEnc ? p.diff + ' · ' + p.sync : 'Enc ' + p.enc + ' · ' + p.diff, p.age);
+  }
+  function rAward(a) {
+    return row({ type: 'award', id: a.id }, { kind: 'pend', word: 'To confirm' },
+      [el('span', { class: 'who', text: a.player }), el('span', { class: 'sep', text: ' · ' }), a.item], a.id + ' · by ' + a.by, a.age);
+  }
+  var TK = { 'Need information': 'Need info', 'Open': 'Open', 'Under review': 'In review' };
+  function rTicket(t) {
+    return row({ type: 'ticket', id: t.id }, { kind: 'pend', word: TK[t.status] || t.status }, t.category, t.id + ' · ' + t.player, t.age);
+  }
+  function grp(id, title, rows, o) {
+    o = o || {};
+    return { id: id, title: title, count: rows.length, rows: rows, level: o.level || 1, glyph: o.glyph, note: o.note, empty: o.empty };
+  }
+  function parent(id, title, subs, empty) {
+    var n = subs.reduce(function (a, g) { return a + g.count; }, 0);
+    return n ? { id: id, title: title, count: n, groups: subs, level: 1 } : { id: id, title: title, count: 0, rows: [], empty: empty };
+  }
+
+  function groups() {
+    var pre = D.open.predibs(), aw = D.open.awards(), tk = D.open.tickets();
+    var byEnc = S.group === 'enc', raid = S.sit === 'raid', act = DATA.context.activeEncounter;
+    var blocking = grp('blocking', 'Blocking', D.open.blocking().map(rCheck), { glyph: { kind: 'block' }, empty: 'Nothing blocking.' });
+    var heads = DATA.checks.filter(function (c) { return c.domain === 'readiness' && ((c.severity === 'warning' && !c.resolved) || c.severity === 'info'); });
+    var headsG = grp('heads', 'Heads-up', heads.map(rCheck), { empty: 'Nothing to flag.' });
+
+    function encGroup(n, level) {
+      var rows = pre.filter(function (p) { return p.enc === n; }).map(function (p) { return rPre(p, true); });
+      var items = DATA.encounters.filter(function (e) { return e.enc === n; }).map(function (e) { return e.item; }).join(' · ');
+      return grp('enc' + n, DATA.encounterNames[n] + ' · Pre-Dibs', rows, { level: level, note: rows.length ? items : items + ' — none pending' });
+    }
+    var awG = function (level) { return grp('awards', 'Awards to confirm', aw.map(rAward), { level: level }); };
+    var tkG = function () { return grp('tickets', 'Tickets', tk.map(rTicket), { level: 2 }); };
+    var preAll = function (list, id, title) { return grp(id, title, list.map(function (p) { return rPre(p, false); }), { level: 2 }); };
+
+    var out = [blocking];
+    if (!raid) {
+      var subs = byEnc ? [encGroup(1, 2), encGroup(2, 2), encGroup(3, 2), awG(2), tkG()] : [preAll(pre, 'predibs', 'Pre-Dibs to confirm'), awG(2), tkG()];
+      out.push(parent('decisions', 'Decisions', subs.filter(function (g) { return g.count || byEnc && g.id.indexOf('enc') === 0; }), 'Nothing to decide.'));
+    } else {
+      out.push(awG(1));
+      out.push(grp('enc' + act, DATA.encounterNames[act] + ' · Pre-Dibs', pre.filter(function (p) { return p.enc === act; }).map(function (p) { return rPre(p, true); }), { note: 'active encounter' }));
+      var rest = byEnc ? [encGroup(1, 2), encGroup(3, 2)] : [preAll(pre.filter(function (p) { return p.enc !== act; }), 'predibs', 'Pre-Dibs · other encounters')];
+      rest.push(tkG());
+      out.push(parent('other', 'Other decisions', rest.filter(function (g) { return g.count || byEnc && g.id.indexOf('enc') === 0; }), 'Nothing else to decide.'));
+    }
+    out.push(headsG);
+    return out;
+  }
+
+  /* ───────── views ───────── */
+  function drawQueue() {
+    D.List.render(list, {
+      noun: 'queue', loadingContext: 'Readiness and Pre-Dib data are read after login. Nothing is lost.',
+      columns: [
+        { key: 'state', label: 'State', w: D.tier === 'comfortable' ? '104px' : '96px' },
+        { key: 'title', label: 'Subject', w: 'minmax(0,1fr)' },
+        { key: 'meta', label: 'Context', w: D.tier === 'comfortable' ? '200px' : '124px', cls: 'c-meta' },
+        { key: 'age', label: 'Age', w: D.tier === 'comfortable' ? '56px' : '48px', align: 'right' }
+      ],
+      groups: groups(), selected: D.Panel.rootKey(),
+      empty: { title: 'Nothing is waiting for you', context: 'No blocking items and no decisions. Last resolved: R-1038, 2 days ago.' },
+      onSelect: function (r) { D.Panel.select(r.subject); },
+      onContext: function (r, e) {
+        var items = [{ label: 'Open details', run: function () { D.Panel.select(r.subject); } }];
+        var d = D.Subjects.describe(r.subject), pr = d.needs.primary;
+        if (pr && (pr.flow || pr.run)) items.push({ label: pr.label + '…', disabled: pr.gmOnly && !D.isGM() ? 'Guild Master only' : pr.disabled, run: function () { D.Panel.select(r.subject); D.Panel.invokePrimary(); } });
+        var pl = d.facts.filter(function (f) { return f[0] === 'Player'; })[0];
+        if (pl && pl[1].link) items.push({ label: 'Open ' + pl[1].link.label, run: function () { D.Panel.select(r.subject); D.Panel.push(pl[1].link.subject); } });
+        D.Menu.open(e.clientX, e.clientY, items);
+      }
+    });
+  }
+
+  function drawSession() {
+    var c = DATA.context, s = D.Status.summary();
+    clearNode(list);
+    list.classList.remove('list');
+    var enc = el('div', { class: 'grid-t' });
+    var view = el('div', { class: 'view' });
+    var kv = el('dl', { class: 'kv' }, [
+      el('dt', { text: 'Group' }), el('dd', { text: c.raid.kind + ' of ' + c.raid.members + ' members' }),
+      el('dt', { text: 'Instance' }), el('dd', { text: c.raid.instance }),
+      el('dt', { text: 'Readiness' }), el('dd', null, el('button', { class: 'link', type: 'button', on: { click: function () { D.Panel.select('status-readiness'); } } }, s.passed + ' of ' + s.total + ' checks passed' + (s.blocking ? ' · ' + s.blocking + ' blocking' : ''))),
+      el('dt', { text: 'RCLootCouncil' }), el('dd', null, D.state({ kind: 'info', word: 'Loaded · Master Looter unverified' })),
+      el('dt', { text: 'Pre-Dib mode' }), el('dd', { text: c.requestMode })
+    ]);
+    view.appendChild(el('section', null, [el('h2', { text: 'This raid' }), kv]));
+    view.appendChild(el('section', null, [el('h2', { text: 'Encounters' }), enc]));
+    var btn = el('button', { class: 'btn', type: 'button', disabled: S.session, on: { click: startSession } }, 'Start independent session');
+    view.appendChild(el('section', null, [el('h2', { text: 'Independent session' }),
+      el('div', { class: 'btn-row' }, [btn, S.session ? D.state({ kind: 'ok', word: 'Session running since ' + '19:21' }) : el('span', { class: 'muted', text: 'Use when RCLootCouncil is not running the loot session.' })])]));
+    list.appendChild(view);
+    var pend = D.open.predibs();
+    D.List.render(enc, {
+      columns: [
+        { key: 'enc', label: 'Encounter', w: '104px' }, { key: 'item', label: 'Item', w: 'minmax(0,1fr)' }, { key: 'diff', label: 'Difficulty', w: '72px' },
+        { key: 'pre', label: 'Pre-Dibs', w: '64px', align: 'right' }, { key: 'status', label: 'Latest status', w: '112px' }
+      ],
+      rows: DATA.encounters.map(function (e) {
+        var n = DATA.predibs.filter(function (p) { return p.item === e.item; }).length;
+        var anyPending = pend.some(function (p) { return p.item === e.item; });
+        var st = e.pre === 0 ? { kind: 'na', word: 'None' } : anyPending ? { kind: 'pend', word: 'Pending' } : { kind: 'ok', word: 'Confirmed' };
+        return { key: 'enc:' + e.item, state: null, cells: { enc: DATA.encounterNames[e.enc], item: e.item, diff: e.diff, pre: String(n), status: D.state(st) } };
+      }),
+      onSelect: function () { S.lens = 'queue'; S.group = 'enc'; draw(); }
+    });
+    var hint = el('div', { class: 'muted', style: 'margin-top:8px', text: 'Select an encounter to see its Pre-Dibs in the Queue, grouped by encounter.' });
+    enc.parentNode.appendChild(hint);
+  }
+  function clearNode(n) { while (n.firstChild) n.removeChild(n.firstChild); }
+
+  function startSession() {
+    D.Modal.open({
+      title: 'Start independent session?',
+      body: 'Dibs will track this raid on its own for Season 1 · Primary. RCLootCouncil is not involved. Pre-Dibs and awards keep their current state.',
+      actions: [{ label: 'Cancel', variant: 'secondary' }, { label: 'Start session', variant: 'primary', run: function () { S.session = true; draw(); document.getElementById('foot-result').textContent = '✓ Independent session started (prototype).'; } }]
+    });
+  }
+
+  function drawTools() {
+    var t = document.getElementById('lens-tools'); clearNode(t);
+    if (S.lens === 'queue') t.appendChild(D.Group.control({ label: 'Group by', value: S.group, options: [{ id: 'type', label: 'Type' }, { id: 'enc', label: 'Encounter' }], onChange: function (v) { S.group = v; drawQueue(); } }));
+    if (D.Panel.state() === 'hidden') t.appendChild(el('button', { class: 'btn', type: 'button', on: { click: function () { D.Panel.dock(); } } }, 'Show panel'));
+    Array.prototype.forEach.call(document.querySelectorAll('.lens'), function (b) { b.setAttribute('aria-selected', String(b.getAttribute('data-lens') === S.lens)); });
+  }
+
+  function drawSit() {
+    var box = document.getElementById('sitline'); clearNode(box);
+    var c = DATA.context, s = D.Status.summary();
+    var txt = S.sit === 'raid' ? 'In raid · ' + DATA.encounterNames[c.activeEncounter] : 'Pre-raid · pull in ' + c.pullInMin + ' min';
+    box.appendChild(el('span', { class: 'sit', text: txt }));
+    box.appendChild(el('a', { 'data-href': 'players.html#lens=reconcile', href: 'players.html#lens=reconcile', text: 'Season 1 · ' + DATA.season.players + ' players · ' + DATA.season.needReconciliation + ' need reconciliation ›' }));
+    D.fixLinks();
+  }
+
+  function draw() {
+    drawSit(); drawTools();
+    if (S.lens === 'session') drawSession(); else { list.classList.add('list'); drawQueue(); }
+  }
+
+  Array.prototype.forEach.call(document.querySelectorAll('.lens'), function (b) {
+    b.addEventListener('click', function () { S.lens = b.getAttribute('data-lens'); draw(); });
+  });
+  D.on('panel', function (k) { if (S.lens === 'queue') D.List.setSelected(list, k); drawTools(); });
+  D.on('data', function () { drawSit(); if (S.lens === 'queue') drawQueue(); else drawSession(); });
+  D.on('hash', function () { draw(); });
+
+  document.getElementById('ctx').addEventListener('click', function (e) {
+    var r = e.currentTarget.getBoundingClientRect();
+    D.Menu.open(r.left, r.bottom + 2, [
+      { label: '✓ Season 1 · Primary (Active)', run: function () {} },
+      { label: 'Season 1 · Alt Raid (Proposed)', disabled: 'Proposed ledgers need Guild Master approval' }
+    ]);
+  });
+
+  draw();
+})();
+</script>
+</body>
+</html>
