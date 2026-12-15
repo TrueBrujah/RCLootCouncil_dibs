@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Concept B · DIBS Administration (Review › Players) — Dibs</title>
+<meta name="viewport" content="width=1280">
+<link rel="stylesheet" href="style.css">
+<!-- Concept B prototype. Synthetic data only (mockups/_shared/sample-data.md). JS is optional: the static state is complete (grant form open). -->
+</head>
+<body>
+<div class="stage">
+
+  <div class="proto">
+    <span>Concept B · prototype (HTML/CSS is for concept evaluation only — not the addon technology)</span>
+    <nav aria-label="Prototype pages">
+      <button class="proto-btn" id="menuToggle" type="button" aria-expanded="false" title="Also opens on right-click of a player row (or open this page with ?menu=1)">Show right-click menu</button>
+      <span class="sep"></span>
+      <a href="dashboard.html">Dashboard</a>
+      <a href="dibs-admin.html" aria-current="page">DIBS Administration</a>
+      <a href="guild-rules.html">Guild Rules</a>
+      <a href="states.html">States</a>
+      <span class="sep"></span>
+      <a href="../index.html">Index</a>
+    </nav>
+  </div>
+
+  <div class="window" id="win" role="application" aria-label="Dibs — Review, Players">
+
+    <header class="topbar">
+      <div class="brand">
+        <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M9 1.5l6.5 3.75v7.5L9 16.5l-6.5-3.75v-7.5z" fill="none" stroke="#3fb8af" stroke-width="1.6"/><circle cx="9" cy="9" r="2.2" fill="#3fb8af"/></svg>
+        Dibs
+      </div>
+      <nav class="modes" aria-label="Modes">
+        <a class="mode" href="dashboard.html"><span data-label="Prepare">Prepare</span><span class="badge" title="13 Inbox items">13</span></a>
+        <a class="mode" href="#" title="Run — not part of this prototype"><span data-label="Run">Run</span></a>
+        <a class="mode" href="dibs-admin.html" aria-current="page"><span data-label="Review">Review</span></a>
+        <a class="mode" href="guild-rules.html"><span data-label="Govern">Govern</span></a>
+        <a class="mode" href="#" title="Maintain — not part of this prototype"><span data-label="Maintain">Maintain</span></a>
+      </nav>
+      <div class="ctxbar">
+        <button class="select" type="button" aria-label="Season and ledger">Season 1 · Primary (Active) <span class="caret">▾</span></button>
+        <a class="chip chip--bad chip--lg" href="dashboard.html" title="Open the blocking item"><span class="g">✕</span>1 blocking</a>
+        <button class="winclose" type="button" aria-label="Close"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 1.5l9 9M10.5 1.5l-9 9" stroke="currentColor" stroke-width="1.5" fill="none"/></svg></button>
+      </div>
+    </header>
+
+    <div class="body body--admin">
+
+      <!-- LEFT · Player list -->
+      <section class="pane pane--list" aria-label="Players">
+        <div class="pane-head"><h2>Players</h2><span class="muted">Review › Players</span></div>
+        <label class="search"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><circle cx="6" cy="6" r="4.2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M9.2 9.2L13 13" stroke="currentColor" stroke-width="1.5"/></svg><input id="q" type="search" placeholder="Search player or rank" aria-label="Search players" autocomplete="off"></label>
+        <div class="filters" role="group" aria-label="Quick filters">
+          <button class="fchip" type="button" data-f="needs" aria-pressed="false">Needs action <b>27</b></button>
+          <button class="fchip" type="button" data-f="pre" aria-pressed="false">Pending Pre-Dib <b>5</b></button>
+          <button class="fchip" type="button" data-f="ticket" aria-pressed="false">Open ticket <b>3</b></button>
+        </div>
+        <div class="thead" aria-hidden="true"><span>Player</span><span>Rank</span><span class="r">Balance</span><span style="padding-left:12px">Status</span></div>
+        <ul class="scroll" id="plist" role="listbox" aria-label="Player list">
+          <li><button class="prow" type="button" role="option" aria-selected="false" data-n="Aldwyn" data-f="needs"><span class="nm">Aldwyn</span><span class="rk">Officer</span><span class="bal">2</span><span class="st t-warn"><span class="g">!</span>Needs action</span></button></li>
+          <li><button class="prow" type="button" role="option" aria-selected="false" data-n="Brisa" data-f="needs pre"><span class="nm">Brisa</span><span class="rk">Veteran</span><span class="bal">1</span><span class="st t-warn"><span class="g">!</span>Needs action</span></button></li>
+          <li><button class="prow" type="button" role="option" aria-selected="false" data-n="Caldrith" data-f=""><span class="nm">Caldrith</span><span class="rk">Member</span><span class="bal">1</span><span class="st t-ok"><span class="g">✓</span>Aligned</span></button></li>
+          <li><button class="prow" type="button" role="option" aria-selected="false" data-n="Dunmar" data-f="needs ticket"><span class="nm">Dunmar</span><span class="rk">Veteran</span><span class="bal">0</span><span class="st t-warn"><span class="g">!</span>Needs action</span></button></li>
+          <li><button class="prow" type="button" role="option" aria-selected="false" data-n="Eowyne" data-f="needs"><span class="nm">Eowyne</span><span class="rk">Master</span><span class="bal">3</span><span class="st t-warn"><span class="g">!</span>Needs action</span></button></li>
+          <li><button class="prow" type="button" role="option" aria-selected="false" data-n="Fenwick" data-f=""><span class="nm">Fenwick</span><span class="rk">Member</span><span class="bal">1</span><span class="st t-ok"><span class="g">✓</span>Aligned</span></button></li>
+          <li><button class="prow" type="button" role="option" aria-selected="false" data-n="Garnet" data-f="needs ticket"><span class="nm">Garnet<i>-Zul'jin</i></span><span class="rk">Member</span><span class="bal">1</span><span class="st t-warn"><span class="g">!</span>Needs action</span></button></li>
+          <li><button class="prow" type="button" role="option" aria-selected="false" data-n="Hallowe" data-f="needs"><span class="nm">Hallowe</span><span class="rk">Officer</span><span class="bal">2</span><span class="st t-warn"><span class="g">!</span>Needs action</span></button></li>
+          <li><button class="prow is-dim" type="button" role="option" aria-selected="false" data-n="Ivar" data-f=""><span class="nm">Ivar</span><span class="rk">Initiate</span><span class="bal">0</span><span class="st"><span class="g">○</span>Rank disabled</span></button></li>
+          <li><button class="prow" type="button" role="option" aria-selected="false" data-n="Jorun" data-f="needs pre"><span class="nm">Jorun</span><span class="rk">Veteran</span><span class="bal">2</span><span class="st t-warn"><span class="g">!</span>Needs action</span></button></li>
+          <li><button class="prow" type="button" role="option" aria-selected="false" data-n="Kestrel" data-f="needs ticket"><span class="nm">Kestrel</span><span class="rk">Member</span><span class="bal">1</span><span class="st t-warn"><span class="g">!</span>Needs action</span></button></li>
+          <li><button class="prow" type="button" role="option" aria-selected="false" data-n="Lyssa" data-f="needs"><span class="nm">Lyssa</span><span class="rk">Veteran</span><span class="bal">1</span><span class="st t-warn"><span class="g">!</span>Needs action</span></button></li>
+          <li><button class="prow" type="button" role="option" aria-selected="false" data-n="Maelor" data-f="needs"><span class="nm">Maelor</span><span class="rk">Officer</span><span class="bal">2</span><span class="st t-warn"><span class="g">!</span>Needs action</span></button></li>
+          <li><button class="prow" type="button" role="option" aria-selected="true" data-n="Seraphine" data-f="needs"><span class="nm">Seraphine</span><span class="rk">Veteran</span><span class="bal">2</span><span class="st t-warn"><span class="g">!</span>Needs action</span></button></li>
+        </ul>
+        <div class="pager"><span id="pcount">1–14 of 33 players</span><span><button type="button" disabled>◂ Prev</button><button type="button">Next ▸</button></span></div>
+      </section>
+
+      <!-- RIGHT · Player 360 (elevated context panel) -->
+      <main class="pane pane--ctx" aria-label="Player 360" aria-live="polite">
+        <div class="ctx-body" id="p360">
+
+          <div id="ptop">
+            <div class="p360-head">
+              <div>
+                <h2 class="p360-name">Seraphine<span>-Stormrage</span></h2>
+                <div class="p360-meta"><span class="chip">Veteran · rank 3</span><span class="presence"><span class="g t-ok">●</span>Online with addon</span></div>
+              </div>
+              <span class="chip chip--warn"><span class="g">!</span>Needs action</span>
+            </div>
+            <div class="balance-row">
+              <div class="bal-big">2<small>Dibs available</small></div>
+              <div class="bal-stats"><div><div class="k">Granted</div><div class="v">3</div></div><div><div class="k">Used</div><div class="v">1</div></div></div>
+              <div class="bal-note"><b class="t-warn" style="font-weight:600">Expected 2 · Assigned 0</b><br>Waiting for Rank Rules to be published</div>
+            </div>
+            <div class="actions-row">
+              <span class="lbl">Actions</span>
+              <button class="btn is-open" id="bGrant" type="button" aria-expanded="true" aria-controls="grantForm">Grant…</button>
+              <button class="btn" id="bUse" type="button" aria-expanded="false" aria-controls="grantForm">Use…</button>
+              <span class="adv"><span class="tag">Advanced</span><button class="btn" id="bCorrect" type="button" aria-expanded="false" aria-controls="grantForm">Correct balance…</button></span>
+            </div>
+          </div>
+
+          <!-- Inline protected action: authorization → REQUIRED reason → explicit confirmation (never directly from a row) -->
+          <form class="inline-form" id="grantForm" aria-labelledby="gfTitle" novalidate>
+            <div class="gf-head">
+              <h3 id="gfTitle">Grant Dibs to Seraphine</h3>
+              <ol class="steps" aria-label="Steps"><li class="done"><span class="g">✓</span>Authorized</li><li class="cur">2 Reason</li><li>3 Confirm</li></ol>
+            </div>
+            <div class="gf-grid">
+              <div class="field"><label for="gfAmt" id="gfAmtLbl">Amount</label>
+                <div class="stepper" role="group" aria-label="Amount"><button type="button" id="gfMinus" aria-label="Decrease" disabled>−</button><output id="gfAmt">1</output><button type="button" id="gfPlus" aria-label="Increase">+</button></div></div>
+              <div class="field"><label for="gfReason">Reason <span class="req">(required)</span></label>
+                <input class="input is-invalid" id="gfReason" type="text" placeholder="Why is this Dib being granted?" aria-describedby="gfErr" aria-invalid="true" autocomplete="off">
+                <p class="field-msg t-bad" id="gfErr"><span class="g">✕</span>Reason is required</p></div>
+            </div>
+            <div class="gf-foot">
+              <span class="summary" id="gfSum">Balance <b>2 → 3</b> <span class="muted">(+1 Dib)</span></span>
+              <span class="why" id="gfWhy"><span class="g">○</span>Confirm unlocks after you enter a reason</span>
+              <button class="btn" type="button" id="gfCancel">Cancel</button>
+              <button class="btn btn--primary" type="submit" id="gfConfirm" disabled>Confirm grant</button>
+            </div>
+            <p class="gf-note"><span class="g t-ok">✓</span>Authorized as Officer · goes through the protected-action check</p>
+          </form>
+
+          <div class="ptabs" role="tablist" aria-label="Player 360 sections" id="ptabs">
+            <button class="ptab" role="tab" type="button" aria-selected="true" data-t="ov"><span data-label="Overview">Overview</span></button>
+            <button class="ptab" role="tab" type="button" aria-selected="false" data-t="hist"><span data-label="History">History</span></button>
+            <button class="ptab" role="tab" type="button" aria-selected="false" data-t="pre"><span data-label="Pre-Dibs">Pre-Dibs</span><span class="cnt" id="cntPre">1</span></button>
+            <button class="ptab" role="tab" type="button" aria-selected="false" data-t="req"><span data-label="Requests">Requests</span><span class="cnt" id="cntReq">0</span></button>
+          </div>
+
+          <div id="ppanels">
+            <div class="tabpanel" role="tabpanel" data-p="ov">
+              <div class="two">
+                <section>
+                  <div class="sect-h"><h3 class="subhead">Latest ledger events</h3><span class="muted" style="font-size:12px">4 most recent</span></div>
+                  <div class="ev"><span class="when num">Nov 2 · 19:05</span><span class="what"><b>Season grant</b><span>Rank allocation</span></span><span class="amt t-ok">+1</span></div>
+                  <div class="ev"><span class="when num">Nov 2 · 18:40</span><span class="what"><b>Pre-Dib confirmed</b><span>Radiant Vanguard Helm · Heroic</span></span><span class="amt" style="font-weight:400;font-size:12px">Reserved</span></div>
+                  <div class="ev"><span class="when num">Oct 31 · 22:12</span><span class="what"><b>Dib used</b><span>Gloaming Edge · Heroic · RC-0412</span></span><span class="amt">−1</span></div>
+                  <div class="ev"><span class="when num">Oct 29 · 21:03</span><span class="what"><b>Season grant</b><span>Rank allocation</span></span><span class="amt t-ok">+2</span></div>
+                </section>
+                <aside>
+                  <section class="side-sec"><div class="sect-h"><h3 class="subhead">Pre-Dib</h3></div>
+                    <div style="font-weight:600">Radiant Vanguard Helm</div>
+                    <div class="muted" style="font-size:12px;margin:2px 0 6px">Heroic · Wild Open · Encounter 1</div>
+                    <span class="chip chip--ok"><span class="g">✓</span>Confirmed</span>
+                    <dl class="kv"><dt>Sent</dt><dd>Nov 2 · 18:40</dd><dt>Sync</dt><dd>Delivered</dd></dl>
+                  </section>
+                  <section class="side-sec"><div class="sect-h"><h3 class="subhead">Requests</h3></div>
+                    <p class="muted"><span class="g">○</span>No open requests for Seraphine</p>
+                  </section>
+                </aside>
+              </div>
+            </div>
+
+            <div class="tabpanel" role="tabpanel" data-p="hist" hidden>
+              <div class="sect-h"><h3 class="subhead">Ledger history · newest first</h3><span class="muted" style="font-size:12px">4 events</span></div>
+              <div class="ev"><span class="when num">Nov 2 · 19:05</span><span class="what"><b>Season grant</b><span>Rank allocation</span></span><span class="amt t-ok">+1</span></div>
+              <div class="ev"><span class="when num">Nov 2 · 18:40</span><span class="what"><b>Pre-Dib confirmed</b><span>Radiant Vanguard Helm · Heroic</span></span><span class="amt" style="font-weight:400;font-size:12px">Reserved</span></div>
+              <div class="ev"><span class="when num">Oct 31 · 22:12</span><span class="what"><b>Dib used</b><span>Gloaming Edge · Heroic · RC-0412</span></span><span class="amt">−1</span></div>
+              <div class="ev"><span class="when num">Oct 29 · 21:03</span><span class="what"><b>Season grant</b><span>Rank allocation</span></span><span class="amt t-ok">+2</span></div>
+            </div>
+            <div class="tabpanel" role="tabpanel" data-p="pre" hidden>
+              <table class="table-lite"><thead><tr><th>Date</th><th>Item</th><th>Difficulty</th><th>Mode</th><th>Status</th><th>Sync</th></tr></thead>
+              <tbody><tr><td class="num">11-02 18:40</td><td><b>Radiant Vanguard Helm</b></td><td>Heroic</td><td>Wild Open</td><td><span class="chip chip--ok"><span class="g">✓</span>Confirmed</span></td><td>Delivered</td></tr></tbody></table>
+            </div>
+            <div class="tabpanel" role="tabpanel" data-p="req" hidden>
+              <p class="muted"><span class="g">○</span>No requests for Seraphine</p>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <footer class="footer">
+      <span class="status">Maelor · Officer · Ledger Primary · v0.8.10</span>
+      <span class="vr"></span>
+      <span>Review › Players · 14 of 33 shown</span>
+      <span class="spacer"></span>
+      <span><span class="g">○</span>Unavailable until Rank Rules are published</span>
+      <button class="btn btn--sm" type="button" disabled>Reconcile all…</button>
+    </footer>
+
+    <!-- Right-click menu variant (toggle in the strip above, right-click on a row, or ?menu=1) -->
+    <div class="menu" id="menu" role="menu" hidden>
+      <div class="mh" id="menuHead">Brisa-Stormrage</div>
+      <button type="button" role="menuitem" data-a="ov">View Dibs</button>
+      <button type="button" role="menuitem" data-a="pre">View Pre-Dibs</button>
+      <button type="button" role="menuitem" data-a="hist">View History</button>
+      <hr>
+      <button type="button" role="menuitem" data-a="copy">Copy Name-Realm</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  // [name, realm, rank, rankIdx, balance, granted, used, expected, assigned, status, online]
+  var P = [
+    ['Aldwyn','Stormrage','Officer',2,2,3,1,1,0,'needs',0],['Brisa','Stormrage','Veteran',3,1,2,1,2,0,'needs',1],
+    ['Caldrith','Stormrage','Member',4,1,1,0,1,1,'aligned',0],['Dunmar','Stormrage','Veteran',3,0,2,2,2,0,'needs',0],
+    ['Eowyne','Stormrage','Master',1,3,4,1,1,0,'needs',0],['Fenwick','Stormrage','Member',4,1,1,0,1,1,'aligned',0],
+    ['Garnet',"Zul'jin",'Member',4,1,1,0,1,0,'needs',0],['Hallowe','Stormrage','Officer',2,2,2,0,1,0,'needs',0],
+    ['Ivar','Stormrage','Initiate',5,0,0,0,0,0,'off',0],['Jorun','Stormrage','Veteran',3,2,3,1,2,0,'needs',1],
+    ['Kestrel','Stormrage','Member',4,1,1,0,1,0,'needs',0],['Lyssa','Stormrage','Veteran',3,1,2,1,2,0,'needs',0],
+    ['Maelor','Stormrage','Officer',2,2,3,1,1,0,'needs',1],['Seraphine','Stormrage','Veteran',3,2,3,1,2,0,'needs',1]
+  ];
+  // Fixture-backed detail (everything else shows ledger totals only)
+  var X = {
+    Seraphine: { ev: [['Nov 2 · 19:05','Season grant','Rank allocation','+1'],['Nov 2 · 18:40','Pre-Dib confirmed','Radiant Vanguard Helm · Heroic','Reserved'],['Oct 31 · 22:12','Dib used','Gloaming Edge · Heroic · RC-0412','−1'],['Oct 29 · 21:03','Season grant','Rank allocation','+2']],
+      pre: [['11-02 18:40','Radiant Vanguard Helm','Heroic','Confirmed','Delivered','Encounter 1']] },
+    Brisa: { ev: [['Nov 2 · 18:22','Pre-Dib requested','Gloaming Edge · Heroic','Pending']], pre: [['11-02 18:22','Gloaming Edge','Heroic','Pending','Delivered','Encounter 1']] },
+    Jorun: { ev: [['Nov 2 · 17:55','Pre-Dib requested',"Voidcaller's Vestments · Heroic",'Pending']], pre: [['11-02 17:55',"Voidcaller's Vestments",'Heroic','Pending','Queued','Encounter 2']] },
+    Dunmar: { req: [['R-1042','Wrong item recorded','Need information','2 h']] },
+    Garnet: { req: [['R-1041','Missing award','Open','5 h']] },
+    Kestrel: { req: [['R-1039','Balance question','Under review','1 d']] },
+    Hallowe: { award: ['Gloaming Edge','RC-0431'] },
+    Eowyne: { award: ["Voidcaller's Vestments",'RC-0432'] }
+  };
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  var cur = P[13], mode = 'grant', tab = 'ov';
+
+  function ev(r) { var amt = r[3]; var cls = amt.charAt(0) === '+' ? ' t-ok' : ''; var small = /^[+−]/.test(amt) ? '' : ' style="font-weight:400;font-size:12px"';
+    return '<div class="ev"><span class="when num">' + esc(r[0]) + '</span><span class="what"><b>' + esc(r[1]) + '</b><span>' + esc(r[2]) + '</span></span><span class="amt' + cls + '"' + small + '>' + esc(amt) + '</span></div>'; }
+  function events(p) { var d = X[p[0]] || {}; if (d.ev) return d.ev; return [['Totals', 'Ledger totals', 'Granted ' + p[5] + ' · Used ' + p[6], '']]; }
+  function stChip(s) { return s === 'needs' ? '<span class="chip chip--warn"><span class="g">!</span>Needs action</span>' : s === 'aligned' ? '<span class="chip chip--ok"><span class="g">✓</span>Aligned</span>' : '<span class="chip chip--off"><span class="g">○</span>Rank disabled</span>'; }
+  function note(p) { return p[9] === 'needs' ? '<b class="t-warn" style="font-weight:600">Expected ' + p[7] + ' · Assigned ' + p[8] + '</b><br>Waiting for Rank Rules to be published' : p[9] === 'aligned' ? '<b class="t-ok" style="font-weight:600">Expected ' + p[7] + ' · Assigned ' + p[8] + '</b><br>Matches the rank allocation' : '<b style="font-weight:600">No allocation</b><br>This rank is disabled in the rules'; }
+
+  function renderTop() {
+    var p = cur;
+    document.getElementById('ptop').innerHTML =
+      '<div class="p360-head"><div><h2 class="p360-name">' + esc(p[0]) + '<span>-' + esc(p[1]) + '</span></h2><div class="p360-meta"><span class="chip">' + esc(p[2]) + ' · rank ' + p[3] + '</span>' +
+      (p[10] ? '<span class="presence"><span class="g t-ok">●</span>Online with addon</span>' : '<span class="presence"><span class="g">○</span>Offline</span>') + '</div></div>' + stChip(p[9]) + '</div>' +
+      '<div class="balance-row"><div class="bal-big">' + p[4] + '<small>Dibs available</small></div><div class="bal-stats"><div><div class="k">Granted</div><div class="v">' + p[5] + '</div></div><div><div class="k">Used</div><div class="v">' + p[6] + '</div></div></div><div class="bal-note">' + note(p) + '</div></div>' +
+      '<div class="actions-row"><span class="lbl">Actions</span><button class="btn" id="bGrant" type="button" aria-expanded="false" aria-controls="grantForm">Grant…</button>      ' + (p[4] < 1 ? '<button class="btn" id="bUse" type="button" disabled><span class="g">○</span>Use…</button><span class="muted" style="font-size:12px">No Dibs to use</span>' : '<button class="btn" id="bUse" type="button" aria-expanded="false" aria-controls="grantForm">Use…</button>') + '<span class="adv"><span class="tag">Advanced</span><button class="btn" id="bCorrect" type="button" aria-expanded="false" aria-controls="grantForm">Correct balance…</button></span></div>';
+    syncButtons();
+  }
+  function renderPanels() {
+    var p = cur, d = X[p[0]] || {}, evs = events(p), pre = d.pre || [], req = d.req || [];
+    var preChip = function (s) { return s === 'Confirmed' ? '<span class="chip chip--ok"><span class="g">✓</span>Confirmed</span>' : '<span class="chip"><span class="g">◆</span>' + s + '</span>'; };
+    var reqChip = function (s) { return '<span class="chip' + (s === 'Need information' ? ' chip--warn' : '') + '"><span class="g">' + (s === 'Need information' ? '!' : '◆') + '</span>' + esc(s) + '</span>'; };
+    var preSide = pre.length ? '<div style="font-weight:600">' + esc(pre[0][1]) + '</div><div class="muted" style="font-size:12px;margin:2px 0 6px">' + pre[0][2] + ' · Wild Open · ' + pre[0][5] + '</div>' + preChip(pre[0][3]) + '<dl class="kv"><dt>Sent</dt><dd>' + pre[0][0] + '</dd><dt>Sync</dt><dd>' + pre[0][4] + '</dd></dl>' : '<p class="muted"><span class="g">○</span>No Pre-Dib for the current encounters</p>';
+    var reqSide = req.length ? req.map(function (r) { return '<div style="font-weight:600">' + esc(r[1]) + '</div><div class="muted" style="font-size:12px;margin:2px 0 6px">' + r[0] + ' · ' + r[3] + '</div>' + reqChip(r[2]); }).join('') : '<p class="muted"><span class="g">○</span>No open requests for ' + esc(p[0]) + '</p>';
+    var awardSide = d.award ? '<section class="side-sec"><div class="sect-h"><h3 class="subhead">Pending award</h3></div><div style="font-weight:600">' + esc(d.award[0]) + '</div><div class="muted" style="font-size:12px;margin:2px 0 6px">' + d.award[1] + ' · proposed by Maelor</div><span class="chip"><span class="g">◆</span>To confirm</span></section>' : '';
+    var h = '<div class="tabpanel" role="tabpanel" data-p="ov"><div class="two"><section><div class="sect-h"><h3 class="subhead">Latest ledger events</h3><span class="muted" style="font-size:12px">' + (d.ev ? '4 most recent' : 'totals only') + '</span></div>' + evs.map(ev).join('') + '</section>' +
+      '<aside><section class="side-sec"><div class="sect-h"><h3 class="subhead">Pre-Dib</h3></div>' + preSide + '</section><section class="side-sec"><div class="sect-h"><h3 class="subhead">Requests</h3></div>' + reqSide + '</section>' + awardSide + '</aside></div></div>' +
+      '<div class="tabpanel" role="tabpanel" data-p="hist" hidden><div class="sect-h"><h3 class="subhead">Ledger history · newest first</h3><span class="muted" style="font-size:12px">' + (d.ev ? evs.length + ' events' : 'totals only') + '</span></div>' + evs.map(ev).join('') + '</div>' +
+      '<div class="tabpanel" role="tabpanel" data-p="pre" hidden>' + (pre.length ? '<table class="table-lite"><thead><tr><th>Date</th><th>Item</th><th>Difficulty</th><th>Mode</th><th>Status</th><th>Sync</th></tr></thead><tbody>' + pre.map(function (r) { return '<tr><td class="num">' + r[0] + '</td><td><b>' + esc(r[1]) + '</b></td><td>' + r[2] + '</td><td>Wild Open</td><td>' + preChip(r[3]) + '</td><td>' + r[4] + '</td></tr>'; }).join('') + '</tbody></table>' : '<p class="muted"><span class="g">○</span>No Pre-Dibs for ' + esc(p[0]) + '</p>') + '</div>' +
+      '<div class="tabpanel" role="tabpanel" data-p="req" hidden>' + (req.length ? '<table class="table-lite"><thead><tr><th>Request</th><th>Category</th><th>Status</th><th>Age</th></tr></thead><tbody>' + req.map(function (r) { return '<tr><td>' + r[0] + '</td><td><b>' + esc(r[1]) + '</b></td><td>' + reqChip(r[2]) + '</td><td>' + r[3] + '</td></tr>'; }).join('') + '</tbody></table>' : '<p class="muted"><span class="g">○</span>No requests for ' + esc(p[0]) + '</p>') + '</div>';
+    document.getElementById('ppanels').innerHTML = h;
+    document.getElementById('cntPre').textContent = pre.length; document.getElementById('cntReq').textContent = req.length;
+    showTab(tab);
+  }
+  function showTab(t) {
+    tab = t;
+    document.querySelectorAll('#ptabs .ptab').forEach(function (b) { b.setAttribute('aria-selected', b.dataset.t === t ? 'true' : 'false'); });
+    document.querySelectorAll('#ppanels .tabpanel').forEach(function (el) { el.hidden = el.dataset.p !== t; });
+  }
+
+  // ----- inline reason + confirm form -----
+  var form = document.getElementById('grantForm'), amt = 1, touched = true;
+  var reason = document.getElementById('gfReason'), err = document.getElementById('gfErr'), confirmBtn = document.getElementById('gfConfirm'), why = document.getElementById('gfWhy');
+  var MODES = { grant: ['Grant Dibs to ', 'Confirm grant', 'bGrant'], use: ['Use a Dib for ', 'Confirm use', 'bUse'], correct: ['Correct balance for ', 'Confirm correction', 'bCorrect'] };
+  function open() { return !form.hidden; }
+  function syncButtons() { ['bGrant', 'bUse', 'bCorrect'].forEach(function (id) { var b = document.getElementById(id); if (!b) return; var on = open() && MODES[mode][2] === id; b.setAttribute('aria-expanded', on); b.classList.toggle('is-open', on); }); }
+  function after() { return mode === 'grant' ? cur[4] + amt : mode === 'use' ? cur[4] - amt : amt; }
+  function validate() {
+    var ok = reason.value.trim().length > 0;
+    reason.classList.toggle('is-invalid', !ok); reason.setAttribute('aria-invalid', !ok);
+    err.hidden = ok; confirmBtn.disabled = !ok; why.hidden = ok;
+  }
+  function renderForm() {
+    var m = MODES[mode];
+    document.getElementById('gfTitle').textContent = m[0] + cur[0];
+    confirmBtn.textContent = m[1];
+    document.getElementById('gfAmtLbl').textContent = mode === 'correct' ? 'New balance' : 'Amount';
+    document.getElementById('gfAmt').textContent = amt;
+    document.getElementById('gfMinus').disabled = amt <= (mode === 'correct' ? 0 : 1);
+    document.getElementById('gfPlus').disabled = mode === 'use' ? amt >= cur[4] : amt >= 20;
+    var d = after() - cur[4], tail = mode === 'correct' ? (d >= 0 ? '+' : '−') + Math.abs(d) + ' Dib' + (Math.abs(d) === 1 ? '' : 's') : (mode === 'grant' ? '+' : '−') + amt + ' Dib' + (amt === 1 ? '' : 's');
+    document.getElementById('gfSum').innerHTML = 'Balance <b>' + cur[4] + ' → ' + after() + '</b> <span class="muted">(' + tail + ')</span>';
+    syncButtons();
+  }
+  function openForm(m) {
+    if (open() && mode === m) { form.hidden = true; syncButtons(); return; }
+    mode = m; amt = m === 'correct' ? cur[4] : (m === 'use' && cur[4] < 1 ? 0 : 1); form.hidden = false; reason.value = ''; validate(); renderForm();
+  }
+  document.getElementById('p360').addEventListener('click', function (e) {
+    var id = e.target.closest('button') && e.target.closest('button').id;
+    if (id === 'bGrant') openForm('grant'); else if (id === 'bUse') openForm('use'); else if (id === 'bCorrect') openForm('correct');
+    else if (id === 'gfCancel') { form.hidden = true; syncButtons(); }
+    else if (id === 'gfMinus' || id === 'gfPlus') { amt += id === 'gfPlus' ? 1 : -1; renderForm(); }
+    var t = e.target.closest('.ptab'); if (t) showTab(t.dataset.t);
+  });
+  reason.addEventListener('input', validate);
+  form.addEventListener('submit', function (e) { e.preventDefault(); if (!confirmBtn.disabled) { form.hidden = true; syncButtons(); } });
+
+  // ----- list: select, filter, search, context menu -----
+  var list = document.getElementById('plist'), rows = [].slice.call(list.querySelectorAll('.prow'));
+  function select(name) {
+    rows.forEach(function (r) { r.setAttribute('aria-selected', r.dataset.n === name ? 'true' : 'false'); });
+    cur = P.filter(function (p) { return p[0] === name; })[0];
+    if (mode === 'use' && cur[4] < 1) form.hidden = true;
+    renderTop(); renderPanels(); if (open()) { reason.value = ''; validate(); amt = mode === 'correct' ? cur[4] : 1; renderForm(); }
+    var c = document.getElementById('p360'); c.classList.remove('is-swapped'); void c.offsetWidth; c.classList.add('is-swapped');
+  }
+  list.addEventListener('click', function (e) { var r = e.target.closest('.prow'); if (r) select(r.dataset.n); });
+  var active = {}, q = document.getElementById('q'), TOT = { needs: 27, pre: 5, ticket: 3 };
+  function apply() {
+    var keys = Object.keys(active).filter(function (k) { return active[k]; }), term = q.value.trim().toLowerCase(), n = 0;
+    rows.forEach(function (r) {
+      var f = ' ' + r.dataset.f + ' ', text = (r.textContent).toLowerCase();
+      var show = keys.every(function (k) { return f.indexOf(' ' + k + ' ') > -1; }) && (!term || text.indexOf(term) > -1);
+      r.parentNode.hidden = !show; if (show) n++;
+    });
+    document.getElementById('pcount').textContent = keys.length === 1 ? n + ' loaded of ' + TOT[keys[0]] : (keys.length || term) ? n + ' matching players' : '1–14 of 33 players';
+  }
+  document.querySelector('.filters').addEventListener('click', function (e) {
+    var b = e.target.closest('.fchip'); if (!b) return; active[b.dataset.f] = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', active[b.dataset.f]); apply();
+  });
+  q.addEventListener('input', apply);
+
+  var menu = document.getElementById('menu'), win = document.getElementById('win'), menuRow = null, toggle = document.getElementById('menuToggle');
+  function showMenu(row, x, y) {
+    menuRow = row; var nm = row.dataset.n, p = P.filter(function (z) { return z[0] === nm; })[0], full = nm + '-' + p[1];
+    document.getElementById('menuHead').textContent = full;
+    var w = win.getBoundingClientRect(); menu.style.left = (x - w.left) + 'px'; menu.style.top = (y - w.top) + 'px'; menu.hidden = false; toggle.setAttribute('aria-expanded', 'true');
+  }
+  function hideMenu() { menu.hidden = true; toggle.setAttribute('aria-expanded', 'false'); }
+  list.addEventListener('contextmenu', function (e) { var r = e.target.closest('.prow'); if (!r) return; e.preventDefault(); showMenu(r, e.clientX, e.clientY); });
+  toggle.addEventListener('click', function (e) { e.stopPropagation(); if (!menu.hidden) { hideMenu(); return; } var r = list.querySelector('[data-n="Brisa"]').getBoundingClientRect(); showMenu(list.querySelector('[data-n="Brisa"]'), r.left + 96, r.top + 22); });
+  menu.addEventListener('click', function (e) { var b = e.target.closest('button'); if (!b) return; var a = b.dataset.a; if (a !== 'copy') { select(menuRow.dataset.n); showTab(a); } hideMenu(); });
+  document.addEventListener('click', function (e) { if (!menu.hidden && !menu.contains(e.target) && e.target !== toggle) hideMenu(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') hideMenu(); });
+  if (/[?&]menu=1/.test(location.search)) { var r0 = list.querySelector('[data-n="Brisa"]').getBoundingClientRect(); showMenu(list.querySelector('[data-n="Brisa"]'), r0.left + 96, r0.top + 22); }
+})();
+</script>
+</body>
+</html>

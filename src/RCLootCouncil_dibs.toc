@@ -1,4 +1,4 @@
-## Interface: 120100, 120105
+## Interface: 120100, 120105, 120107
 ## Title: RCLootCouncil_dibs
 ## Notes: Seasonal guild Dibs, Pre-Dibs, audit history, and optional RCLootCouncil integration.
 ## Author: Contributors
@@ -59,6 +59,7 @@ integrations/DeveloperSandboxScenarios.lua
 integrations/DeveloperMode.lua
 integrations/EncounterJournal.lua
 integrations/RCLootCouncil.lua
+LibRichTextEditor-1.0/LibRichTextEditor-1.0.xml
 ui/Midnight.lua
 ui/EnvironmentAdapters.lua
 ui/WindowState.lua
@@ -75,6 +76,7 @@ ui/SeasonCalendar.lua
 ui/SeasonCalendarEditor.lua
 ui/SeasonCalendarController.lua
 ui/SeasonCalendarAssignments.lua
+ui/SeasonalRosterUI.lua
 ui/PlayerUI.lua
 ui/OfficerDashboard.lua
 ui/OfficerUI.lua

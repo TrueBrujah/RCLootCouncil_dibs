@@ -34,13 +34,20 @@ describe("seasonal raid enrollment", function()
     assert_true(opened.ok, tostring(opened.code))
     local _, player = loader.load({ withAce3 = true, savedVariables = gm.DeepCopy(_G.RCLootCouncil_dibsDB),
       wow = { playerName = guild[3], guildLeader = false, guildMembers = guild, guildRankIndices = ranks } })
+    local invalidClass = player.SeasonalRoster.UpsertOwnEnrollment(created.value,
+      Fixtures.enrollment({ categoryId = "MYTHIC", requestedPath = "STANDARD", classFileName = "UNKNOWN" }),
+      0, "enroll-invalid-class")
+    assert_false(invalidClass.ok)
+    assert_equal("INVALID_INPUT", invalidClass.code)
     local saved = player.SeasonalRoster.UpsertOwnEnrollment(created.value,
-      Fixtures.enrollment({ categoryId = "MYTHIC", requestedPath = "STANDARD" }), 0, "enroll-unified-mythic")
+      Fixtures.enrollment({ categoryId = "MYTHIC", requestedPath = "STANDARD", classFileName = "PRIEST" }),
+      0, "enroll-unified-mythic")
     assert_true(saved.ok, tostring(saved.code))
     local own = player.SeasonalRoster.GetOwnEnrollment(created.value)
     assert_equal("MYTHIC", own.categoryId)
     assert_equal("Mythic", own.categoryName)
     assert_equal("STANDARD", own.requestedPath)
+    assert_equal("PRIEST", own.classFileName)
     assert_equal("PENDING_REVIEW", own.status)
     assert_equal(0, player.SeasonalRoster.GetPublicRosterPage(created.value, {}).total)
   end)

@@ -1314,6 +1314,29 @@ local function operationRecoveryRows(commit, ledgerId, sequence)
   return rows
 end
 
+local function hasCanonicalOperationProvenance(transaction)
+  if transaction.operationId ~= nil or transaction.source == "dispute-operation"
+    or transaction.entryIndex ~= nil then
+    return true
+  end
+  local context = transaction.context
+  if type(context) == "table" and context.action == "dispute.operation" then return true end
+  local debtPolicy = transaction.debtPolicy
+  return type(debtPolicy) == "table" and debtPolicy.source == "CANONICAL_DISPUTE_OPERATION"
+end
+
+local function unbackedOperationProjection(ledger, canonicalRows)
+  for key, transaction in pairs(ledger.transactions or {}) do
+    if type(transaction) == "table" and hasCanonicalOperationProvenance(transaction) then
+      local transactionId = transaction.transactionId
+      if type(transactionId) ~= "string" or transactionId == "" or key ~= transactionId
+        or canonicalRows[transactionId] == nil then
+        return type(transactionId) == "string" and transactionId ~= "" and transactionId or tostring(key)
+      end
+    end
+  end
+end
+
 -- Apply a coordinator-authored dispute operation commit received over Sync.
 -- All validation and collision checks complete before the first SavedVariables
 -- mutation, so a bad transfer cannot leave a partial ledger projection.
@@ -1482,6 +1505,11 @@ function Ledger.ClassifyCanonicalRecovery(targetLedgerId)
       return { classification = "UNRECOVERABLE", reasonCode = "CANONICAL_POSITION_CONFLICT" }
     end
   end
+  local unbackedTransactionId = unbackedOperationProjection(ledger, transactionIndex)
+  if unbackedTransactionId then
+    return { classification = "UNRECOVERABLE", reasonCode = "CANONICAL_OPERATION_PROJECTION_UNBACKED",
+      transactionId = unbackedTransactionId }
+  end
   if expectedRoot ~= nil and canonical.rootHash ~= expectedRoot then
     return { classification = "WRONG_ROOT", reasonCode = "CANONICAL_ROOT_MISMATCH" }
   end
@@ -1593,6 +1621,12 @@ function Ledger.RebuildLedgerProjections(targetLedgerId)
   end
   if commitCount == 0 and startingRoot ~= nil and canonical.rootHash ~= startingRoot then
     return { rebuilt = false, reasonCode = "CANONICAL_ROOT_MISMATCH" }
+  end
+
+  local unbackedTransactionId = unbackedOperationProjection(ledger, transactionRows)
+  if unbackedTransactionId then
+    return { rebuilt = false, reasonCode = "CANONICAL_OPERATION_PROJECTION_UNBACKED",
+      transactionId = unbackedTransactionId }
   end
 
   local legacyRowCount, legacyRows = 0, {}

@@ -270,8 +270,10 @@ concurrent revisions preserve history and never mutate the ledger.
 
 - [x] T069 [US9] Implement and test bounded Gregorian month/weekly civil-date projections in `src/modules/RaidCalendar.lua` and `tests/unit/raid_calendar_spec.lua`. **2026-12-01: 12/12 Fengari; TOC integration is recorded in T075.**
 - [ ] T070 [US9] Implement and test season-scoped groups, instances, punctual events, weekly series, exceptions and assignments in `src/modules/SeasonCalendar.lua` and `tests/unit/season_calendar_spec.lua`. The model exists, but local writes remain blocked until current guild authority can be verified.
+  **2026-12-09:** No service implementation changed. A regression now verifies every calendar write type is refused without fresh authority and leaves calendar, roster, and ledger state unchanged. T070 remains open.
 - [ ] T071 [US9] Add GM-only grant/revoke and actual-sender scope validation for local and received calendar operations in `src/modules/SeasonCalendar.lua`, `src/modules/Permissions.lua`, and `tests/unit/season_calendar_spec.lua`.
 - [ ] T072 [US9] Implement this-occurrence, future-series and whole-series edits with explicit exception conflicts in `src/modules/SeasonCalendar.lua` and `tests/unit/season_calendar_spec.lua`. The edit logic exists, but local writes are blocked pending verifiable authority. Future splits with later exceptions are refused rather than silently reassigned.
+  **2026-12-09:** Occurrence/future/whole-series writes remain unverified and guarded; the new refusal regression does not satisfy the edit acceptance criteria.
 - [ ] T073 [US9] Add versioned persistence and non-destructive legacy/future-schema handling in `src/Core.lua`, `src/modules/SeasonCalendar.lua`, and `tests/integration/season_calendar_migration_spec.lua`.
 - [ ] T074 [US9] Add capability-negotiated bounded synchronization, verified receiver authority, revision conflicts and replay tests in `src/modules/SyncV2.lua` and `tests/integration/season_calendar_sync_spec.lua`.
 - [x] T075 [US9] Integrate the calendar modules into `src/RCLootCouncil_dibs.toc` and add loading coverage in `tests/integration/toc_load_spec.lua`. **2026-12-02:** TOC and local route tests passed under Fengari; this does not establish delegation, sync or Retail readiness.
@@ -280,9 +282,87 @@ concurrent revisions preserve history and never mutate the ledger.
 - [ ] T078 [US9] Run targeted recurrence, security, migration, sync, UI and existing seasonal regressions, plus `git diff --check`; record exact evidence in `specs/029-seasonal-raid-roster/quickstart.md`.
 - [ ] T079 [US9] Complete the multiclient Retail calendar, delegation, sync and layout scenarios in `specs/029-seasonal-raid-roster/quickstart.md`; retain this task open until actually performed.
 - [ ] T080 [US9] Implement direct current-GM attestation, pending delegated proposals and safe catch-up without third-party author impersonation in `src/modules/SyncV2.lua`, `src/modules/SeasonCalendar.lua`, and `tests/integration/season_calendar_sync_spec.lua`.
-- [ ] T081 [US9] Measure bounded 42-day projection work and memory, verify historical schedule display, and record results in `tests/performance/season_calendar_perf_spec.lua` and `specs/029-seasonal-raid-roster/quickstart.md`. Bounded paging and synthetic Lua heap measurements are covered; Retail performance remains unverified.
-- [ ] T082 [US9] Integrate the novice-friendly season preparation workflow without nesting a stepper inside Guided Setup in `src/ui/OfficerUI.lua` and `tests/integration/seasonal_roster_completion_ui_spec.lua`.
+- [x] T081 [US9] Measure bounded 42-day projection work and memory, verify historical schedule display, and record results in `tests/performance/season_calendar_perf_spec.lua` and `specs/029-seasonal-raid-roster/quickstart.md`. **2026-12-06:** native Lua 5.4.6 performance suite passed 3/3 with 9,990 series; historical schedule display passed in the 12-file Fengari selection. Retail performance remains unverified.
+- [ ] T082 [US9] Integrate the novice-friendly season preparation workflow without nesting a stepper inside Guided Setup in `src/ui/OfficerUI.lua` and `tests/integration/seasonal_roster_completion_ui_spec.lua`. **2026-12-02:** the existing season form and no-nested-stepper regressions pass; US9 dependencies T070–T074 and Retail S09 remain open.
 - [ ] T083 [US9] Establish server-confirmed roster freshness before accepting grants, revocations and GM attestations; reject cache-only, unavailable, invalidated and ambiguous refreshes in `src/modules/Identity.lua`, `src/modules/SyncV2.lua`, and `tests/integration/season_calendar_sync_spec.lua`.
+  **2026-12-06 investigation:** the Retail roster request can be ignored while
+  throttled, and `GUILD_ROSTER_UPDATE` is not uniquely correlated with a request.
+  See the calendar offline status in `quickstart.md`; do not enable writes based
+  on a cached roster or an uncorrelated event.
+  **2026-12-09:** Re-investigation found no documented request ID or freshness guarantee. A sync regression verifies an invalidated-roster operation stays pending and unapplied. No production code changed; T083 remains blocked until a verifiable current-request result exists.
+- [x] T084 [US9] **2026-12-04: implemented and Fengari-tested (265 passed across calendar, navigation and Player UI suites); Retail scenario N24 remains NOT TESTED.** Project registration boundaries from the selected roster season into the calendar independently of local session availability; display actual lifecycle and time basis and navigate Player/Officer to the same season without writes. Preserve drafts and guards; add focused FR/EN, missing-data, navigation and boundary tests, guides and pending Retail checks.
+
+## Retail feedback follow-up — 2026-12-04
+
+### Approved follow-up — 2026-12-06
+
+- [x] T090 Implement preview-bound pre-activation timing revisions and receiving
+  validation in `src/modules/SeasonalRoster.lua`; add focused service regressions.
+- [x] T091 Negotiate timing revision support in `src/modules/SyncV2.lua`, with
+  unsupported-peer and tampered-record regression tests. Depends on T090.
+- [x] T092 Restore date/time and per-night controls before activation, with reason,
+  preview/confirmation and stale guards in `src/ui/OfficerUI.lua`; localize controls.
+  Depends on T090.
+- [x] T093 Clarify published rich-text revisions and expose policy publication
+  before the editor in Player/Officer UI; verify unpublished edits stay local.
+- [x] T094 Run focused timing, transport, UI and rich-text regressions, update the
+  changelog and `quickstart.md`; leave Retail confirmation pending. Depends on T091–T093.
+  **2026-12-06: 159/159 Fengari tests across 12 suites; Retail rendering and
+  two-client checks remain NOT EXECUTED. No calendar-write gate is lifted.**
+
+### Approved revision history, restore and shared drafts — 2026-12-06
+
+- [x] T095 Add `GetSeasonRevisionDetail`, restore preview/commit (`RULES`,
+  `TIMING`) reusing existing publish/timing paths in `src/modules/SeasonalRoster.lua`;
+  add service regressions (FR-070, FR-071, SC-017, SC-018).
+- [x] T096 Add the shared policy draft store, save/discard/publish operations and
+  received-draft adoption in `src/modules/SeasonalRoster.lua` (FR-072, FR-073).
+  Depends on T095.
+- [x] T097 Add `SEASON_POLICY_DRAFT` OFFICER-channel transport with
+  `seasonalPolicyDraft` capability and sender/local role validation in
+  `src/modules/SyncV2.lua`; add transport regressions (SC-019). Depends on T096.
+- [x] T098 Add revision detail/compare/restore and shared-draft controls to the
+  Officer Revision History and rules pages in `src/ui/OfficerUI.lua`; localize.
+  Depends on T095–T096.
+- [x] T099 Update changelog, `quickstart.md` and SavedVariables documentation; run
+  focused regressions and leave Retail two-client checks open. Depends on T095–T098.
+
+### Approved Player rules refresh — 2026-12-06
+
+- [x] T100 [US6] Refresh an open Player rules view after a verified
+  `SEASON_POLICY_PUBLISHED` revision is adopted, show a localized update notice,
+  preserve in-progress enrollment fields, and add sync/UI regression checks in
+  `src/modules/SyncV2.lua`,
+  `src/ui/PlayerUI.lua`, `src/locales/enUS.lua`,
+  `src/locales/frFR.lua`, `tests/integration/seasonal_roster_sync_spec.lua`,
+  `tests/integration/seasonal_roster_guild_language_spec.lua`, and
+  `specs/029-seasonal-raid-roster/quickstart.md`. Draft saves must not trigger it.
+  **2026-12-06: 95 passed, 0 failed across 4 focused Fengari suites; six
+  calendar-write scenarios remain blocked; Retail two-client validation pending.**
+
+- [x] T085 Fix registration marker clicks and explicit destination categories;
+  route Guided Setup ranks to the selected/current/unique editable season and
+  expand the existing rank controls. Preserve active accounting and fail-closed gates.
+- [x] T086 Explain the Mythic Core Raider request and officer-only promotion with
+  configured criteria; fill My Dibs Summary and seasonal Operations with existing
+  status, dates and navigation. No new promotion criteria or grants.
+- [x] T087 Replace pipe-delimited published catalog editing with named fields,
+  preserving every ID, entry, draft and CAS revision. Save only explicitly.
+- [x] T088 Add plain-text list/URL insertion and selectable preview to season
+  rules/criteria editors; document that true inline bold/italic WYSIWYG remains
+  unsupported. No third-party changes or persisted markup.
+- [x] T089 Validate T085–T088 through focused UI/service suites, run required
+  regressions, update guides/checkpoint and retain unexecuted Retail checks open.
+  **2026-12-04:** Fengari **168 passed, 0 failed (9 suites)**; native Lua full
+  **2405 passed, 0 failed (286 suites)**. Blocked calendar writes are not passes.
+  The first targeted run exposed one unnecessary roster read in Operations,
+  removed without weakening its regression. A later selector referenced a
+  nonexistent suite and was corrected before recording the final result.
+  True inline bold/italic WYSIWYG is not delivered by T088; see the explicit
+  limitation in the approved Retail clarification. Post-fix Retail remains open.
+
+Dependencies: T085–T088 share PlayerUI/OfficerUI and are integrated serially.
+T089 depends on all four. These follow-ups do not close blocked calendar writes.
 
 **Dependencies**: T069 and initial T070 are independent. T071–T074 depend on a
 reviewed domain contract; T072 and T073 depend on T070. T074 depends on T071 and
@@ -290,3 +370,41 @@ T073. T080 and T083 are part of the T074 sync acceptance gate. T075 follows stab
 T076 and T082 depend on T070–T075; T077, T078 and T081 follow implementation;
 T079 requires actual Retail clients. Only mark completed tasks after their
 focused validation succeeds.
+
+## Approved class-aware specialization choices — 2026-12-06
+
+- [x] T101 [US1] Add focused enrollment regressions for Priest/Shaman role-to-
+  specialization filtering, role-change cleanup, required compatible primary
+  selection, and manual class choice when WoW cannot identify the character.
+- [x] T102 [US1] Replace free-text specialization IDs with WoW-backed class and
+  specialization selectors in `src/ui/PlayerUI.lua`; show only class-supported
+  roles and role-compatible specs, persist the optional manual `classFileName`
+  through the enrollment revision and sync validation, and localize the new
+  guidance/errors.
+- [x] T103 [US1] Update enrollment data/service contracts, Player guides,
+  changelog and quickstart with the class-selection behavior and focused
+  validation results. Retail UI verification remains a separate check.
+- [x] T104 [US1] Show localized class and specialization names in the Officer
+  enrollment roster, provide class/specification dropdowns for corrections,
+  and cover the display and saved correction patch with an integration test.
+- [x] T105 [US1] Display localized requested-path labels in the Officer roster,
+  identify Mythic `CORE_PROGRESSION` as a Core Raider request, and keep it
+  distinct from awarded status and guild rank in the UI and regression tests.
+
+Dependencies: T101 precedes T102; T103 follows the passing implementation tests.
+T104 depends on T102's shared WoW class/specialization data; T105 follows T104.
+
+**Validated 2026-12-06:** 152 passed, 0 failed across 9 Fengari suites; see
+`specs/029-seasonal-raid-roster/quickstart.md`. Retail verification remains open.
+
+## Approved Heroic request-path availability — 2026-12-06
+
+- [x] T106 [US1] Hide new `CORE_PROGRESSION` choices for Heroic in Player and
+  Officer forms; reset an unsaved path to standard with a localized notice when
+  changing to Heroic, and preserve existing Heroic requests as labeled legacy
+  values. Update the requirement, focused UI regressions, quickstart and
+  changelog.
+
+**Validated 2026-12-06:** 54 passed, 0 failed across the two focused Fengari
+UI suites and 159 passed, 0 failed across the established 10-suite seasonal
+selection. Retail rendering remains open; see `quickstart.md`.

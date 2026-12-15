@@ -4,8 +4,10 @@ Feature: `026-canonical-idempotent-corrections`
 ## Current Phase: Canonical readiness, recovery and release validation
 Status: **PARTIAL IMPLEMENTATION — RECOVERY AND RELEASE GATES OPEN**
 
-Candidate metadata is **0.9.0 as of 2026-11-18**, explicitly requested by the user;
-this is not release acceptance or canonical activation. Full native Lua 5.1.5 and
+Candidate metadata is provisionally **0.9.0 as of 2026-11-18**. The user clarified
+that 0.9.0 means the outstanding ideas/features and new design review, rather than
+the premature version-only bump. See the [roadmap](../../docs/PUBLIC-ROADMAP.md).
+This is not release acceptance or canonical activation. Full native Lua 5.1.5 and
 Lua 5.4 qualification is now **2,190/2,190 across 274 files each**, with one new
 previous-minor-family refusal test; focused Fengari version/gate checks pass 25/25.
 Peers advertising 0.8.x require an update under the existing compatibility policy.
@@ -16,6 +18,15 @@ Current source of truth: [tasks.md](./tasks.md), convergence T046–T050, and th
 T047/T048 remain subject to their full acceptance evidence, T049 recovery is
 partial and T050 depends on it. External recovery on a fresh installation remains
 Feature 007 T036. Release flags remain disabled; Retail is not certified.
+
+Security correction (2026-12-09): recovery now refuses to reclassify a transaction
+with residual dispute-operation provenance as legacy when its canonical journal
+owner is missing, including when `operationId` was lost. Startup, explicit rebuild,
+and writer-gate regressions pass in the five-suite selection **78/78 under Fengari
+and native Lua 5.4.6**. Independent security re-review found no new actionable
+issue (30/30 targeted tests). The whole-worktree audit guard exits 1 with 307
+flagged additions/content differences; the baseline was not changed, so this is
+not a guard PASS. T049 and Retail acceptance remain open.
 
 Latest dev-integration qualification (2026-11-17): **2,189/2,189 on 274 files under
 each native Lua 5.1.5 and Lua 5.4**, focused Fengari **186/186 on 18 suites**, and
@@ -153,6 +164,17 @@ is not the current T046 canonical-readiness task.
   `applyTransferEntity` in `src/modules/SyncV2.lua` and `renderOfficerRoute` in
   `src/ui/OfficerUI.lua`. `tests/powershell/Test-DibsLua51Compilation.ps1` is the permanent
   guard.
+- T045 regression 2026-12-10: the transfer-dispatch extraction was absent from the dirty
+  SyncV2 snapshot after proposal/ACK paths increased `Sync.Receive` captures, reproducing
+  the reported Lua 5.1 limit failure. The extraction is restored as `applyTransferEntity`
+  with explicit transfer context and shared mutable state; `Sync.Receive` now has 56
+  upvalues and the helper 17. Native Lua 5.1.5 compiles all 137 distributed Lua files.
+  The permanent guard reports three 50+ warnings (SyncV2 56; OfficerUI 57 and 52),
+  passes its 44/45/49/50/60 threshold and 61-capture rejection self-tests, and blocks
+  packaging/release on compile errors or counts over 60. The SyncV2/UI focused suites
+  pass 66/66 under Fengari; the guard Pester test passes 1/1. Independent SyncV2 security
+  review found no vulnerability. Full repository regression and Retail validation are
+  tracked separately; no Retail validation is claimed.
 - T045: **the release flag was a SavedVariables value.** The gate read
   `db.settings.canonical_operations`, which contradicted the contract requirement that the flag
   is "release-controlled; it is not a user-facing setting or a SavedVariables toggle", and let a

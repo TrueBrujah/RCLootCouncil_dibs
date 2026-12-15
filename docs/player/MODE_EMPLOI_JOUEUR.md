@@ -9,6 +9,18 @@ inventorient des images Retail manquantes, pas des preuves de validation.
 
 ## A quoi sert Dibs ?
 
+### Corrections des retours Retail — 2026-12-04
+
+En inscription Mythique, **Core Raider (demande)** est une voie souhaitée, pas
+un statut attribué. Seuls le GM ou les officiers décident des promotions selon
+les critères publiés pour la saison. Les critères absents sont signalés; aucun
+seuil de présence ni Dib n'est attribué automatiquement.
+Le résumé Mes Dibs explique maintenant la disponibilité et la différence entre
+la saison comptable et une saison de raid ouverte aux inscriptions, avec des
+raccourcis sûrs. Cliquer **Insc. ouvre / Insc. ferme** dans le calendrier ouvre
+Inscription pour cette même saison, même si vous étiez dans un autre sous-onglet.
+Ce clic ne vous inscrit pas. Les corrections restent à reconfirmer dans Retail.
+
 ### Répondre à un officier — candidat 0.9.1-dev.5
 
 Quand un officier attend des informations sur votre signalement, Mes Dibs propose
@@ -288,17 +300,16 @@ _Capture Retail en attente : action Pre-Dib ou Drop-Dib —
 
 ## 4. Gerer ses demandes
 
-Dans **Mes Dibs** (**My Dibs** sur le client EN), le résumé affiche d'abord vos
-**Dibs restants**, puis les Dibs de saison et les Dibs utilisés. Les Pre-Dibs actifs
-restent devant la gestion des personnages.
-
-**Gérer mon Main et mes alts** ouvre les contrôles uniquement au besoin; **Masquer
-Main et alts** les replie sans envoyer de demande ni perdre le personnage choisi.
-Une déclaration reste soumise à l'approbation d'un officier. Une probation active
-reste visible près du solde même lorsque les contrôles sont repliés; sa fin est
-présentée comme une date, pas comme un nombre technique. Le pliage n'enregistre
-aucun changement comptable. Navigation, commandes Main/Alt et retours d'envoi
-sont disponibles en FR/EN; aucun règlement ni délai de probation ne change.
+Dans **Mes Dibs** (**My Dibs** sur le client EN), **Résumé** présente vos Dibs
+restants, votre allocation et les Dibs utilisés. Choisissez **Pré-Dibs** pour
+les demandes actives, gagnées et passées. Si la même saison existe dans le roster,
+**Gérer les personnages de cette saison** ouvre **Mes personnages** dans le
+roster, au lieu d'afficher un deuxième formulaire Main/Alt. **Personnages** reste
+disponible pour une saison comptable sans équivalent dans le roster ou lorsque
+le module est indisponible ; aucune autre saison de raid n'est substituée.
+Changer d'onglet n'envoie aucune demande et ne modifie pas les comptes.
+Une déclaration exige toujours l'approbation d'un officier. La probation et le
+raccourci vers un signalement nécessitant une réponse restent visibles.
 
 Dans cette page (Pre-Dibs actifs, Pre-Dibs gagnés et Pre-Dibs passés), vous pouvez :
 
@@ -432,9 +443,27 @@ pas de contourner l'etat ; demandez une verification GM/Officer.
 
 ## Inscription au roster saisonnier
 
-Selectionnez la saison et lisez ses regles publiees. Pendant les inscriptions,
-vous pouvez soumettre ou modifier votre personnage, ses specialisations, ses
-roles et la voie demandee. Si la saison propose plusieurs categories de raid
+Selectionnez la saison et lisez ses regles publiees. Utilisez **Inscription**
+pour voir la **révision publiée** : ce numéro décrit les règles enregistrées,
+pas la version de l'éditeur. Les aperçus locaux des officiers restent privés
+jusqu'à une publication réussie et sa réception sur votre client. Utilisez ce même onglet
+pour votre formulaire, **Mes personnages** pour les
+relations Main/Alt et **Roster de guilde** pour consulter le roster public.
+Si une nouvelle révision est reçue pendant que la vue des règles est ouverte,
+elle s'actualise automatiquement et indique la révision publiée. Un client hors
+ligne récupère les règles à sa prochaine synchronisation valide.
+Changer d'onglet n'enregistre rien et conserve les saisies en cours tant que la
+page reste ouverte.
+
+Pendant les inscriptions, vous pouvez soumettre ou modifier votre personnage,
+ses spécialisations, ses rôles et la voie demandée. La classe est détectée par
+WoW lorsque possible; sinon, choisissez-la pour afficher les spécialisations
+compatibles avec les rôles. Par exemple, un Prêtre peut choisir Holy ou
+Discipline en rôle Soigneur, Shadow en Dégâts, et ne voit pas Tank. Un Chaman
+peut choisir Restoration en Soigneur, Elemental ou Enhancement en Dégâts, et ne
+voit pas Tank. Si vous retirez un rôle incompatible, le formulaire efface la
+spécialisation concernée et vous demande un choix principal compatible.
+Si la saison propose plusieurs catégories de raid
 unifiees, choisissez Normal, Heroic ou Mythic parmi ses choix publies. Demander
 la progression Core ne donne pas le statut Core Raider : une decision distincte
 GM/Officer est necessaire. L'inscription ne change jamais vos Dibs.
@@ -454,6 +483,10 @@ n'alloue aucun Dib.
 La vue **Calendrier de saison** affiche les données présentes sur votre client
 et les anciens horaires séparément. Chaque journée montre jusqu'à deux aperçus ;
 sélectionnez-la pour voir la liste complète paginée. Les anciens horaires
-hebdomadaires ne sont pas des événements datés. Elle ne modifie pas vos Dibs. Le calendrier
+hebdomadaires ne sont pas des événements datés. Le statut des inscriptions de
+la saison choisie et ses dates d'ouverture et de fermeture s'affichent au-dessus
+du mois, même sans données de séance ; elles suivent le jour civil local de cet
+ordinateur et sont marquées dans la grille. **Ouvrir mon inscription** mène à la
+page d'inscription de cette saison sans vous inscrire. Elle ne modifie pas vos Dibs. Le calendrier
 n'est pas synchronisé : une séance absente ici n'indique pas qu'elle n'existe
 pas chez un officier. Cette vue n'a pas encore été validée dans WoW Retail.

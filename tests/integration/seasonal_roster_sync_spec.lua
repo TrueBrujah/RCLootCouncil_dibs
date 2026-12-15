@@ -107,7 +107,7 @@ local function activated()
     "sync-open", "Open registration", GM)
   assert_true(opened.ok, tostring(opened.code))
   local signup = dibs.SeasonalRoster.UpsertOwnEnrollment(seasonId,
-    fixtures.enrollment({ character = GM }), 0, "sync-signup")
+    fixtures.enrollment({ character = GM, classFileName = "DRUID" }), 0, "sync-signup")
   assert_true(signup.ok, tostring(signup.code))
   local approved = dibs.SeasonalRoster.AdminUpdateEnrollment(seasonId, signup.value,
     { status = "ACTIVE" }, signup.revision, "Approved participant", "sync-approve", GM)
@@ -182,6 +182,110 @@ local function sendDependencies(target, bundle, omit)
 end
 
 describe("seasonal roster bounded synchronization", function()
+  it("refreshes Player rules only after adopting a new published policy revision", function()
+    local coordinator, before, seasonId = source()
+    local initial = coordinator.dibs.SeasonalRoster.GetSyncRevision(seasonId, 1)
+    local published = coordinator.dibs.SeasonalRoster.PublishSeasonPolicy(seasonId,
+      { raidRules = "Updated published rules" }, initial.revision, "sync-policy-publish",
+      "Update published rules", GM)
+    assert_true(published.ok, tostring(published.code))
+    local policy = coordinator.dibs.SeasonalRoster.GetSyncRevision(seasonId, published.revision)
+    local target = load(PLAYER, before)
+    local refreshes = {}
+    target.dibs.PlayerUI.RefreshPublishedSeasonRules = function(id, revision)
+      refreshes[#refreshes + 1] = { seasonId = id, revision = revision }
+      return true
+    end
+
+    assert_true(transfer(target, "SEASONAL_ROSTER", seasonId, initial, GM, "policy-initial"))
+    assert_equal(0, #refreshes)
+    assert_equal("SEASON_POLICY_PUBLISHED", policy.action)
+    assert_true(transfer(target, "SEASONAL_ROSTER", seasonId, policy, GM, "policy-published"))
+    assert_equal(1, #refreshes)
+    assert_equal(seasonId, refreshes[1].seasonId)
+    assert_equal(policy.rulesRevision, refreshes[1].revision)
+
+    assert_true(transfer(target, "SEASONAL_ROSTER", seasonId, policy, GM, "policy-replay"))
+    assert_equal(1, #refreshes)
+  end)
+
+  it("transports timing revisions only with negotiated support and preserves non-timing fields", function()
+    local coordinator, baseline, seasonId = source()
+    local dibs = coordinator.dibs
+    local opened = dibs.SeasonalRoster.SetRegistrationState(seasonId, "OPEN", 1,
+      "timing-open", "Open registration", GM)
+    assert_true(opened.ok, tostring(opened.code))
+    local patch = { startAt = dibs.GetTimestamp() + 20000 }
+    local preview = dibs.SeasonalRoster.PreviewSeasonTiming(seasonId, patch, opened.revision, "Adjust dates", GM)
+    assert_true(preview.ok, tostring(preview.code))
+    local saved = dibs.SeasonalRoster.UpdateSeasonTiming(seasonId, patch, opened.revision,
+      "timing-wire", "Adjust dates", GM, preview.value.confirmation)
+    assert_true(saved.ok, tostring(saved.code))
+    local record = dibs.SeasonalRoster.GetSyncRevision(seasonId, 1)
+    local parent = dibs.SeasonalRoster.GetSyncRevision(seasonId, opened.revision)
+    local timing = dibs.SeasonalRoster.GetSyncRevision(seasonId, saved.revision)
+    local target = load(PLAYER, baseline)
+    assert_true(transfer(target, "SEASONAL_ROSTER", seasonId, record, GM, "timing-create"))
+    assert_true(transfer(target, "SEASONAL_ROSTER", seasonId, parent, GM, "timing-parent"))
+    local beforeRoster = target.dibs.Sync.CalculateContentHash(target.dibs.GetDB().seasonalRoster)
+    local beforeLedger = target.dibs.Sync.CalculateContentHash(target.dibs.GetDB().ledger)
+    local ok, reason = dibs.Sync.SendDetail("SEASONAL_ROSTER", seasonId,
+      timing.revision, timing.contentHash, timing, PLAYER)
+    assert_false(ok)
+    assert_equal("SEASONAL_ROSTER_PEER_UNSUPPORTED", reason)
+    ok, reason = transfer(target, "SEASONAL_ROSTER", seasonId, timing, GM, "timing-unsupported", function(envelope)
+      envelope.protocol.capabilities.seasonalTimingUpdate = nil
+    end)
+    assert_false(ok)
+    assert_equal("SEASONAL_ROSTER_PEER_UNSUPPORTED", reason)
+    local forged = target.dibs.DeepCopy(timing)
+    forged.raidRules = "Must not change policy"
+    forged.contentHash = nil
+    forged.contentHash = target.dibs.Sync.CalculateContentHash(forged)
+    ok, reason = transfer(target, "SEASONAL_ROSTER", seasonId, forged, GM, "timing-forged")
+    assert_false(ok)
+    assert_equal("INVALID_ROSTER_REVISION", reason)
+    assert_equal(beforeRoster, target.dibs.Sync.CalculateContentHash(target.dibs.GetDB().seasonalRoster))
+    assert_equal(beforeLedger, target.dibs.Sync.CalculateContentHash(target.dibs.GetDB().ledger))
+    ok, reason = transfer(target, "SEASONAL_ROSTER", seasonId, timing, PLAYER, "timing-unauthorized")
+    assert_false(ok)
+    assert_equal(beforeRoster, target.dibs.Sync.CalculateContentHash(target.dibs.GetDB().seasonalRoster))
+    assert_equal(beforeLedger, target.dibs.Sync.CalculateContentHash(target.dibs.GetDB().ledger))
+    local season = target.dibs.GetDB().seasonalRoster.seasons[seasonId]
+    season.activationAdopted = true
+    ok, reason = transfer(target, "SEASONAL_ROSTER", seasonId, timing, GM, "timing-active-parent")
+    assert_false(ok)
+    assert_equal("SEASON_READ_ONLY", reason)
+    season.activationAdopted = nil
+    assert_true(transfer(target, "SEASONAL_ROSTER", seasonId, timing, GM, "timing-supported"))
+    assert_equal(patch.startAt, target.dibs.SeasonalRoster.GetSyncRevision(seasonId, saved.revision).startAt)
+    assert_true(transfer(target, "SEASONAL_ROSTER", seasonId, timing, GM, "timing-replay"))
+  end)
+
+  it("serves timing details only to requesting peers advertising timing capability", function()
+    local server, _, seasonId = source()
+    local dibs = server.dibs
+    local opened = dibs.SeasonalRoster.SetRegistrationState(seasonId, "OPEN", 1,
+      "timing-fetch-open", "Open registration", GM)
+    assert_true(opened.ok, tostring(opened.code))
+    local patch = { startAt = dibs.GetTimestamp() + 20000 }
+    local preview = dibs.SeasonalRoster.PreviewSeasonTiming(seasonId, patch, opened.revision, "Review dates", GM)
+    assert_true(preview.ok, tostring(preview.code))
+    local saved = dibs.SeasonalRoster.UpdateSeasonTiming(seasonId, patch, opened.revision,
+      "timing-fetch-save", "Review dates", GM, preview.value.confirmation)
+    assert_true(saved.ok, tostring(saved.code))
+    local replies = 0
+    dibs.Ace3.SendComm = function() replies = replies + 1; return true end
+    local request = { type = "DETAIL_FETCH", requests = { { entityType = "SEASONAL_ROSTER",
+      entityId = seasonId, revision = saved.revision } } }
+    assert_true(receive(server, request, PLAYER, function(envelope)
+      envelope.protocol.capabilities.seasonalTimingUpdate = nil
+    end))
+    assert_equal(0, replies)
+    assert_true(receive(server, request, PLAYER))
+    assert_true(replies > 0)
+  end)
+
   it("does not transmit a preserved revision containing unsupported civil bounds", function()
     local coordinator, _, seasonId = source()
     local dibs = coordinator.dibs
@@ -364,6 +468,69 @@ describe("season activation transport security", function()
     assert_equal(1, fetches)
     target.dibs.Sync.RetrySeasonActivations(true)
     assert_equal(2, fetches)
+  end)
+end)
+
+describe("shared season policy draft officer transport", function()
+  local function draftWire()
+    local coordinator, _, seasonId = source()
+    local dibs = coordinator.dibs
+    local saved = dibs.DeepCopy(_G.RCLootCouncil_dibsDB)
+    local sent = {}
+    dibs.Ace3.SendComm = function(_, envelope, channel)
+      sent[#sent + 1] = { envelope = dibs.DeepCopy(envelope), channel = channel }
+      return true
+    end
+    local result = dibs.SeasonalRoster.SavePolicyDraft(seasonId,
+      { raidRules = "Shared draft rules", promotionPolicy = "Shared draft core" }, 0, GM)
+    assert_true(result.ok, tostring(result.code))
+    return sent, saved, seasonId
+  end
+
+  local function deliver(target, sent, channel, mutate, sender)
+    local ok, reason
+    for _, item in ipairs(sent) do
+      local envelope = target.dibs.DeepCopy(item.envelope)
+      if mutate then mutate(envelope) end
+      ok, reason = target.dibs.Sync.OnAddonMessage("DIBS", target.dibs.Ace3.Serialize(envelope),
+        channel or item.channel, sender or GM)
+      if not ok then return ok, reason end
+    end
+    return ok, reason
+  end
+
+  it("broadcasts only on OFFICER and converges an officer client", function()
+    local sent, saved, seasonId = draftWire()
+    assert_true(#sent >= 3)
+    for _, item in ipairs(sent) do assert_equal("OFFICER", item.channel) end
+    local officer = load(OFFICER, saved)
+    local ok, reason = deliver(officer, sent)
+    assert_true(ok, tostring(reason))
+    local draft = officer.dibs.SeasonalRoster.GetPolicyDraft(seasonId)
+    assert_equal(1, draft.current.draftRevision)
+    assert_equal("Shared draft rules", draft.current.content.raidRules)
+  end)
+
+  it("rejects GUILD delivery, player senders, player receivers and legacy peers", function()
+    local sent, saved, seasonId = draftWire()
+    local officer = load(OFFICER, saved)
+    local ok, reason = deliver(officer, sent, "GUILD")
+    assert_false(ok); assert_equal("INVALID_TRANSPORT_CHANNEL", reason)
+    ok, reason = deliver(officer, sent, nil, function(envelope)
+      envelope.senderNameRealm, envelope.senderMemberKey = PLAYER, PLAYER:lower()
+    end, PLAYER)
+    assert_false(ok); assert_equal("GUILD_ADMIN_REQUIRED", reason)
+    ok, reason = deliver(officer, sent, nil, function(envelope)
+      envelope.protocol.capabilities.seasonalPolicyDraft = nil
+    end)
+    assert_false(ok); assert_equal("POLICY_DRAFT_PEER_UNSUPPORTED", reason)
+    assert_nil(officer.dibs.SeasonalRoster.GetPolicyDraft(seasonId).current)
+    local player = load(PLAYER, saved)
+    ok, reason = deliver(player, sent)
+    assert_false(ok); assert_equal("GUILD_ADMIN_REQUIRED", reason)
+    assert_nil(player.dibs.GetDB().seasonPolicyDrafts)
+    ok, reason = player.dibs.Sync.SendDetail("SEASON_POLICY_DRAFT", seasonId, 1, "hash", { seasonId = seasonId })
+    assert_false(ok); assert_equal("GUILD_ADMIN_REQUIRED", reason)
   end)
 end)
 
@@ -580,6 +747,8 @@ describe("committed season activation convergence", function()
     local bundle = activated()
     local target = load(PLAYER, bundle.before)
     sendDependencies(target, bundle)
+    local transferredSeason = target.dibs.GetDB().seasonalRoster.seasons[bundle.seasonId]
+    assert_equal("DRUID", transferredSeason.enrollments[bundle.enrollments[1].enrollmentId].classFileName)
     assert_true(transfer(target, "SEASON_ACTIVATION", bundle.seasonId, bundle.manifest, GM, "initial-manifest"))
     local ledgerHash = target.dibs.Sync.CalculateContentHash(target.dibs.GetDB().ledger)
     assert_true(transfer(target, "SEASON_ACTIVATION", bundle.seasonId, bundle.manifest, GM, "replayed-manifest"))

@@ -51,7 +51,342 @@ local function findText(widget, text)
   return nil
 end
 
+local function navigationSections(dibs)
+  local sections = {}
+  for _, entry in ipairs(dibs.OfficerUI.GetNavigationTree()) do
+    sections[entry.value] = entry.section
+  end
+  return sections
+end
+
+local function createOfficerWindowWithTree(dibs, route)
+  local tree
+  local addTree = dibs.AceGUI.AddTree
+  _G.DibsOfficerFrame = nil
+  dibs.AceGUI.AddTree = function(shell, entries, callback, width)
+    tree = entries
+    return addTree(shell, entries, callback, width)
+  end
+  local window = dibs.OfficerUI.CreateWindow(route)
+  dibs.AceGUI.AddTree = addTree
+  return window, tree
+end
+
 describe("Retail Officer navigation lifecycle", function()
+  it("consolidates season menus while keeping historical routes and disabled fallbacks", function()
+    local dibs = setup()
+    require("helpers.configured_addon").foundation(dibs)
+    local function routes()
+      local result = {}
+      for _, entry in ipairs(dibs.OfficerUI.GetNavigationTree()) do result[entry.value] = entry.text end
+      return result
+    end
+    assert_not_nil(routes().seasons)
+    assert_not_nil(routes().ranks)
+    local created = dibs.SeasonalRoster.CreateSeason({ name = "Navigation season",
+      startAt = dibs.GetTimestamp() + 100, registrationStartAt = dibs.GetTimestamp() }, "navigation-season")
+    assert_true(created.ok, tostring(created.code))
+    local currentId = dibs.GetCurrentSeasonId()
+    local before = dibs.Sync.CalculateContentHash(dibs.GetDB().seasonalRoster)
+    local entries = routes()
+    assert_equal(dibs.L.UI_SEASON_WORKSPACE, entries.seasonalRoster)
+    assert_nil(entries.seasons)
+    assert_nil(entries.ranks)
+    local window = dibs.OfficerUI.CreateWindow("seasonalRoster")
+    window.seasonalRosterPage = "history"
+    window:Refresh()
+    local selectedPath, selectTree = nil, dibs.AceGUI.SelectTree
+    dibs.AceGUI.SelectTree = function(tree, path)
+      selectedPath = path
+      return selectTree(tree, path)
+    end
+    local legacy = assert(findText(window.contentHost, dibs.L.UI_LEGACY_SEASONS))
+    legacy.callbacks.OnClick(legacy, "OnClick")
+    assert_equal("seasons", window.activeTab)
+    assert_equal("section_guild_rules" .. string.char(1) .. "seasonalRoster", selectedPath)
+    local back = assert(findText(window.contentHost, dibs.L.UI_BACK_TO_SEASONS))
+    back.callbacks.OnClick(back, "OnClick")
+    assert_equal("seasonalRoster", window.activeTab)
+    assert_equal("history", window.seasonalRosterPage)
+    legacy = assert(findText(window.contentHost, dibs.L.UI_LEGACY_RANKS))
+    legacy.callbacks.OnClick(legacy, "OnClick")
+    assert_equal("ranks", window.activeTab)
+    assert_not_nil(findText(window.contentHost, dibs.L.UI_BACK_TO_SEASONS))
+    assert_equal(currentId, dibs.GetCurrentSeasonId())
+    assert_equal(before, dibs.Sync.CalculateContentHash(dibs.GetDB().seasonalRoster))
+    assert_true(dibs.OperationalPolicy.ChangeModules({ seasonalRoster = false }, nil, "Navigation fallback"))
+    assert_not_nil(routes().seasons)
+    assert_not_nil(routes().ranks)
+    assert_equal(before, dibs.Sync.CalculateContentHash(dibs.GetDB().seasonalRoster))
+    assert_true(dibs.OperationalPolicy.ChangeModules({ seasonalRoster = true }, nil, "Navigation restored"))
+    local access = dibs.Wizard.GetNavigationAccess()
+    access.routes.seasonalRoster = false
+    dibs.Wizard.GetNavigationAccess = function() return access end
+    assert_not_nil(routes().seasons)
+    assert_not_nil(routes().ranks)
+    access.routes.seasonalRoster = true
+    local db, stored = dibs.GetDB(), dibs.GetDB().seasonalRoster
+    db.seasonalRoster = 17
+    assert_not_nil(routes().seasons)
+    assert_not_nil(routes().ranks)
+    db.seasonalRoster = { schema = dibs.SeasonalRoster.SCHEMA_VERSION + 1, seasons = stored.seasons }
+    assert_not_nil(routes().seasons)
+    assert_not_nil(routes().ranks)
+    db.seasonalRoster = stored
+  end)
+
+  it("keeps seasonal and setup routes in their approved Officer navigation sections", function()
+    local dibs = setup()
+    require("helpers.configured_addon").foundation(dibs)
+    local created = dibs.SeasonalRoster.CreateSeason({ name = "Navigation category season",
+      startAt = dibs.GetTimestamp() + 100, registrationStartAt = dibs.GetTimestamp() }, "navigation-category-season")
+    assert_true(created.ok, tostring(created.code))
+
+    local sections = navigationSections(dibs)
+    assert_equal("GUILD RULES", sections.seasonalRoster)
+    assert_equal("GUILD RULES", sections.seasonCalendar)
+    assert_equal("GUILD SETUP", sections.wizard)
+    assert_equal("GUILD SETUP", sections.guildSetup)
+    assert_equal("GUILD SETUP", sections.installation)
+
+    dibs.GetDB().seasonalRoster.seasons = {}
+    sections = navigationSections(dibs)
+    assert_equal("GUILD RULES", sections.seasonalRoster)
+    assert_equal("GUILD RULES", sections.seasonCalendar)
+    assert_equal("GUILD RULES", sections.seasons)
+    assert_equal("GUILD RULES", sections.ranks)
+
+    assert_true(dibs.OperationalPolicy.ChangeModules({ seasonalRoster = false }, nil, "Navigation fallback"))
+    sections = navigationSections(dibs)
+    assert_equal("GUILD RULES", sections.seasonalRoster)
+    assert_nil(sections.seasonCalendar)
+    assert_equal("GUILD RULES", sections.seasons)
+    assert_equal("GUILD RULES", sections.ranks)
+  end)
+
+  it("localizes Officer navigation headings without changing internal section or route values", function()
+    local english = {
+      OFFICER_NAV_SECTION_OVERVIEW = "Overview",
+      OFFICER_NAV_SECTION_GUILD_SETUP = "Guild Setup",
+      OFFICER_NAV_SECTION_DIBS = "Dibs",
+      OFFICER_NAV_SECTION_REQUESTS = "Requests",
+      OFFICER_NAV_SECTION_GUILD_RULES = "Guild Rules",
+      OFFICER_NAV_SECTION_INTEGRATIONS = "Integrations",
+      OFFICER_NAV_SECTION_SYSTEM = "System",
+      OFFICER_NAV_SECTION_DEVELOPER = "Developer",
+    }
+    local french = {
+      OFFICER_NAV_SECTION_OVERVIEW = "Aperçu",
+      OFFICER_NAV_SECTION_GUILD_SETUP = "Configuration de la guilde",
+      OFFICER_NAV_SECTION_DIBS = "Dibs",
+      OFFICER_NAV_SECTION_REQUESTS = "Demandes",
+      OFFICER_NAV_SECTION_GUILD_RULES = "Règles de guilde",
+      OFFICER_NAV_SECTION_INTEGRATIONS = "Intégrations",
+      OFFICER_NAV_SECTION_SYSTEM = "Système",
+      OFFICER_NAV_SECTION_DEVELOPER = "Développeur",
+    }
+
+    for _, locale in ipairs({ "enUS", "frFR" }) do
+      local dibs = setup({ wow = { locale = locale, guildLeader = true } })
+      local expected = locale == "frFR" and french or english
+      for key, label in pairs(expected) do
+        assert_equal(label, dibs.L[key], locale .. ": " .. key)
+      end
+
+      assert_true(#dibs.OfficerUI.GetNavigationTree() > 0, locale .. " has no Officer routes")
+      dibs.DeveloperMode.SetEnabled(true)
+      local frame, tree = createOfficerWindowWithTree(dibs, "seasons")
+      local labels, values = {}, {}
+      for _, section in ipairs(tree or {}) do
+        labels[section.value] = section.text
+        values[#values + 1] = tostring(section.value) .. ":" .. tostring(section.text)
+      end
+      local treeDescription = locale .. " tree groups: " .. table.concat(values, ", ")
+      assert_equal(expected.OFFICER_NAV_SECTION_GUILD_SETUP, labels.section_guild_setup, treeDescription)
+      assert_equal(expected.OFFICER_NAV_SECTION_GUILD_RULES, labels.section_guild_rules, treeDescription)
+      assert_equal("GUILD SETUP", navigationSections(dibs).wizard, locale)
+      assert_equal("GUILD RULES", navigationSections(dibs).seasons, locale)
+      assert_equal("seasons", frame.activeTab, locale)
+    end
+
+    local dibs = setup()
+    local originalStrings = dibs.L
+    dibs.L = {}
+    local frame, tree = createOfficerWindowWithTree(dibs, "seasons")
+    local labels = {}
+    for _, section in ipairs(tree or {}) do labels[section.value] = section.text end
+    assert_equal("Guild Setup", labels.section_guild_setup)
+    assert_equal("Guild Rules", labels.section_guild_rules)
+    dibs.L = originalStrings
+  end)
+
+  it("replaces the same-season Officer identity form with an exact seasonal link", function()
+    local dibs = setup()
+    require("helpers.configured_addon").foundation(dibs)
+    local created = dibs.SeasonalRoster.CreateSeason({ name = "Identity navigation",
+      startAt = dibs.GetTimestamp() + 100, registrationStartAt = dibs.GetTimestamp() }, "identity-navigation")
+    assert_true(created.ok, tostring(created.code))
+    local window = dibs.OfficerUI.CreateWindow("eligibility")
+    window.selectedSeasonId = created.value
+    window.eligibilityReviewReason = "Unsubmitted reason"
+    window:Refresh()
+    for _, tab in ipairs(window.eligibilityTabs.tabs) do assert_true(tab.value ~= "identity") end
+    local before = dibs.Sync.CalculateContentHash(dibs.GetDB().characterEligibility)
+    local currentId = dibs.GetCurrentSeasonId()
+    local link = assert(findText(window.contentHost, dibs.L.UI_OPEN_SEASON_IDENTITY))
+    link.callbacks.OnClick(link, "OnClick")
+    assert_equal("seasonalRoster", window.activeTab)
+    assert_equal(created.value, window.seasonalRosterSeasonId)
+    assert_equal("identity", window.seasonalRosterPage)
+    assert_equal("Unsubmitted reason", window.eligibilityReviewReason)
+    assert_equal(currentId, dibs.GetCurrentSeasonId())
+    assert_equal(before, dibs.Sync.CalculateContentHash(dibs.GetDB().characterEligibility))
+    window.selectedSeasonId = currentId
+    window:ActivateRoute("eligibility")
+    local found
+    for _, tab in ipairs(window.eligibilityTabs.tabs) do if tab.value == "identity" then found = true end end
+    assert_true(found, "a distinct native season must retain its review controls")
+  end)
+
+  it("inserts plain list and URL text and previews without publishing or losing input", function()
+    local dibs = setup()
+    local shell = dibs.AceGUI.CreateWindow("Text editor", 900, 600)
+    local parent = dibs.AceGUI.Create(shell, "SimpleGroup", shell.window)
+    local saved, changes = nil, 0
+    local before = #dibs.Ledger.GetAllTransactions()
+    local editor = dibs.AceGUI.AddPlainTextEditor(shell, parent, "Rules", "Original", function(value)
+      saved, changes = value, changes + 1
+    end, 600, 100)
+    local function click(text)
+      local control = assert(findText(parent, text))
+      control.callbacks.OnClick(control, "OnClick")
+    end
+    click(dibs.L.UI_TEXT_EDITOR_LIST)
+    assert_equal("Original\n- ", saved)
+    assert_equal(1, changes)
+    editor.callbacks.OnTextChanged(editor, "OnTextChanged", "Original\n- Keep this item")
+    click(dibs.L.UI_TEXT_EDITOR_NUMBERED)
+    click("URL")
+    assert_equal("Original\n- Keep this item\n1. https://", saved)
+    local lastChanges = changes
+    click(dibs.L.UI_TEXT_EDITOR_PREVIEW)
+    assert_not_nil(findText(parent, saved))
+    assert_equal(lastChanges, changes)
+    assert_equal(before, #dibs.Ledger.GetAllTransactions())
+  end)
+
+  it("uses native insertion at the cursor and receives the resulting text once", function()
+    local dibs = setup()
+    local shell = dibs.AceGUI.CreateWindow("Native text editor", 900, 600)
+    local parent = dibs.AceGUI.Create(shell, "SimpleGroup", shell.window)
+    local saved, changes
+    changes = 0
+    local editor = dibs.AceGUI.AddPlainTextEditor(shell, parent, "Rules", "Start End", function(value)
+      saved, changes = value, changes + 1
+    end, 600, 100)
+    editor.editbox = {
+      SetFocus = function() end,
+      Insert = function(_, value)
+        editor.callbacks.OnTextChanged(editor, "OnTextChanged", "Start " .. value .. "End")
+      end,
+    }
+    local url = assert(findText(parent, "URL"))
+    url.callbacks.OnClick(url, "OnClick")
+    assert_equal("Start https://End", saved)
+    assert_equal(1, changes)
+    local preview = assert(findText(parent, dibs.L.UI_TEXT_EDITOR_PREVIEW))
+    preview.callbacks.OnClick(preview, "OnClick")
+    assert_not_nil(findText(parent, saved))
+    assert_equal(1, changes)
+  end)
+
+  it("mounts nested tabs in the requested parent and preserves window defaults", function()
+    local dibs = setup()
+    local shell = dibs.AceGUI.CreateWindow("Tabs", 900, 600)
+    local parent = dibs.AceGUI.Create(shell, "SimpleGroup", shell.window)
+    local selected
+    local tabs = {
+      { text = "First", value = "first", description = "First help" },
+      { text = "Second", value = "second", description = "Second help" },
+    }
+    local group = dibs.AceGUI.AddTabs(shell, tabs, function(value) selected = value end, parent, "first")
+    assert_equal(parent, group.parent)
+    assert_equal("first", group.selected)
+    assert_nil(selected)
+    group:SelectTab("second")
+    assert_equal("second", selected)
+
+    local previousTooltip = GameTooltip
+    local tooltip = {}
+    function tooltip:SetOwner(owner) self.owner = owner end
+    function tooltip:SetText(text) self.title = text end
+    function tooltip:AddLine(text) self.description = text end
+    function tooltip:Show() self.visible = true end
+    function tooltip:Hide() self.visible = false end
+    GameTooltip = tooltip
+    local tabFrame = CreateFrame("Frame")
+    group.callbacks.OnTabEnter(group, "OnTabEnter", "second", tabFrame)
+    assert_equal(tabFrame, tooltip.owner)
+    assert_equal("Second", tooltip.title)
+    assert_equal("Second help", tooltip.description)
+    assert_true(tooltip.visible)
+    group.callbacks.OnTabLeave(group, "OnTabLeave", "second", tabFrame)
+    assert_false(tooltip.visible)
+    GameTooltip = previousTooltip
+
+    local legacy = dibs.AceGUI.AddTabs(shell, tabs, function(value) selected = value end)
+    assert_equal(shell.window, legacy.parent)
+    legacy:SelectTab("first")
+    assert_equal("first", selected)
+    assert_true(legacy.fullHeight)
+    assert_nil(group.fullHeight)
+  end)
+
+  it("fits a nested category viewport between its measured top and the window footer", function()
+    local dibs = setup()
+    local shell = dibs.AceGUI.CreateWindow("Fit", 900, 600)
+    local parent = dibs.AceGUI.Create(shell, "SimpleGroup", shell.window)
+    local group = dibs.AceGUI.AddTabs(shell, { { text = "One", value = "one" } }, function() end, parent, "one")
+    local scroll = dibs.AceGUI.AddScrollableList(shell, group, 600, 320)
+    assert_equal("function", type(scroll._dibsViewportUpdater))
+    -- Unmeasurable frames keep the estimated height.
+    local estimated = scroll.height
+    assert_false(dibs.AceGUI.FitScrollToWindow(shell, scroll))
+    assert_equal(estimated, scroll.height)
+    local top, bottom = 480, 40
+    scroll.frame.GetTop = function() return top end
+    shell.frame.GetBottom = function() return bottom end
+    assert_true(dibs.AceGUI.FitScrollToWindow(shell, scroll))
+    assert_equal(380, scroll.height)
+    top = 120
+    scroll._dibsViewportUpdater()
+    assert_equal(120, scroll.height)
+    shell._dibsActive = false
+    top = 480
+    assert_false(dibs.AceGUI.FitScrollToWindow(shell, scroll))
+    assert_equal(120, scroll.height)
+  end)
+
+  it("keeps a rebuilt page scroll position only for the same page key", function()
+    local dibs = setup()
+    local function scrollFrame()
+      return { type = "ScrollFrame", SetStatusTable = function(self, status) self.status = status end }
+    end
+    local owner = {}
+    local first = scrollFrame()
+    assert_true(dibs.AceGUI.KeepScrollPosition(first, owner, "season|1|configuration"))
+    first.status.offset, first.status.scrollvalue = 240, 400
+    local rebuilt = scrollFrame()
+    assert_true(dibs.AceGUI.KeepScrollPosition(rebuilt, owner, "season|1|configuration"))
+    assert_true(rebuilt.status == first.status)
+    assert_equal(240, rebuilt.status.offset)
+    local otherTab = scrollFrame()
+    assert_true(dibs.AceGUI.KeepScrollPosition(otherTab, owner, "season|1|calendar"))
+    assert_false(otherTab.status == first.status)
+    assert_nil(otherTab.status.offset)
+    assert_false(dibs.AceGUI.KeepScrollPosition({ type = "SimpleGroup" }, owner, "plain-group"))
+  end)
+
   it("mounts Dashboard immediately when opened directly", function()
     local dibs = setup()
     local frame = dibs.OfficerUI.CreateWindow("overview")
@@ -317,6 +652,7 @@ describe("Retail Officer navigation lifecycle", function()
   it("mounts the first page after leaving Announcements without stale route controls", function()
     local dibs = setup()
     local frame = dibs.OfficerUI.CreateWindow("announcements")
+    frame.announcementTabs:SelectTab("channels")
     assert_true(containsText(frame.contentHost, "Public pre-dib announce channel"))
     frame.SelectTab("history")
     assert_true(containsText(frame.contentHost, "Target season"))

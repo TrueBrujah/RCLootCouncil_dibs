@@ -42,7 +42,7 @@
       },
       "source": {
         "file": "src/modules/Installation.lua",
-        "line": 155,
+        "line": 354,
         "symbol": "Installation.GetStatus"
       }
     },
@@ -128,7 +128,7 @@
       },
       "source": {
         "file": "src/modules/Installation.lua",
-        "line": 463,
+        "line": 489,
         "symbol": "Installation.Initialize"
       }
     },
@@ -350,7 +350,7 @@
       },
       "source": {
         "file": "src/ui/OfficerUI.lua",
-        "line": 1584,
+        "line": 1583,
         "symbol": "Dibs.OfficerUI.GetEligibilityProjection"
       }
     },
@@ -523,7 +523,7 @@
       },
       "source": {
         "file": "src/ui/PlayerUI.lua",
-        "line": 1061,
+        "line": 1045,
         "symbol": "Dibs.PlayerUI.GetStatusPresentation"
       }
     },
@@ -918,7 +918,7 @@
       },
       "source": {
         "file": "src/modules/Installation.lua",
-        "line": 346,
+        "line": 372,
         "symbol": "Installation.GetReconciliationView"
       }
     },
@@ -1219,7 +1219,7 @@
       },
       "source": {
         "file": "src/modules/SyncV2.lua",
-        "line": 4156,
+        "line": 4148,
         "symbol": "Sync.RequestResync"
       }
     },

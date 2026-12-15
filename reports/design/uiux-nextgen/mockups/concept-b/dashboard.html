@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Concept B · Dashboard (Prepare) — Dibs</title>
+<meta name="viewport" content="width=1280">
+<link rel="stylesheet" href="style.css">
+<!-- Concept B prototype. Synthetic data only (mockups/_shared/sample-data.md). JS is optional: the static state is complete. -->
+</head>
+<body>
+<div class="stage">
+
+  <div class="proto">
+    <span>Concept B · prototype (HTML/CSS is for concept evaluation only — not the addon technology)</span>
+    <nav aria-label="Prototype pages">
+      <a href="dashboard.html" aria-current="page">Dashboard</a>
+      <a href="dibs-admin.html">DIBS Administration</a>
+      <a href="guild-rules.html">Guild Rules</a>
+      <a href="states.html">States</a>
+      <span class="sep"></span>
+      <a href="../index.html">Index</a>
+    </nav>
+  </div>
+
+  <div class="window" role="application" aria-label="Dibs — Prepare">
+
+    <header class="topbar">
+      <div class="brand">
+        <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M9 1.5l6.5 3.75v7.5L9 16.5l-6.5-3.75v-7.5z" fill="none" stroke="#3fb8af" stroke-width="1.6"/><circle cx="9" cy="9" r="2.2" fill="#3fb8af"/></svg>
+        Dibs
+      </div>
+      <nav class="modes" aria-label="Modes">
+        <a class="mode" href="dashboard.html" aria-current="page"><span data-label="Prepare">Prepare</span><span class="badge" title="13 Inbox items">13</span></a>
+        <a class="mode" href="#" title="Run — not part of this prototype"><span data-label="Run">Run</span></a>
+        <a class="mode" href="dibs-admin.html"><span data-label="Review">Review</span></a>
+        <a class="mode" href="guild-rules.html"><span data-label="Govern">Govern</span></a>
+        <a class="mode" href="#" title="Maintain — not part of this prototype"><span data-label="Maintain">Maintain</span></a>
+      </nav>
+      <div class="ctxbar">
+        <button class="select" type="button" aria-label="Season and ledger">Season 1 · Primary (Active) <span class="caret">▾</span></button>
+        <a class="chip chip--bad chip--lg" href="dashboard.html" title="Open the blocking item"><span class="g">✕</span>1 blocking</a>
+        <button class="winclose" type="button" aria-label="Close"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 1.5l9 9M10.5 1.5l-9 9" stroke="currentColor" stroke-width="1.5" fill="none"/></svg></button>
+      </div>
+    </header>
+
+    <div class="body body--dash">
+
+      <!-- LEFT · Inbox -->
+      <nav class="pane pane--list" aria-label="Inbox">
+        <div class="pane-head"><h2>Inbox</h2><span class="muted">13 items · by severity</span></div>
+        <div class="scroll" id="inbox">
+
+          <section class="sev sev--bad" aria-label="Blocking">
+            <h3 class="sev-h"><span class="g">✕</span>Blocking<span class="n">1</span></h3>
+            <ul><li><button class="item" type="button" data-key="rank" aria-pressed="true"><span class="t">Rank Rules not published</span></button></li></ul>
+          </section>
+
+          <details class="sev sev--decide" open>
+            <summary><span class="g">◆</span>Needs a decision<span class="n">10</span></summary>
+            <details class="sub" open>
+              <summary>Pre-Dibs to confirm<span class="n">5</span></summary>
+              <ul>
+                <li><button class="item" type="button" data-key="helm" aria-pressed="false"><span class="t">Radiant Vanguard Helm</span><span class="m">2 pending</span></button></li>
+                <li><button class="item" type="button" data-key="edge" aria-pressed="false"><span class="t">Gloaming Edge · Brisa</span><span class="m">1 pending</span></button></li>
+                <li><button class="item" type="button" data-key="vest" aria-pressed="false"><span class="t">Voidcaller's Vestments · Jorun +1</span><span class="m">2 pending</span></button></li>
+              </ul>
+            </details>
+            <details class="sub" open>
+              <summary>Awards to confirm<span class="n">2</span></summary>
+              <ul>
+                <li><button class="item" type="button" data-key="award1" aria-pressed="false"><span class="t">Hallowe · Gloaming Edge</span><span class="m">RC-0431</span></button></li>
+                <li><button class="item" type="button" data-key="award2" aria-pressed="false"><span class="t">Eowyne · Voidcaller's Vestments</span><span class="m">RC-0432</span></button></li>
+              </ul>
+            </details>
+            <details class="sub" open>
+              <summary>Requests (tickets)<span class="n">3</span></summary>
+              <ul>
+                <li><button class="item" type="button" data-key="t1042" aria-pressed="false"><span class="t">Dunmar · Wrong item recorded</span><span class="m">2 h</span></button></li>
+                <li><button class="item" type="button" data-key="t1041" aria-pressed="false"><span class="t">Garnet · Missing award</span><span class="m">5 h</span></button></li>
+                <li><button class="item" type="button" data-key="t1039" aria-pressed="false"><span class="t">Kestrel · Balance question</span><span class="m">1 d</span></button></li>
+              </ul>
+            </details>
+          </details>
+
+          <section class="sev sev--warn" aria-label="Warning">
+            <h3 class="sev-h"><span class="g">!</span>Warning<span class="n">1</span></h3>
+            <ul><li><button class="item" type="button" data-key="loot" aria-pressed="false"><span class="t">Guild Loot Rules not adopted</span></button></li></ul>
+          </section>
+
+          <section class="sev sev--info" aria-label="Info">
+            <h3 class="sev-h"><span class="g">i</span>Info<span class="n">1</span></h3>
+            <ul><li><button class="item" type="button" data-key="rc" aria-pressed="false"><span class="t">RC Master Looter can't be verified</span></button></li></ul>
+          </section>
+
+        </div>
+      </nav>
+
+      <!-- CENTRE · Session board -->
+      <main class="pane pane--main" aria-label="Session board">
+        <div class="board-head">
+          <h2 class="h-title">Session board</h2>
+          <span class="muted">Tuesday 19:20 · pull in 40 min</span>
+        </div>
+
+        <div class="strip">
+          <div class="kpi"><div class="k">Raid group</div><div class="v"><span class="g t-ok">✓</span>In raid group</div><div class="s">20 members</div></div>
+          <div class="kpi"><div class="k">Readiness checks</div>
+            <div class="v"><span class="num">4/6</span> passed
+              <span class="pips" role="img" aria-label="4 passed, 1 blocking, 1 warning"><span class="pip ok">✓</span><span class="pip ok">✓</span><span class="pip ok">✓</span><span class="pip ok">✓</span><span class="pip bad">✕</span><span class="pip warn">!</span></span></div>
+            <div class="s">1 blocking · 1 warning</div></div>
+          <div class="kpi"><div class="k">Synchronization</div><div class="v"><span class="g t-ok">✓</span>Sync ready</div><div class="s">Peers can exchange updates</div></div>
+          <div class="kpi"><div class="k">Members with the addon online</div><div class="v"><span class="num">4</span> of <span class="num">33</span></div><div class="s">29 will sync when they log in</div></div>
+        </div>
+
+        <div class="sec-head">
+          <h2 class="h-title">Pre-Dibs by encounter</h2>
+          <span class="mode-label">Mode <b>Wild Open</b></span>
+        </div>
+
+        <section class="enc" aria-label="Encounter 1">
+          <div class="enc-h">Encounter 1<span class="n">2 items · 4 Pre-Dibs</span></div>
+          <div class="irow"><div><div class="name">Radiant Vanguard Helm</div><div class="sub2">Heroic · Seraphine confirmed · 2 pending</div></div><div class="req"><b>3</b> requesters</div><div class="stat"><span class="chip chip--ok"><span class="g">✓</span>Confirmed</span></div></div>
+          <div class="irow"><div><div class="name">Gloaming Edge</div><div class="sub2">Heroic · Brisa pending</div></div><div class="req"><b>1</b> requester</div><div class="stat"><span class="chip"><span class="g">◆</span>Pending</span></div></div>
+        </section>
+        <section class="enc" aria-label="Encounter 2">
+          <div class="enc-h">Encounter 2<span class="n">1 item · 2 Pre-Dibs</span></div>
+          <div class="irow"><div><div class="name">Voidcaller's Vestments</div><div class="sub2">Heroic · Jorun (queued) +1 pending</div></div><div class="req"><b>2</b> requesters</div><div class="stat"><span class="chip"><span class="g">◆</span>Pending</span></div></div>
+        </section>
+        <section class="enc" aria-label="Encounter 3">
+          <div class="enc-h">Encounter 3<span class="n">1 item · 0 Pre-Dibs</span></div>
+          <div class="irow"><div><div class="name">Seal of the Lantern-Warden</div><div class="sub2">Mythic · nobody has asked yet</div></div><div class="req"><b>0</b> requesters</div><div class="stat"><span class="chip chip--off"><span class="g">○</span>No requests</span></div></div>
+        </section>
+      </main>
+
+      <!-- RIGHT · Context panel (the single elevated surface) -->
+      <aside class="pane pane--ctx" aria-label="Context" aria-live="polite">
+        <div class="ctx-body" id="ctx">
+          <div class="ctx-kicker"><span class="chip chip--bad"><span class="g">✕</span>Blocking</span><span class="muted">Readiness check</span></div>
+          <h2 class="ctx-title">Rank Rules not published</h2>
+          <p class="ctx-sub">Season 1 · Ledger Primary</p>
+          <div class="ctx-sec"><h3>What DIBS checked</h3><p>Whether Season 1 has published Rank Rules. Only a draft saved on this computer exists, so other officers' clients cannot use it yet.</p></div>
+          <div class="ctx-sec"><h3>Impact</h3><p>Automatic Dibs can't be reconciled: 27 players are waiting for their allocation and “Reconcile all” stays unavailable.</p></div>
+          <div class="ctx-sec"><h3>Next step</h3><p>Review the draft in Guild Rules, then ask the Guild Master to publish it.</p></div>
+          <p class="who"><b>Who can fix:</b> the Guild Master or an Officer can edit the rules; only the Guild Master can publish them.</p>
+          <div class="ctx-actions">
+            <a class="btn btn--primary" href="guild-rules.html">Open Rank Rules</a>
+            <span class="btn-wrap"><button class="btn" type="button" disabled><span class="g">○</span>Publish Rank Rules</button><span class="btn-note">Guild Master only</span></span>
+          </div>
+          <details class="tech">
+            <summary>Show technical details</summary>
+            <dl><dt>Check</dt><dd>Rank Rules not published to SEASON_CATALOG</dd><dt>Blocked action</dt><dd>RECONCILIATION_UNAVAILABLE</dd><dt>Catalog revision</dt><dd>0</dd></dl>
+          </details>
+        </div>
+      </aside>
+    </div>
+
+    <footer class="footer">
+      <span class="status">Maelor · Officer · Ledger Primary · v0.8.10</span>
+      <span class="spacer"></span>
+      <button class="btn btn--sm btn--outline" type="button">Run readiness check</button>
+    </footer>
+  </div>
+</div>
+
+<script>
+/* Optional: selecting an Inbox row swaps the context panel. Static HTML above already shows the default (Blocking) state. */
+(function () {
+  var SEV = {
+    bad:  ['chip--bad', '✕', 'Blocking'],
+    warn: ['chip--warn', '!', 'Warning'],
+    info: ['chip--info', 'i', 'Info'],
+    ask:  ['', '◆', 'Needs a decision']
+  };
+  function pre(title, sub, checked, impact, next, tech) {
+    return { sev: 'ask', kicker: 'Pre-Dib', title: title, sub: sub, checked: checked, impact: impact, next: next,
+      who: 'Officers and the Guild Master can confirm or decline Pre-Dibs.', primary: ['Review Pre-Dibs', 'dibs-admin.html'], tech: tech };
+  }
+  function award(who, item, ref) {
+    return { sev: 'ask', kicker: 'Award', title: who + ' · ' + item, sub: 'Award ' + ref + ' · proposed by Maelor',
+      checked: 'An award recorded through RCLootCouncil is waiting for your confirmation. Dibs only records the result; it never changes RCLootCouncil.',
+      impact: 'The ledger is not updated until the award is confirmed.',
+      next: 'Check the item and the recipient, then confirm or reject the proposal.',
+      who: '<b>Submitted by:</b> Maelor (you).', primary: ['Review award', 'dibs-admin.html'], tech: [['Award reference', ref], ['Submitted by', 'Maelor']] };
+  }
+  function ticket(id, who, cat, status, age) {
+    return { sev: 'ask', kicker: 'Request', title: who + ' · ' + cat, sub: 'Request ' + id + ' · ' + status + ' · ' + age,
+      checked: who + ' opened a request (“' + cat + '”). Its current status is “' + status + '”.',
+      impact: 'The request stays open and ' + who + ' sees no answer until an officer responds.',
+      next: 'Open the request, answer ' + who + ' or ask for the missing details, then resolve or close it.',
+      who: 'Officers and the Guild Master can answer requests.', primary: ['Open request', 'dibs-admin.html'], tech: [['Request', id], ['Status', status]] };
+  }
+  var DATA = {
+    rank: { sev: 'bad', kicker: 'Readiness check', title: 'Rank Rules not published', sub: 'Season 1 · Ledger Primary',
+      checked: 'Whether Season 1 has published Rank Rules. Only a draft saved on this computer exists, so other officers\' clients cannot use it yet.',
+      impact: 'Automatic Dibs can\'t be reconciled: 27 players are waiting for their allocation and “Reconcile all” stays unavailable.',
+      next: 'Review the draft in Guild Rules, then ask the Guild Master to publish it.',
+      who: '<b>Who can fix:</b> the Guild Master or an Officer can edit the rules; only the Guild Master can publish them.',
+      primary: ['Open Rank Rules', 'guild-rules.html'], gm: 'Publish Rank Rules',
+      tech: [['Check', 'Rank Rules not published to SEASON_CATALOG'], ['Blocked action', 'RECONCILIATION_UNAVAILABLE'], ['Catalog revision', '0']] },
+    helm: pre('Radiant Vanguard Helm · 2 pending', 'Encounter 1 · Heroic · Wild Open',
+      'Three players asked to reserve this item before the pull. Seraphine\'s request is already confirmed; two are still pending.',
+      'Until you confirm them, the pending requests are not reserved.', 'Review the two pending requests and confirm or decline each one.', [['Mode', 'Wild Open'], ['Requests', '3 (1 confirmed)']]),
+    edge: pre('Gloaming Edge · Brisa', 'Encounter 1 · Heroic · requested 11-02 18:22',
+      'Brisa asked to reserve Gloaming Edge. The request reached the guild (Delivered).',
+      'Until you confirm it, Brisa\'s request stays Pending.', 'Confirm or decline Brisa\'s Pre-Dib.', [['Request', 'Brisa · Pending'], ['Sync', 'Delivered']]),
+    vest: pre('Voidcaller\'s Vestments · Jorun +1', 'Encounter 2 · Heroic · requested 11-02 17:55',
+      'Jorun and one more player asked to reserve this item. Jorun\'s request is still queued and will be delivered at the next sync.',
+      'Queued requests may take a moment to appear for other officers.', 'Confirm or decline once both requests are visible.', [['Request', 'Jorun · Pending'], ['Sync', 'Queued']]),
+    award1: award('Hallowe', 'Gloaming Edge', 'RC-0431'),
+    award2: award('Eowyne', 'Voidcaller\'s Vestments', 'RC-0432'),
+    t1042: ticket('R-1042', 'Dunmar', 'Wrong item recorded', 'Need information', '2 h'),
+    t1041: ticket('R-1041', 'Garnet', 'Missing award', 'Open', '5 h'),
+    t1039: ticket('R-1039', 'Kestrel', 'Balance question', 'Under review', '1 day'),
+    loot: { sev: 'warn', kicker: 'Setup check', title: 'Guild Loot Rules not adopted', sub: 'Season 1 · Ledger Primary',
+      checked: 'Whether the guild adopted a Loot Rules policy for item families such as tokens, mounts and pets.',
+      impact: 'Item eligibility advice isn\'t backed by an adopted guild policy. This does not block tonight\'s raid.',
+      next: 'Review the Loot Rules draft and ask the Guild Master to adopt it.',
+      who: '<b>Who can fix:</b> the Guild Master or an Officer can edit; only the Guild Master can adopt.',
+      primary: ['Open Loot Rules', 'guild-rules.html'], gm: 'Adopt Loot Rules', tech: [['Policy', 'Not adopted']] },
+    rc: { sev: 'info', kicker: 'Integration', title: 'RC Master Looter can\'t be verified', sub: 'RCLootCouncil · loaded, limited',
+      checked: 'Whether the RCLootCouncil master looter can be confirmed as the person who awards loot.',
+      impact: 'Live awards can\'t be validated against RCLootCouncil. Dibs accounting does not depend on RCLootCouncil.',
+      next: 'Make sure the master looter is in the group with RCLootCouncil loaded, then run the readiness check again.',
+      who: '<b>Who can fix:</b> anyone in the raid group; no rule change is needed.',
+      primary: ['Run readiness check', '#'], tech: [['Check', 'RC_MASTER_LOOTER_UNVERIFIABLE']] }
+  };
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function render(d) {
+    var s = SEV[d.sev], who = d.who.indexOf('<b>') === 0 ? d.who : '<b>Who can fix:</b> ' + esc(d.who);
+    var tech = d.tech.map(function (r) { return '<dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd>'; }).join('');
+    var gm = d.gm ? '<span class="btn-wrap"><button class="btn" type="button" disabled><span class="g">○</span>' + esc(d.gm) + '</button><span class="btn-note">Guild Master only</span></span>' : '';
+    return '<div class="ctx-kicker"><span class="chip ' + s[0] + '"><span class="g">' + s[1] + '</span>' + s[2] + '</span><span class="muted">' + esc(d.kicker) + '</span></div>' +
+      '<h2 class="ctx-title">' + esc(d.title) + '</h2><p class="ctx-sub">' + esc(d.sub) + '</p>' +
+      '<div class="ctx-sec"><h3>What DIBS checked</h3><p>' + esc(d.checked) + '</p></div>' +
+      '<div class="ctx-sec"><h3>Impact</h3><p>' + esc(d.impact) + '</p></div>' +
+      '<div class="ctx-sec"><h3>Next step</h3><p>' + esc(d.next) + '</p></div>' +
+      '<p class="who">' + who + '</p>' +
+      '<div class="ctx-actions"><a class="btn btn--primary" href="' + d.primary[1] + '">' + esc(d.primary[0]) + '</a>' + gm + '</div>' +
+      '<details class="tech"><summary>Show technical details</summary><dl>' + tech + '</dl></details>';
+  }
+  var ctx = document.getElementById('ctx');
+  document.getElementById('inbox').addEventListener('click', function (e) {
+    var b = e.target.closest('.item'); if (!b) return;
+    document.querySelectorAll('#inbox .item').forEach(function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
+    ctx.innerHTML = render(DATA[b.dataset.key]);
+    ctx.classList.remove('is-swapped'); void ctx.offsetWidth; ctx.classList.add('is-swapped');
+  });
+})();
+</script>
+</body>
+</html>

@@ -205,6 +205,239 @@ local function captureFollower(follower, world)
     follower.dibs.GetCurrentSeasonId(), "guild-primary")
 end
 
+local function newProposalRelayCase()
+  local world = newWorld()
+  local coordinator = world:Load("Coordinator-Realm")
+  local dibs = coordinator.dibs
+  local seasonId = dibs.GetCurrentSeasonId()
+  local original = assert(dibs.Ledger.AddTransaction(fixtures.transaction(coordinator.name, seasonId, {
+    transactionId = "rf0012-proposal-relay-original",
+  }), "guild-primary"))
+  local request = assert(dibs.Disputes.CreateReport({
+    category = "wrong_item_player",
+    transactionRef = original.transactionId,
+    note = "RF-0012 proposal relay",
+  }))
+  world:ActivateV2()
+  local savedVariables = world:Snapshot(coordinator)
+  local officer = world:Load("Officer-Realm", savedVariables)
+  local player = world:Load("Player-Realm", savedVariables)
+  world:TakePackets()
+  return world, coordinator, officer, player, original, request, seasonId
+end
+
+local function operationProposalIntent(client, world, original, request, seasonId)
+  local dibs = client.dibs
+  local guildKey = dibs.GetGuildKey()
+  local ledgerId = "guild-primary"
+  local evidenceId = request.evidence[1].evidenceId or false
+  local recipient = assert(dibs.Identity.CreateSnapshot(world.names[2]))
+  return {
+    schemaVersion = 1,
+    guildKey = guildKey,
+    ledgerId = ledgerId,
+    operationType = "DISPUTE_TARGET_TRANSFER",
+    requestId = request.requestId,
+    requestRevision = request.revision,
+    evidenceId = evidenceId,
+    originalTransactionId = original.transactionId,
+    actor = assert(dibs.Identity.CreateSnapshot(client.name)),
+    reason = "RF-0012 proposal relay",
+    timestamp = 1700000000,
+    signedEntries = {
+      {
+        guildKey = guildKey,
+        ledgerId = ledgerId,
+        memberKey = original.memberKey,
+        seasonId = seasonId,
+        actionType = "DIB_ADMIN_ADJUSTMENT",
+        quantityDelta = 1,
+        evidenceId = evidenceId,
+        originalTransactionId = original.transactionId,
+        requestId = request.requestId,
+        requestRevision = request.revision,
+      },
+      {
+        guildKey = guildKey,
+        ledgerId = ledgerId,
+        memberKey = recipient.memberKey,
+        seasonId = seasonId,
+        actionType = "DIB_ADMIN_ADJUSTMENT",
+        quantityDelta = -1,
+        evidenceId = evidenceId,
+        originalTransactionId = original.transactionId,
+        requestId = request.requestId,
+        requestRevision = request.revision,
+      },
+    },
+  }
+end
+
+local function createOperationProposal(client, world, original, request, seasonId)
+  local proposal, reason = client.dibs.Governance.CreateDisputeOperationProposal(
+    operationProposalIntent(client, world, original, request, seasonId))
+  assert_not_nil(proposal, tostring(reason))
+  assert_equal("LEDGER_OPERATION_PROPOSAL", proposal.recordClass)
+  assert_equal("PENDING", proposal.status)
+  return proposal
+end
+
+local function openProposalRelayGate(world, clientsToEnable)
+  for _, client in ipairs(clientsToEnable) do
+    openOperationTransportGate(client.dibs)
+  end
+  for _, client in ipairs(clientsToEnable) do
+    assert_true(client.dibs.Sync.Send({ type = "HELLO" }, "GUILD"))
+  end
+  assert_true(world:Pump() > 0, "proposal relay peers did not exchange their protocol capabilities")
+  world:TakePackets()
+  world.deliveries = {}
+end
+
+local function proposalIsolationState(dibs)
+  local db = dibs.GetDB()
+  return {
+    ledgers = clients.DeepCopy(db.ledgers or {}),
+    legacyLedger = clients.DeepCopy(db.ledger or {}),
+    disputes = clients.DeepCopy(db.disputes or {}),
+    awardProposals = clients.DeepCopy(dibs.Governance.GetAwardProposals()),
+    awardReservations = clients.DeepCopy(db.sync and db.sync.v2 and db.sync.v2.awardReservations or {}),
+  }
+end
+
+local function assertSameImmutableProposal(expected, actual)
+  assert_not_nil(actual, "the coordinator did not store the operation proposal")
+  assert_equal(expected.recordClass, actual.recordClass)
+  assert_equal(expected.proposalId, actual.proposalId)
+  assert_equal(expected.intentHash, actual.intentHash)
+  assert_true(clients.DeepEqual(expected.intentContent, actual.intentContent),
+    "proposal intent changed during relay")
+  assert_true(clients.DeepEqual(expected.operation, actual.operation),
+    "immutable operation content or generated IDs changed during relay")
+  assert_equal(expected.ledgerEpoch, actual.ledgerEpoch)
+  assert_equal(expected.coordinator.memberKey, actual.coordinator.memberKey)
+  for index, entry in ipairs(expected.operation.signedEntries) do
+    local received = actual.operation.signedEntries[index]
+    assert_not_nil(received)
+    assert_equal(entry.operationId, received.operationId)
+    assert_equal(entry.entryIndex, received.entryIndex)
+    assert_equal(entry.transactionId, received.transactionId)
+  end
+end
+
+local function sendOperationProposal(client, proposal, coordinatorName)
+  local sync = client.dibs.Sync
+  return sync.SendDetail("LEDGER_OPERATION_PROPOSAL", proposal.proposalId, 1,
+    sync.CalculateContentHash(proposal), proposal, coordinatorName)
+end
+
+local function assertQueuedOperationProposalAck(world, sender, coordinatorName, proposal)
+  local packets = world:TakePackets()
+  local acknowledgement
+  for _, packet in ipairs(packets) do
+    local message = assert(sender.dibs.Ace3.Deserialize(packet.payload))
+    if message.type == "LEDGER_OPERATION_PROPOSAL_ACK" then
+      assert_equal(coordinatorName, packet.sender)
+      assert_equal("WHISPER", packet.channel)
+      assert_equal(sender.name:gsub("%s+", ""), packet.target)
+      assert_equal(proposal.proposalId, message.proposalId)
+      acknowledgement = message
+    end
+    world.packets[#world.packets + 1] = packet
+  end
+  assert_not_nil(acknowledgement, "the coordinator did not send a typed proposal ACK")
+  return acknowledgement
+end
+
+local function submitPublicTargetCorrection(client, request, playerName)
+  return client.dibs.Disputes.CorrectTarget(request.requestId, {
+    confirmed = true,
+    reason = "RF-0012 public proposal relay",
+    playerName = playerName,
+    expectedRevision = request.revision,
+  }, client.name)
+end
+
+local function publicPendingProposal(client, requestId)
+  local matches = {}
+  for _, proposal in ipairs(client.dibs.Governance.GetDisputeOperationProposals()) do
+    if proposal.operation and proposal.operation.requestId == requestId then
+      matches[#matches + 1] = proposal
+    end
+  end
+  assert_equal(1, #matches, "the public submission did not create exactly one operation proposal")
+  return matches[1]
+end
+
+local function operationProposalTransfers(client, packets, coordinatorName)
+  local transfers = {}
+  for _, packet in ipairs(packets) do
+    local message = assert(client.dibs.Ace3.Deserialize(packet.payload))
+    if message.type == "TRANSFER_BEGIN" and message.entityType == "LEDGER_OPERATION_PROPOSAL" then
+      assert_equal("WHISPER", packet.channel)
+      assert_equal(coordinatorName:gsub("%s+", ""), packet.target)
+      assert_nil(transfers[message.transferId], "a proposal retry reused an in-flight transfer ID")
+      transfers[message.transferId] = {
+        begin = message,
+        beginPacket = packet,
+        chunks = {},
+      }
+    elseif message.type == "TRANSFER_CHUNK" and transfers[message.transferId] then
+      local transfer = transfers[message.transferId]
+      assert_equal("WHISPER", packet.channel)
+      assert_equal(coordinatorName:gsub("%s+", ""), packet.target)
+      transfer.chunks[message.chunkIndex] = message.chunk
+    elseif message.type == "TRANSFER_END" and message.entityType == "LEDGER_OPERATION_PROPOSAL" then
+      local transfer = transfers[message.transferId]
+      assert_not_nil(transfer, "a proposal transfer ended without a begin frame")
+      assert_equal("WHISPER", packet.channel)
+      assert_equal(coordinatorName:gsub("%s+", ""), packet.target)
+      transfer.finish = message
+      transfer.finishPacket = packet
+    end
+  end
+
+  local result = {}
+  for _, transfer in pairs(transfers) do
+    assert_not_nil(transfer.finish, "a proposal transfer has no end frame")
+    local chunks = {}
+    for index = 1, transfer.begin.chunkCount do
+      assert_not_nil(transfer.chunks[index], "a proposal transfer is missing a serialized chunk")
+      chunks[index] = transfer.chunks[index]
+    end
+    transfer.serializedPayload = table.concat(chunks)
+    transfer.proposal = assert(client.dibs.Ace3.Deserialize(transfer.serializedPayload))
+    assert_equal(transfer.begin.entityId, transfer.proposal.proposalId)
+    assert_equal(transfer.begin.contentHash, client.dibs.Sync.CalculateContentHash(transfer.proposal))
+    result[#result + 1] = transfer
+  end
+  return result
+end
+
+local function advanceFakeTime(client, seconds)
+  for _ = 1, seconds do client.env.time() end
+end
+
+local function rewriteProposalTransferPackets(client, packets, rewrite)
+  for _, packet in ipairs(packets) do
+    local message = assert(client.dibs.Ace3.Deserialize(packet.payload))
+    rewrite(message)
+    packet.payload = client.dibs.Ace3.Serialize(message)
+  end
+end
+
+local function assertProposalTransferRejected(world, coordinator, sender, description)
+  assert_true(world:DeliverOnce() > 0, description .. " was not received")
+  local rejected = false
+  for _, delivery in ipairs(world.deliveries) do
+    if delivery.sender == sender.name and delivery.receiver == coordinator.name
+      and delivery.accepted ~= true then
+      rejected = true
+    end
+  end
+  assert_true(rejected, description .. " was accepted by the coordinator")
+end
+
 describe("RF-0012 SyncV2 canonical operation protocol", function()
   for _, cutAfterRows in ipairs({ 0, 1, 2 }) do
     it("recovers a serialized receiver interruption after " .. cutAfterRows .. " projected rows without double application", function()
@@ -962,5 +1195,456 @@ describe("RF-0012 SyncV2 canonical operation protocol", function()
     assert_equal(true, begin.protocol.capabilities.ledgerOperationCommit)
     assert_equal(1, begin.protocol.operationProtocolVersion)
     assert_equal(1, begin.protocol.operationSchemaVersion)
+  end)
+end)
+
+describe("RF-0012 typed dispute-operation proposal relay", function()
+  it("keeps a proposal local while the shared default-off gate is closed", function()
+    local world, coordinator, officer, _, original, request, seasonId = newProposalRelayCase()
+    openProposalRelayGate(world, { coordinator, officer })
+    local proposal = createOperationProposal(officer, world, original, request, seasonId)
+
+    coordinator.dibs.CANONICAL_OPERATIONS_RELEASE_ENABLED = false
+    officer.dibs.CANONICAL_OPERATIONS_RELEASE_ENABLED = false
+    assert_false(coordinator.dibs.Ledger.IsDisputeOperationTransportEnabled())
+    assert_false(officer.dibs.Ledger.IsDisputeOperationTransportEnabled())
+
+    local coordinatorBefore = proposalIsolationState(coordinator.dibs)
+    local officerBefore = proposalIsolationState(officer.dibs)
+    local sent, reason = sendOperationProposal(officer, proposal, coordinator.name)
+    assert_false(sent == true, "the default-off operation gate allowed a proposal relay")
+    assert_true(reason ~= "UNSUPPORTED_ENTITY", "the typed operation proposal route is not implemented")
+    assert_equal(0, #world.packets, "the default-off proposal was put on the wire")
+    assert_nil(coordinator.dibs.Governance.GetDisputeOperationProposal(proposal.proposalId))
+    assert_true(clients.DeepEqual(coordinatorBefore, proposalIsolationState(coordinator.dibs)))
+    assert_true(clients.DeepEqual(officerBefore, proposalIsolationState(officer.dibs)))
+  end)
+
+  it("relays, stores, acknowledges, and retries an officer proposal without committing it", function()
+    local world, coordinator, officer, player, original, request, seasonId = newProposalRelayCase()
+    openProposalRelayGate(world, { coordinator, officer, player })
+    local proposal = createOperationProposal(officer, world, original, request, seasonId)
+    local immutableProposal = clients.DeepCopy(proposal)
+    assert_equal("officer", officer.dibs.Identity.ResolveRosterMember(officer.name).role)
+    assert_true(immutableProposal.operation.actor.memberKey ~= immutableProposal.coordinator.memberKey,
+      "the local proposal was not created by a non-coordinator")
+    assertSameImmutableProposal(immutableProposal,
+      officer.dibs.Governance.GetDisputeOperationProposal(proposal.proposalId))
+    assert_nil(coordinator.dibs.Governance.GetDisputeOperationProposal(proposal.proposalId))
+    local officerBefore = proposalIsolationState(officer.dibs)
+    local coordinatorBefore = proposalIsolationState(coordinator.dibs)
+
+    local sent, reason = sendOperationProposal(officer, immutableProposal, coordinator.name)
+    assert_true(sent, tostring(reason))
+    assert_true(#world.packets > 0, "the operation proposal was not serialized")
+    for _, packet in ipairs(world.packets) do
+      assert_equal("WHISPER", packet.channel)
+      assert_equal(coordinator.name:gsub("%s+", ""), packet.target)
+      assert_equal(officer.name, packet.sender)
+    end
+    assert_true(world:DeliverOnce() > 0, "the operation proposal was not delivered")
+
+    local received = coordinator.dibs.Governance.GetDisputeOperationProposal(proposal.proposalId)
+    assertSameImmutableProposal(immutableProposal, received)
+    assert_equal("PENDING", received.status, "proposal receipt was mistaken for coordinator acceptance")
+    assert_equal(1, #coordinator.dibs.Governance.GetDisputeOperationProposals())
+    assert_true(clients.DeepEqual(coordinatorBefore, proposalIsolationState(coordinator.dibs)),
+      "proposal receipt changed accounting or dispute state")
+    assert_true(clients.DeepEqual(officerBefore, proposalIsolationState(officer.dibs)),
+      "proposal relay changed sender accounting or dispute state")
+
+    assertQueuedOperationProposalAck(world, officer, coordinator.name, immutableProposal)
+    assert_true(world:DeliverOnce() > 0, "the proposal ACK was not delivered to its sender")
+    local ackDelivery = world.deliveries[#world.deliveries]
+    assert_equal(coordinator.name, ackDelivery.sender)
+    assert_equal(officer.name, ackDelivery.receiver)
+    assert_true(ackDelivery.accepted, tostring(ackDelivery.reason))
+    assert_true(clients.DeepEqual(coordinatorBefore, proposalIsolationState(coordinator.dibs)),
+      "ACK delivery changed accounting or dispute state")
+    assert_true(clients.DeepEqual(officerBefore, proposalIsolationState(officer.dibs)),
+      "ACK receipt changed accounting or dispute state")
+
+    local storedBeforeRetry = clients.DeepCopy(received)
+    world.deliveries = {}
+    sent, reason = sendOperationProposal(officer, immutableProposal, coordinator.name)
+    assert_true(sent, tostring(reason))
+    assert_true(world:DeliverOnce() > 0, "the exact proposal retry was not delivered")
+    local retried = coordinator.dibs.Governance.GetDisputeOperationProposal(proposal.proposalId)
+    assertSameImmutableProposal(storedBeforeRetry, retried)
+    assert_equal(1, #coordinator.dibs.Governance.GetDisputeOperationProposals(),
+      "an exact proposal retry created another stored proposal")
+    assert_true(clients.DeepEqual(coordinatorBefore, proposalIsolationState(coordinator.dibs)),
+      "an exact proposal retry changed accounting or dispute state")
+    assert_true(clients.DeepEqual(officerBefore, proposalIsolationState(officer.dibs)),
+      "an exact proposal retry changed sender accounting or dispute state")
+    assertQueuedOperationProposalAck(world, officer, coordinator.name, immutableProposal)
+    assert_true(world:DeliverOnce() > 0, "the retry ACK was not delivered to its sender")
+    assert_equal("PENDING",
+      coordinator.dibs.Governance.GetDisputeOperationProposal(proposal.proposalId).status,
+      "a receipt ACK committed the operation proposal")
+    assert_true(clients.DeepEqual(coordinatorBefore, proposalIsolationState(coordinator.dibs)))
+    assert_true(clients.DeepEqual(officerBefore, proposalIsolationState(officer.dibs)))
+  end)
+
+  it("rejects a relayed proposal when the actual sender is not its proposer", function()
+    local world, coordinator, officer, player, original, request, seasonId = newProposalRelayCase()
+    openProposalRelayGate(world, { coordinator, officer, player })
+    local proposal = createOperationProposal(officer, world, original, request, seasonId)
+    local sent, reason = sendOperationProposal(officer, proposal, coordinator.name)
+    assert_true(sent, tostring(reason))
+
+    local playerIdentity = assert(player.dibs.Identity.CreateSnapshot(player.name))
+    local packets = world:TakePackets()
+    assert_true(#packets > 0, "the proposal transfer contained no serialized messages")
+    for _, packet in ipairs(packets) do
+      local message = assert(player.dibs.Ace3.Deserialize(packet.payload))
+      message.senderNameRealm = playerIdentity.displayName
+      message.senderMemberKey = playerIdentity.memberKey
+      packet.sender = player.name
+      packet.payload = player.dibs.Ace3.Serialize(message)
+      world.packets[#world.packets + 1] = packet
+    end
+    local coordinatorBefore = proposalIsolationState(coordinator.dibs)
+    assert_true(world:DeliverOnce() > 0, "the mismatched-sender proposal was not received")
+    local rejected = false
+    for _, delivery in ipairs(world.deliveries) do
+      if delivery.sender == player.name and delivery.receiver == coordinator.name
+        and delivery.accepted ~= true then
+        rejected = true
+      end
+    end
+    assert_true(rejected, "the receiver accepted a proposal whose actual sender did not match its proposer")
+    assert_nil(coordinator.dibs.Governance.GetDisputeOperationProposal(proposal.proposalId),
+      "an unverified sender's proposal was stored")
+    assert_true(clients.DeepEqual(coordinatorBefore, proposalIsolationState(coordinator.dibs)),
+      "a proposal from a mismatched actual sender changed accounting or dispute state")
+    world:Pump()
+  end)
+
+  it("rejects an authorized sender relaying a proposal owned by another proposer", function()
+    local world, coordinator, officer, _, original, request, seasonId = newProposalRelayCase()
+    openProposalRelayGate(world, { coordinator, officer })
+    local coordinatorProposal = createOperationProposal(coordinator, world, original, request, seasonId)
+    local storedBefore = clients.DeepCopy(
+      coordinator.dibs.Governance.GetDisputeOperationProposal(coordinatorProposal.proposalId))
+    local coordinatorBefore = proposalIsolationState(coordinator.dibs)
+
+    local sent, reason = sendOperationProposal(officer, coordinatorProposal, coordinator.name)
+    local rejected = sent ~= true
+    if sent then
+      assert_true(world:DeliverOnce() > 0, "the mismatched-proposer proposal was not delivered")
+      for _, delivery in ipairs(world.deliveries) do
+        if delivery.sender == officer.name and delivery.receiver == coordinator.name
+          and delivery.accepted ~= true then
+          rejected = true
+        end
+      end
+    else
+      assert_true(reason ~= "UNSUPPORTED_ENTITY", "the typed operation proposal route is not implemented")
+      assert_equal(0, #world.packets, "a rejected proposer mismatch left packets queued")
+    end
+    assert_true(rejected, "the sender or receiver accepted a proposal relayed by someone other than its proposer: "
+      .. tostring(reason))
+    assertSameImmutableProposal(storedBefore,
+      coordinator.dibs.Governance.GetDisputeOperationProposal(coordinatorProposal.proposalId))
+    assert_equal(1, #coordinator.dibs.Governance.GetDisputeOperationProposals(),
+      "a mismatched proposer created another stored proposal")
+    assert_true(clients.DeepEqual(coordinatorBefore, proposalIsolationState(coordinator.dibs)),
+      "a mismatched proposer changed accounting or dispute state")
+    world:Pump()
+  end)
+
+  it("blocks proposal exchange with a known capability-incompatible peer", function()
+    local world, coordinator, officer, player, original, request, seasonId = newProposalRelayCase()
+    openProposalRelayGate(world, { coordinator, officer, player })
+    local proposal = createOperationProposal(officer, world, original, request, seasonId)
+
+    coordinator.dibs.CANONICAL_OPERATIONS_RELEASE_ENABLED = false
+    assert_true(coordinator.dibs.Sync.Send({ type = "HELLO" }, "GUILD"))
+    assert_true(world:Pump() > 0, "the coordinator's incompatible capability was not advertised")
+    world:TakePackets()
+    world.deliveries = {}
+
+    local coordinatorBefore = proposalIsolationState(coordinator.dibs)
+    local officerBefore = proposalIsolationState(officer.dibs)
+    local sent, reason = sendOperationProposal(officer, proposal, coordinator.name)
+    assert_false(sent == true, "the officer sent a typed proposal to a known incompatible coordinator")
+    assert_true(reason ~= "UNSUPPORTED_ENTITY", "the typed operation proposal route is not implemented")
+    assert_equal(0, #world.packets, "an incompatible peer caused proposal packets to be queued")
+    assert_nil(coordinator.dibs.Governance.GetDisputeOperationProposal(proposal.proposalId))
+    assert_true(clients.DeepEqual(coordinatorBefore, proposalIsolationState(coordinator.dibs)))
+    assert_true(clients.DeepEqual(officerBefore, proposalIsolationState(officer.dibs)))
+
+    coordinator.dibs.CANONICAL_OPERATIONS_RELEASE_ENABLED = true
+    assert_true(coordinator.dibs.Sync.Send({ type = "HELLO" }, "GUILD"))
+    assert_true(world:Pump() > 0, "the coordinator's compatible capability was not restored")
+    world:TakePackets()
+    world.deliveries = {}
+
+    sent, reason = sendOperationProposal(officer, proposal, coordinator.name)
+    assert_true(sent, tostring(reason))
+    local proposalPackets = world:TakePackets()
+    assert_true(#proposalPackets > 0, "the compatible sender produced no proposal transfer")
+
+    officer.dibs.CANONICAL_OPERATIONS_RELEASE_ENABLED = false
+    assert_true(officer.dibs.Sync.Send({ type = "HELLO" }, "GUILD"))
+    assert_true(world:Pump() > 0, "the officer's incompatible capability was not advertised")
+    world:TakePackets()
+    world.deliveries = {}
+    rewriteProposalTransferPackets(officer, proposalPackets, function(message)
+      message.protocol.capabilities.ledgerOperationCommit = false
+      message.protocol.operationProtocolVersion = nil
+      message.protocol.operationSchemaVersion = nil
+    end)
+    for _, packet in ipairs(proposalPackets) do
+      world.packets[#world.packets + 1] = packet
+    end
+
+    coordinatorBefore = proposalIsolationState(coordinator.dibs)
+    assertProposalTransferRejected(world, coordinator, officer, "proposal from an incompatible peer")
+    assert_nil(coordinator.dibs.Governance.GetDisputeOperationProposal(proposal.proposalId),
+      "the incompatible peer's proposal was stored")
+    assert_true(clients.DeepEqual(coordinatorBefore, proposalIsolationState(coordinator.dibs)),
+      "the incompatible peer changed accounting or dispute state")
+    world:Pump()
+  end)
+
+  it("rejects a proposal whose serialized content hash does not match its payload", function()
+    local world, coordinator, officer, player, original, request, seasonId = newProposalRelayCase()
+    openProposalRelayGate(world, { coordinator, officer, player })
+    local proposal = createOperationProposal(officer, world, original, request, seasonId)
+    local coordinatorBefore = proposalIsolationState(coordinator.dibs)
+    local officerBefore = proposalIsolationState(officer.dibs)
+
+    local sent, reason = sendOperationProposal(officer, proposal, coordinator.name)
+    assert_true(sent, tostring(reason))
+    local packets = world:TakePackets()
+    assert_true(#packets > 0, "the proposal was not serialized")
+    local changedBegin, changedEnd = false, false
+    rewriteProposalTransferPackets(officer, packets, function(message)
+      if message.type == "TRANSFER_BEGIN" then
+        assert_equal("LEDGER_OPERATION_PROPOSAL", message.entityType)
+        message.contentHash = "incorrect-proposal-content-hash"
+        changedBegin = true
+      elseif message.type == "TRANSFER_END" then
+        assert_equal("LEDGER_OPERATION_PROPOSAL", message.entityType)
+        message.contentHash = "incorrect-proposal-content-hash"
+        changedEnd = true
+      end
+    end)
+    assert_true(changedBegin and changedEnd, "the serialized proposal hash metadata was not present")
+    for _, packet in ipairs(packets) do
+      world.packets[#world.packets + 1] = packet
+    end
+
+    assertProposalTransferRejected(world, coordinator, officer, "proposal with an incorrect content hash")
+    assert_nil(coordinator.dibs.Governance.GetDisputeOperationProposal(proposal.proposalId),
+      "a proposal with an incorrect content hash was stored")
+    assert_true(clients.DeepEqual(coordinatorBefore, proposalIsolationState(coordinator.dibs)))
+    assert_true(clients.DeepEqual(officerBefore, proposalIsolationState(officer.dibs)))
+    world:Pump()
+  end)
+
+  it("rejects validly hashed proposals with a wrong ledger scope or stale epoch", function()
+    local world, coordinator, officer, player, original, request, seasonId = newProposalRelayCase()
+    openProposalRelayGate(world, { coordinator, officer, player })
+    local proposal = createOperationProposal(officer, world, original, request, seasonId)
+
+    local function sendAndReject(candidate, description)
+      local coordinatorBefore = proposalIsolationState(coordinator.dibs)
+      local officerBefore = proposalIsolationState(officer.dibs)
+      local sent, reason = sendOperationProposal(officer, candidate, coordinator.name)
+      assert_true(sent, tostring(reason))
+      assert_true(#world.packets > 0, description .. " was not serialized")
+      assertProposalTransferRejected(world, coordinator, officer, description)
+      assert_nil(coordinator.dibs.Governance.GetDisputeOperationProposal(proposal.proposalId),
+        description .. " was stored")
+      assert_true(clients.DeepEqual(coordinatorBefore, proposalIsolationState(coordinator.dibs)),
+        description .. " changed accounting or dispute state")
+      assert_true(clients.DeepEqual(officerBefore, proposalIsolationState(officer.dibs)),
+        description .. " changed proposer accounting or dispute state")
+      world:Pump()
+      world.deliveries = {}
+    end
+
+    local wrongScope = clients.DeepCopy(proposal)
+    wrongScope.operation.ledgerId = "guild-secondary"
+    for _, entry in ipairs(wrongScope.operation.signedEntries) do
+      entry.ledgerId = "guild-secondary"
+    end
+    wrongScope.operation.payloadHash = assert(
+      officer.dibs.Ledger.CalculateDisputeOperationPayloadHash(wrongScope.operation))
+    sendAndReject(wrongScope, "proposal with an invalid operation ledger scope")
+
+    local staleEpoch = clients.DeepCopy(proposal)
+    staleEpoch.ledgerEpoch = staleEpoch.ledgerEpoch - 1
+    sendAndReject(staleEpoch, "proposal from a stale ledger epoch")
+  end)
+
+  it("submits a public correction as a pending proposal and relays it without accounting changes", function()
+    local world, coordinator, officer, player, _, request = newProposalRelayCase()
+    openProposalRelayGate(world, { coordinator, officer, player })
+    local officerBefore = proposalIsolationState(officer.dibs)
+    local coordinatorBefore = proposalIsolationState(coordinator.dibs)
+
+    local result, reason = submitPublicTargetCorrection(officer, request, player.name)
+    local proposal = publicPendingProposal(officer, request.requestId)
+    assert_not_nil(result, tostring(reason))
+    assert_true(result.ok == true, tostring(reason or result.reasonCode))
+    assert_equal("PROPOSED", result.outcome,
+      "the service must report a pending proposal, not accepted accounting")
+    assert_false(result.changedBalance == true, "proposal submission reported a balance change")
+    assert_equal(request.status, result.request.status, "proposal submission resolved the dispute")
+    assert_true(clients.DeepEqual(officerBefore, proposalIsolationState(officer.dibs)),
+      "public proposal submission changed local accounting or dispute state")
+
+    assert_equal("PENDING", proposal.status)
+    local initialPackets = world:TakePackets()
+    local initialTransfers = operationProposalTransfers(officer, initialPackets, coordinator.name)
+    assert_equal(1, #initialTransfers, "public submission did not queue one targeted proposal transfer")
+    assertSameImmutableProposal(proposal, initialTransfers[1].proposal)
+    for _, packet in ipairs(initialPackets) do world.packets[#world.packets + 1] = packet end
+    assert_true(world:DeliverOnce() > 0, "the public proposal was not delivered to its coordinator")
+    assertSameImmutableProposal(proposal,
+      coordinator.dibs.Governance.GetDisputeOperationProposal(proposal.proposalId))
+    assert_true(clients.DeepEqual(coordinatorBefore, proposalIsolationState(coordinator.dibs)),
+      "proposal receipt changed coordinator accounting or dispute state")
+
+    assertQueuedOperationProposalAck(world, officer, coordinator.name, proposal)
+    assert_true(world:DeliverOnce() > 0, "the public submission did not receive a typed proposal ACK")
+    assert_equal("RECEIVED",
+      officer.dibs.Governance.GetDisputeOperationProposal(proposal.proposalId).relayStatus)
+    assert_true(clients.DeepEqual(officerBefore, proposalIsolationState(officer.dibs)))
+    assert_true(clients.DeepEqual(coordinatorBefore, proposalIsolationState(coordinator.dibs)))
+  end)
+
+  it("retries an unacknowledged public proposal at most five times with unchanged identities", function()
+    local world, coordinator, officer, player, _, request = newProposalRelayCase()
+    openProposalRelayGate(world, { coordinator, officer, player })
+    world:SetOnline(coordinator.name, false)
+
+    local result, reason = submitPublicTargetCorrection(officer, request, player.name)
+    local proposal = publicPendingProposal(officer, request.requestId)
+    assert_not_nil(result, tostring(reason))
+    assert_true(result.ok == true, tostring(reason or result.reasonCode))
+    assert_equal("PROPOSED", result.outcome)
+    local firstAttempt = operationProposalTransfers(officer, world:TakePackets(), coordinator.name)
+    assert_equal(1, #firstAttempt, "public submission did not queue its initial proposal")
+    assertSameImmutableProposal(proposal, firstAttempt[1].proposal)
+    local immutable = clients.DeepCopy(proposal)
+
+    for expectedAttempts = 2, 5 do
+      advanceFakeTime(officer, 301)
+      officer.dibs.Sync.OnLifecycle("HEARTBEAT")
+      local transfers = operationProposalTransfers(officer, world:TakePackets(), coordinator.name)
+      assert_equal(1, #transfers, "an unacknowledged proposal was not retried at its bounded interval")
+      assert_equal(proposal.proposalId, transfers[1].begin.entityId)
+      assert_equal(firstAttempt[1].begin.contentHash, transfers[1].begin.contentHash)
+      assert_equal(firstAttempt[1].serializedPayload, transfers[1].serializedPayload,
+        "retry changed the serialized immutable proposal payload")
+      assertSameImmutableProposal(immutable, transfers[1].proposal)
+      assert_equal(expectedAttempts,
+        officer.dibs.Governance.GetDisputeOperationProposal(proposal.proposalId).relayAttempts)
+    end
+
+    advanceFakeTime(officer, 301)
+    officer.dibs.Sync.OnLifecycle("HEARTBEAT")
+    assert_equal(0, #operationProposalTransfers(officer, world:TakePackets(), coordinator.name),
+      "the sender exceeded Governance's five-attempt relay limit")
+    local exhausted, exhaustedReason =
+      officer.dibs.Governance.CanRelayDisputeOperationProposal(proposal.proposalId)
+    assert_false(exhausted)
+    assert_equal("RELAY_ATTEMPT_LIMIT_EXCEEDED", exhaustedReason)
+    assertSameImmutableProposal(immutable,
+      officer.dibs.Governance.GetDisputeOperationProposal(proposal.proposalId))
+  end)
+
+  it("does not resend a public proposal after its coordinator ACK on heartbeat", function()
+    local world, coordinator, officer, player, _, request = newProposalRelayCase()
+    openProposalRelayGate(world, { coordinator, officer, player })
+    officer.dibs.Sync.OnLifecycle("HEARTBEAT")
+    coordinator.dibs.Sync.OnLifecycle("HEARTBEAT")
+    world:TakePackets()
+    world.deliveries = {}
+    -- Settle the fixture's unrelated award relay so the later 301-second
+    -- heartbeat cannot change its retry metadata in this state-isolation check.
+    for _, awardProposal in ipairs(officer.dibs.Governance.GetAwardProposals()) do
+      if awardProposal.status == "PENDING_RECONCILIATION" and awardProposal.relayStatus ~= "RELAY_ACKED" then
+        assert_true(coordinator.dibs.Sync.Send({
+          type = "AWARD_PROPOSAL_ACK",
+          proposalId = awardProposal.proposalId,
+          result = "RECEIVED",
+        }, "WHISPER", officer.name))
+        assert_true(world:Pump() > 0, "the fixture award relay ACK was not delivered")
+      end
+    end
+    world:TakePackets()
+    world.deliveries = {}
+    local officerBefore = proposalIsolationState(officer.dibs)
+    local coordinatorBefore = proposalIsolationState(coordinator.dibs)
+
+    local result, reason = submitPublicTargetCorrection(officer, request, player.name)
+    local proposal = publicPendingProposal(officer, request.requestId)
+    assert_not_nil(result, tostring(reason))
+    assert_true(result.ok == true, tostring(reason or result.reasonCode))
+    assert_equal("PROPOSED", result.outcome)
+    local initialPackets = world:TakePackets()
+    local initialTransfers = operationProposalTransfers(officer, initialPackets, coordinator.name)
+    assert_equal(1, #initialTransfers, "public submission did not queue its initial proposal")
+    assertSameImmutableProposal(proposal, initialTransfers[1].proposal)
+    for _, packet in ipairs(initialPackets) do world.packets[#world.packets + 1] = packet end
+
+    assert_true(world:Pump() > 0, "the coordinator did not receive and acknowledge the proposal")
+    assertSameImmutableProposal(proposal,
+      coordinator.dibs.Governance.GetDisputeOperationProposal(proposal.proposalId))
+    local acknowledged = officer.dibs.Governance.GetDisputeOperationProposal(proposal.proposalId)
+    assert_equal("RECEIVED", acknowledged.relayStatus)
+    assert_equal(1, acknowledged.relayAttempts)
+
+    advanceFakeTime(officer, 301)
+    officer.dibs.Sync.OnLifecycle("HEARTBEAT")
+    assert_equal(0, #operationProposalTransfers(officer, world:TakePackets(), coordinator.name),
+      "heartbeat resent an acknowledged proposal")
+    local afterHeartbeat = officer.dibs.Governance.GetDisputeOperationProposal(proposal.proposalId)
+    assert_equal("RECEIVED", afterHeartbeat.relayStatus)
+    assert_equal(1, afterHeartbeat.relayAttempts)
+    assert_true(clients.DeepEqual(officerBefore, proposalIsolationState(officer.dibs)))
+    assert_true(clients.DeepEqual(coordinatorBefore, proposalIsolationState(coordinator.dibs)))
+  end)
+
+  it("blocks public proposal relay when the gate is closed or the coordinator is incompatible", function()
+    local closedWorld, closedCoordinator, closedOfficer, closedPlayer, _, closedRequest =
+      newProposalRelayCase()
+    closedWorld:TakePackets()
+    local closedBefore = proposalIsolationState(closedOfficer.dibs)
+    local closedResult, closedReason =
+      submitPublicTargetCorrection(closedOfficer, closedRequest, closedPlayer.name)
+    assert_nil(closedResult)
+    assert_equal("FEATURE_DISABLED", closedReason)
+    assert_equal(0, #closedWorld:TakePackets(), "closed operation gate queued transport packets")
+    assert_true(clients.DeepEqual(closedBefore, proposalIsolationState(closedOfficer.dibs)))
+
+    local world, coordinator, officer, player, _, request = newProposalRelayCase()
+    openOperationTransportGate(officer.dibs)
+    openOperationTransportGate(player.dibs)
+    assert_true(coordinator.dibs.Sync.Send({ type = "HELLO" }, "GUILD"))
+    assert_true(officer.dibs.Sync.Send({ type = "HELLO" }, "GUILD"))
+    assert_true(player.dibs.Sync.Send({ type = "HELLO" }, "GUILD"))
+    assert_true(world:Pump() > 0, "the incompatible coordinator capability was not observed")
+    world:TakePackets()
+    world.deliveries = {}
+    local officerBefore = proposalIsolationState(officer.dibs)
+    local coordinatorBefore = proposalIsolationState(coordinator.dibs)
+
+    local result, reason = submitPublicTargetCorrection(officer, request, player.name)
+    assert_nil(result, "the service reported an incompatible-coordinator proposal as submitted")
+    assert_true(type(reason) == "string" and reason ~= "", "the blocked relay had no diagnostic")
+    assert_false(reason == "CURRENT_COORDINATOR_REQUIRED",
+      "the public service never reached the incompatible-peer relay guard")
+    assert_equal(0, #world:TakePackets(), "an incompatible coordinator caused proposal packets")
+    assert_true(clients.DeepEqual(officerBefore, proposalIsolationState(officer.dibs)),
+      "an incompatible coordinator changed sender accounting or dispute state")
+    assert_true(clients.DeepEqual(coordinatorBefore, proposalIsolationState(coordinator.dibs)),
+      "an incompatible coordinator changed coordinator accounting or dispute state")
   end)
 end)

@@ -22,7 +22,10 @@
 -- No status is inferred as ready. Missing labels/time basis are visibly unknown.
 -- Projection failures show error and log only static codes through DebugLogs,
 -- when available; provider errors, records and identifiers are never logged.
+-- Optional options.registrationMarkers = { { date = ISO, kind = "START"|"END" }, ... }
+-- (at most two) adds read-only registration labels independent of the session projection.
 -- Optional onNavigate(year, month), onSelectDay(ISO) are presentation notifications.
+-- Optional onRegistrationDay(ISO) navigates from a marked day without a second refresh.
 -- No edit actions or permissions are granted, no services/ledger/WoW clocks called.
 -- Returns a fresh {status,cells,startDate,endDate,rows,total,pageCount,page?}
 -- presentation model, or nil, code for invalid mount parameters. At most ten
@@ -188,12 +191,47 @@ local function compact(value, limit)
   return value:sub(1, last) .. "..."
 end
 
-local function dayText(cell, selectedDate, count, previews)
+local MARKER_SHORT = { START = "REGISTRATION_START_SHORT", END = "REGISTRATION_END_SHORT" }
+local MARKER_DAY = { START = "REGISTRATION_ON_START", END = "REGISTRATION_ON_END" }
+local MARKER_FALLBACK = { START = "Reg. opens", END = "Reg. closes" }
+local MARKER_DAY_FALLBACK = { START = "Registration opens on this day.", END = "Registration closes on this day." }
+
+-- Registration boundaries are derived by the caller, never stored here. Any
+-- malformed list is ignored as a whole so a bad provider cannot place markers.
+local function readMarkers(options, first, last)
+  local source = options.registrationMarkers
+  local result = {}
+  if type(source) ~= "table" then return result end
+  local seen = {}
+  for key in pairs(source) do
+    if type(key) ~= "number" or key < 1 or key > 2 or key ~= math.floor(key) then return {} end
+  end
+  for index = 1, 2 do
+    local marker = source[index]
+    if marker ~= nil then
+      if type(marker) ~= "table" or not MARKER_SHORT[marker.kind] or seen[marker.kind]
+        or not Dibs.RaidCalendar.ValidateDate(marker.date) then return {} end
+      seen[marker.kind] = true
+      if marker.date >= first and marker.date <= last then
+        result[marker.date] = result[marker.date] or {}
+        result[marker.date][#result[marker.date] + 1] = marker.kind
+      end
+    end
+  end
+  return result
+end
+
+local function dayText(cell, selectedDate, count, previews, markers)
   local heading = tostring(cell.day)
   if not cell.inMonth then heading = "(" .. heading .. ")" end
   if count then heading = heading .. " · " .. count end
   if selectedDate == cell.date then heading = "[" .. heading .. "]" end
   local lines, details = { heading }, {}
+  for _, kind in ipairs(markers or {}) do
+    local short = text(MARKER_SHORT[kind], MARKER_FALLBACK[kind])
+    lines[#lines + 1] = compact(short, 16)
+    details[#details + 1] = text(MARKER_DAY[kind], MARKER_DAY_FALLBACK[kind])
+  end
   for _, occurrence in ipairs(previews or {}) do
     local time = occurrence.timeLabel:match("^(%d%d:%d%d)") or occurrence.timeLabel
     lines[#lines + 1] = compact(time .. " " .. occurrence.groupLabel, 16)
@@ -306,14 +344,19 @@ function View.Render(shell, parent, state, options)
     local widget = ui.AddLabel(shell, weekdays, text("WEEKDAY_" .. index, name), false)
     if widget and widget.SetRelativeWidth then widget:SetRelativeWidth(1 / 7 - 0.0001) end
   end
+  local markers = readMarkers(options, first, last)
   for week = 0, 5 do
     local row = ui.AddInlineGroup(shell, parent)
     for column = 1, 7 do
       local cell = cells[week * 7 + column]
-      local caption, help = dayText(cell, state.selectedDate, counts[cell.date], previews[cell.date])
+      local caption, help = dayText(cell, state.selectedDate, counts[cell.date], previews[cell.date], markers[cell.date])
       local button = ui.AddButton(shell, row, caption, function()
         state.selectedDate, state.page = cell.date, 1
         notify(options, "onSelectDay", cell.date)
+        if markers[cell.date] and type(options.onRegistrationDay) == "function" then
+          options.onRegistrationDay(cell.date)
+          return
+        end
         requestRefresh(options)
       end)
       if button and button.SetAutoWidth then button:SetAutoWidth(false) end
@@ -324,6 +367,9 @@ function View.Render(shell, parent, state, options)
     end
   end
   ui.AddHeader(shell, parent, text("SESSIONS", "Sessions") .. " — " .. state.selectedDate)
+  for _, kind in ipairs(markers[state.selectedDate] or {}) do
+    ui.AddLabel(shell, parent, text(MARKER_DAY[kind], MARKER_DAY_FALLBACK[kind]), true)
+  end
   if projection.status ~= "ready" then return model end
   if state.selectedDate < first or state.selectedDate > last then
     ui.AddLabel(shell, parent, text("OUTSIDE_RANGE", "Selected day is outside the visible range."), true)

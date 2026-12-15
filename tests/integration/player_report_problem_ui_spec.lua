@@ -56,6 +56,7 @@ describe("Player Requests problem report", function()
     local frame = dibs.PlayerUI.CreateWindow()
     frame:Show()
     frame:Refresh()
+    frame.myDibsTabs:SelectTab("predibs")
     local function hasText(root, text)
       return findWidget(root, function(widget)
         return tostring(widget.title or widget.text or ""):find(text, 1, true) ~= nil

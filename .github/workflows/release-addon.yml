@@ -21,6 +21,18 @@ jobs:
       - name: Check out tagged source
         uses: actions/checkout@v7
 
+      - name: Install native Lua 5.1 compiler
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends --yes lua5.1
+          luac5.1 -v
+
+      - name: Validate Lua 5.1 compilation and upvalue limits
+        shell: pwsh
+        run: ./tests/powershell/Test-DibsLua51Compilation.ps1
+
       - name: Read addon metadata
         id: metadata
         shell: bash

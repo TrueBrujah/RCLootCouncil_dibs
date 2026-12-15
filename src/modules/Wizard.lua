@@ -513,7 +513,8 @@ end
 function Wizard.GetNavigationAccess(actor, dbOverride)
   local db = type(dbOverride) == "table" and dbOverride
     or (Dibs.GetDB and Dibs.GetDB() or {})
-  local install = call(Dibs.Installation and Dibs.Installation.GetStatus, actor, db) or {}
+  local installation = Dibs.Installation
+  local install = call(installation and (installation.GetNavigationStatus or installation.GetStatus), actor, db) or {}
   local foundationReady = type(install.governance) == "table" and install.governance.ready == true
     and type(install.baseline) == "table" and install.baseline.ready == true
   local catalog = type(db.seasonCatalog) == "table" and db.seasonCatalog or {}

@@ -10,6 +10,102 @@
 
 ## Clarifications
 
+### Session 2026-12-06 — revision history, restore and shared policy drafts
+
+- GM/Officer may open any immutable season configuration revision and see its
+  published rules, Core criteria, dates, registration window and raid nights,
+  together with author, timestamp, action and reason, compared with the current
+  revision. Players never see this administrative history.
+- Restoring never rewrites history. A restore republishes the selected
+  revision's content as a new revision N+1 through the existing publish paths:
+  rules/Core criteria as a policy publication, and dates/registration/raid
+  nights as a timing edit allowed only before activation. Each restore requires
+  a reason (prefilled with the source revision), a preview of the changes and
+  an explicit confirmation; a stale preview is refused. No new revision field
+  is introduced, so existing clients keep validating restored revisions.
+- One shared draft per season holds proposed rules, Core criteria and timing.
+  It is visible and editable only by GM/Officers, never by players, and never
+  changes published rules, enrollments, timing, activation or any ledger until
+  it is explicitly published. Drafts are transported only on the WoW OFFICER
+  channel to peers advertising support, and receivers validate the actual
+  GM/Officer sender; an officer without officer-chat access simply does not
+  receive them.
+- Draft saves are versioned: saving from an outdated draft revision is refused
+  while the local text is kept and the latest draft can be reloaded. Concurrent
+  saves of the same draft revision converge deterministically and the losing
+  text stays recoverable locally. Publishing a draft closes it; discarding a
+  draft requires a reason. Closed drafts remain in a bounded GM/Officer-only
+  draft history.
+
+### Session 2026-12-06 — approved pre-activation timing edits
+
+- GM/Officer may edit season start/end, registration start/end and the existing
+  weekly raid-night schedule after registration opens, but only before activation
+  (`REGISTRATION_OPEN`, `REVIEW`, `READY`). Active, completed and archived seasons
+  remain locked. Draft editing retains its existing separate save workflow.
+- A required reason, captured revision, preview of the resulting effective
+  registration status and explicit confirmation precede an immutable audited
+  timing revision. Changed input, reason, revision or effective status invalidates
+  confirmation. Existing chronology, seven-night bounds and per-night metadata
+  remain enforced. No enrollment, policy, allocation, lifecycle transition or
+  ledger operation is changed by a timing save.
+- Receivers validate the actual GM/Officer sender and the same timing-only
+  boundary; peers without the new capability must not receive an unsupported
+  timing revision as if it were compatible.
+- Player text is the published rules revision, not the Officer's unsaved preview.
+  The Officer publish action must remain visible before the rich-text editor;
+  both surfaces explain that local preview changes do not publish automatically.
+
+### Session 2026-12-06 — automatic player refresh after policy publication
+
+- After a player client successfully adopts a verified `SEASON_POLICY_PUBLISHED`
+  revision, an open Player rules view for that season refreshes without requiring
+  navigation or a manual refresh and shows a localized update notice, while
+  preserving any in-progress enrollment fields.
+- This applies only to the published policy revision. Draft saves and other
+  uncommitted Officer edits never refresh or appear in Player UI. A closed view
+  renders the latest locally adopted rules when next opened; an offline client
+  catches up through the existing synchronization flow when it next exchanges
+  valid digests/details.
+
+### Session 2026-12-06
+
+- Q: Si vous décochez un rôle qui rend la spécialisation principale ou secondaire incompatible, que doit faire le formulaire? → A: Effacer les spécialisations incompatibles, afficher un avis localisé et demander une nouvelle spécialisation principale compatible.
+- Q: Si la classe du personnage inscrit n’est pas connue automatiquement, le formulaire doit-il permettre au joueur de la choisir pour afficher les bonnes spécialisations? → A: Oui; lorsque WoW ne peut pas identifier la classe, le joueur peut la choisir.
+
+### Session 2026-12-04 — retours Retail
+
+- The plain-text editing helpers described below remain the baseline behavior for
+  the 029 corrections themselves. A separate user-approved feature, 031, now
+  introduces an independent rich-text library and its first integration uses
+  the existing season `description` and `raidRules` values without changing
+  their storage, revision, authorization, or synchronization contracts. No
+  calendar event description field is introduced by this integration; that
+  would require a separately versioned calendar operation contract.
+- The preview is source editing plus rendered display, not WYSIWYG. Any style
+  that the supported Retail APIs cannot faithfully render remains explicitly
+  unsupported or uses a documented fallback.
+- Dans une catégorie Mythic, la voie `CORE_PROGRESSION` porte explicitement le
+  libellé Core Raider, sauf nom publié différent par la guilde. Il s'agit d'une
+  demande, jamais d'une auto-promotion. Le joueur voit que seuls les GM/officiers
+  décident et consulte les critères publiés; aucun seuil de présence n'est inventé.
+- Cliquer une journée marquée par une borne d'inscription ouvre directement
+  l'inscription joueur ou les opérations officier de la même saison, y compris
+  sans calendrier initialisé. Le sous-onglet de destination est explicite.
+- Le correctif Rank Rules de Guided Setup privilégie la saison explicitement
+  sélectionnée, puis la saison comptable courante, puis l'unique saison éditable.
+  Il ouvre les rangs de Configuration sans changer la saison comptable active.
+  Plusieurs saisons sans choix déterminant nécessitent une sélection explicite.
+- Operations affiche dates disponibles, état, nombre d'inscriptions approuvées et prochaine
+  étape; Summary affiche une explication et des raccourcis plutôt qu'un cadre vide.
+- Le catalogue publié se modifie par champs nommés (identifiant immuable, nom,
+  description, actif), avec sauvegarde explicite et contrôle de révision. Les
+  entrées historiques sont conservées; aucun nouveau statut n'est inventé.
+- Les aides d'édition de texte restent sans nouvelle syntaxe persistée : listes,
+  URL à copier et aperçu texte. Un vrai WYSIWYG gras/italique inline n'est pas
+  garanti par AceGUI/SimpleHTML; il reste une limitation distincte, non une
+  permission d'intégrer une bibliothèque ou de modifier le format synchronisé.
+
 ### Session 2026-12-03 — bornes civiles des soirées
 
 - Les champs prévus par entrée `raidSchedule` sont `startDate` et `endDate`,
@@ -118,6 +214,48 @@
   explications simples, un récapitulatif et une sauvegarde explicite. Sauvegarder
   un brouillon MUST NOT ouvrir les inscriptions, publier les règles, activer la
   saison ou modifier un ledger.
+- **FR-069**: Le calendrier MUST montrer les dates disponibles de début et fin
+  d'inscription de la saison sélectionnée, séparément des séances de raid, même
+  lorsque les données du calendrier local sont absentes. Le statut réel des
+  inscriptions et la base de temps affichée MUST être explicites. Une sélection
+  MUST ouvrir la saison correspondante dans le parcours joueur d'inscription ou
+  le parcours officier de gestion, sous réserve des contrôles d'accès existants;
+  elle MUST NOT ouvrir les inscriptions ni créer un événement persistant.
+- **FR-070**: Un GM/officier MUST pouvoir ouvrir toute révision de configuration
+  d'une saison et voir son règlement, ses critères Core, ses dates, sa fenêtre
+  d'inscription et ses soirées de raid, avec auteur, date/heure, action et motif,
+  ainsi qu'une comparaison champ par champ avec la révision courante. Cette vue
+  MUST NOT être accessible aux joueurs.
+- **FR-071**: Restaurer une révision MUST créer une nouvelle révision N+1 sans
+  modifier ni supprimer l'historique. La restauration du règlement et des critères
+  Core MUST passer par la publication de règles existante; celle des dates,
+  inscriptions et soirées MUST passer par l'édition de calendrier existante et
+  n'est permise qu'avant l'activation. Chaque restauration MUST exiger un motif,
+  un aperçu des changements et une confirmation explicite invalidée par tout
+  changement de révision, de source, de portée ou de motif.
+- **FR-072**: Chaque saison MAY porter un brouillon partagé de règlement, critères
+  Core et calendrier, consultable et modifiable seulement par GM/officiers.
+  Enregistrer, recharger ou abandonner un brouillon MUST NOT modifier les règles
+  publiées, le calendrier publié, les inscriptions, l'activation ou un ledger.
+  Abandonner MUST exiger un motif. Publier le brouillon MUST utiliser les mêmes
+  validations, aperçus et confirmations que FR-071 puis fermer le brouillon;
+  les brouillons fermés MUST rester consultables dans un historique borné réservé
+  aux GM/officiers.
+- **FR-073**: Les brouillons MUST être transmis uniquement sur le canal OFFICER aux
+  pairs annonçant cette capacité, et la réception MUST valider l'expéditeur réel
+  GM/officier ainsi que le rôle local; une autorité inconnue MUST échouer fermée.
+  Un enregistrement fondé sur une révision de brouillon périmée MUST être refusé
+  en conservant le texte local; deux enregistrements concurrents de même révision
+  MUST converger de façon déterministe, le texte écarté restant récupérable
+  localement.
+- **FR-074**: Après l'adoption réussie d'une révision `SEASON_POLICY_PUBLISHED`
+  valide, une vue joueur ouverte qui affiche les règles de cette saison MUST se
+  rafraîchir sans navigation ni action manuelle et afficher une indication
+  localisée de mise à jour, sans perdre les champs d'inscription en cours. Les
+  brouillons non publiés MUST NOT rafraîchir ni
+  modifier une vue joueur. Une vue fermée MUST présenter les règles locales les
+  plus récentes à sa prochaine ouverture; les clients hors ligne récupèrent les
+  révisions lors de leur prochain échange de synchronisation valide.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -338,7 +476,8 @@ Comme GM/officier autorisé, je veux comparer l’allocation attendue au ledger 
 - **FR-030**: À la création, l’interface GM/officier MUST demander le début de saison et le début des inscriptions. La fin des inscriptions et la fin prévue de la saison MAY être omises; la fin des inscriptions bloque les nouvelles écritures sans archiver la saison.
 - **FR-031**: Une saison MUST rester consultable jusqu’à sept jours après sa fin. Une fin prévue atteint ce délai automatiquement; si aucune date de fin n’était définie, un GM/officier MUST pouvoir terminer explicitement la saison. Après sept jours, le roster saisonnier devient en lecture seule sans supprimer son historique.
 - **FR-004**: Le produit MUST permettre à un joueur de créer et modifier sa propre inscription à une saison ouverte et MUST empêcher la modification d’une inscription par un autre joueur non autorisé.
-- **FR-005**: L’inscription MUST représenter au minimum le joueur, ses personnages/Main proposé pour cette saison, sa voie demandée (dont l’intention Core Raider), son statut saisonnier accordé, la spécialisation principale, un deuxième choix facultatif et le ou les rôles choisis. La voie demandée MUST NOT être traitée comme un statut accordé.
+- **FR-005**: L’inscription MUST représenter au minimum le joueur, ses personnages/Main proposé pour cette saison, sa voie demandée (dont l’intention Core Raider), son statut saisonnier accordé, la spécialisation principale, un deuxième choix facultatif et le ou les rôles choisis. La voie demandée MUST NOT être traitée comme un statut accordé. Quand la classe du personnage est connue, l’interface MUST proposer les spécialisations WoW de cette classe compatibles avec les rôles choisis, avec les noms localisés fournis par WoW. Si WoW ne peut pas identifier la classe, le joueur MUST pouvoir la choisir pour afficher les spécialisations compatibles. Pour un Prêtre, Healer propose Holy et Discipline, Damage propose Shadow, les deux rôles proposent ces trois spécialisations et Tank n’est pas proposé. Pour un Chaman, Healer propose Restoration, Damage propose Elemental et Enhancement, les deux rôles proposent ces trois spécialisations et Tank n’est pas proposé. Si un changement de rôles rend le choix principal ou secondaire incompatible, le formulaire MUST effacer les choix concernés, afficher un avis localisé et exiger une spécialisation principale compatible avant l’enregistrement. Dans l’interface Officer, la liste des inscriptions MUST afficher les noms localisés de classe et de spécialisation disponibles; le formulaire de correction MUST permettre de choisir la classe et les spécialisations par leurs noms, tout en conservant les identifiants WoW dans les données. La voie demandée MUST être affichée sous son libellé localisé dans l’interface Officer; pour une inscription Mythic avec la voie `CORE_PROGRESSION`, ce libellé MUST indiquer « Core Raider (demande) ». Cette demande MUST rester distincte du statut accordé et du rang de guilde.
+  La voie `CORE_PROGRESSION` MUST NOT être proposée comme nouveau choix pour une inscription ou une correction Heroic. Si un formulaire non enregistré passe à Heroic avec cette voie sélectionnée, il MUST sélectionner la voie standard et afficher un avis localisé; aucune modification n’est persistée avant l’action normale d’enregistrement. Une demande Heroic `CORE_PROGRESSION` déjà persistée MUST rester lisible, être libellée comme demande existante et ne pas être réécrite automatiquement.
 - **FR-032**: La catégorie de roster MUST représenter un statut saisonnier de participation au raid, distinct du rang natif de guilde, du rôle de combat et de la relation Main/Alt.
 - **FR-033**: Le produit MUST distinguer les rangs natifs/autorités de guilde (**Guild Master**, raid leader; **Officer**, responsable des politiques et de l’ordre, sans implication Core), les statuts saisonniers accordés (**Raider**, **Core Raider**, **Member**, **Initiate**, **Alt / Officer Alt**) et la voie demandée par le joueur. Les descriptions fournies par la guilde MUST être présentées comme définitions initiales modifiables par saison; un Officer n’est pas automatiquement Core Raider et un alt reste un personnage d’une personne, pas un participant distinct. La définition Core Raider décrit un joueur qui performe, est présent et ponctuel, suit les directives et mécaniques, atteint les attentes de dégâts/soins et aide les autres; ses critères doivent être configurés par saison et son attribution reste une décision GM/officier dans la première version.
 - **FR-034**: Dans la migration conceptuelle du classeur de référence, le choix **AotC** MUST être présenté comme le statut saisonnier **Raider** et MUST NOT devenir un statut concurrent distinct, sauf si un GM/officier crée explicitement une autre option pour une saison ultérieure.
@@ -480,6 +619,17 @@ Une règle non automatisable ou non vérifiable dans WoW reste un règlement pub
 - **SC-014**: Dans un test de saison contenant 30 participants approuvés et au moins 900 membres/personnages historiques non inscrits, l’aperçu et la réconciliation ne calculent/affichent que les 30 participants, avec une ligne par personne Main/Alt.
 - **SC-015**: Un candidat inscrit sur la voie Core reste Raider/candidat jusqu’à une promotion explicite auditée; une modification de la règle de promotion ne change pas les décisions passées.
 - **SC-016**: Les règlements historiques restent affichables dans la langue disponible et identiques à la révision publiée pour chaque saison, même après modification de la saison active.
+- **SC-017**: Dans 100 % des scénarios testés, la consultation d'une révision affiche
+  le contenu exact de cette révision avec auteur, date/heure et motif, et un
+  joueur ne peut obtenir ni l'historique ni le détail.
+- **SC-018**: Chaque restauration testée crée exactement une nouvelle révision par
+  portée restaurée, laisse les révisions antérieures identiques, est refusée sans
+  motif, confirmation valide ou avant activation pour le calendrier, et est
+  acceptée par un client récepteur existant.
+- **SC-019**: Enregistrer, recevoir ou abandonner un brouillon laisse les révisions
+  publiées, les inscriptions et le ledger identiques; un brouillon reçu d'un
+  joueur, hors canal OFFICER ou par un client local non officier est refusé sans
+  changement de données.
 
 ## Assumptions
 

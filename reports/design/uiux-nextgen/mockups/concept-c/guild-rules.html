@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Concept C · Guild Rules</title>
+<meta name="viewport" content="width=1280">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="stage">
+  <div class="proto">
+    <span>Concept C · prototype (HTML/CSS is for concept evaluation only — not the addon technology)</span>
+    <nav>
+      <a href="dashboard.html">Overview</a>
+      <a href="dashboard.html?palette=1&amp;q=needs">Palette</a>
+      <a href="dibs-admin.html">DIBS Administration</a>
+      <a class="on" href="guild-rules.html">Guild Rules</a>
+      <a href="states.html">States</a>
+      <a href="../index.html">All concepts</a>
+    </nav>
+  </div>
+
+  <div class="win">
+    <header class="cmdbar">
+      <div class="brand"><span class="mark">D</span>Dibs</div>
+      <label class="field">
+        <svg class="ic" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="6" cy="6" r="4.2"/><path d="M9.2 9.2L13 13"/></svg>
+        <input id="cmd" type="text" placeholder="Type a command or search…" autocomplete="off" spellcheck="false" aria-label="Command bar">
+        <kbd>Ctrl+K</kbd>
+      </label>
+      <div class="cb-right">
+        <a class="status warn" href="dashboard.html#status" title="Open the Checks view"><span class="g">!</span>Degraded</a>
+        <span class="role">Maelor · <b>Officer</b></span>
+        <button class="x" aria-label="Close window">✕</button>
+      </div>
+    </header>
+
+    <nav class="tabs" aria-label="Open views">
+      <span class="tab"><a href="dashboard.html">Overview</a></span>
+      <span class="tab"><a href="dibs-admin.html">Needs reconciliation</a><button class="tx" aria-label="Close tab">×</button></span>
+      <span class="tab on" aria-current="page"><a href="guild-rules.html">Rules: Ranks</a><button class="tx" aria-label="Close tab">×</button></span>
+      <a class="tab plus" href="dashboard.html?palette=1" data-open-palette title="Open a view">+</a>
+    </nav>
+
+    <main class="main">
+      <div class="rules has-panel" id="rules">
+        <section class="rl">
+          <div class="vh">
+            <h1>Rules</h1>
+            <span class="tag">Season 1</span>
+            <span class="tag warn">local draft · not published</span>
+            <span class="sub" style="margin-left:auto" id="meta"><span class="accent" style="color:var(--accent)">●</span> <b style="color:var(--text);font-weight:600">3 modified</b> · 12 settings</span>
+          </div>
+
+          <label class="search">
+            <svg class="ic" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="6" cy="6" r="4.2"/><path d="M9.2 9.2L13 13"/></svg>
+            <input id="q" type="text" placeholder="Search rules and settings…  e.g. “pre”, “veteran”, “tokens”" autocomplete="off" spellcheck="false" aria-label="Search rules">
+            <kbd>/</kbd>
+          </label>
+
+          <div class="cols"><span>Setting</span><span>Value</span><span>Scope</span><span>State</span></div>
+
+          <div id="list">
+            <div class="grp" data-grp="g"><b>Guild policy</b><span>8 · applies guild-wide once the Guild Master publishes</span></div>
+
+            <div class="rrow modified focus" tabindex="0" data-kw="rank 3 veteran starting dibs" data-help="Dibs each Veteran receives at the start of the season (0–20). The published value is 1; this local draft says 2.">
+              <div class="lab">Rank 3 Veteran<span> — Starting Dibs</span></div>
+              <div class="val"><input class="ctl w40" id="vet" type="number" min="0" max="20" value="2" data-orig="1" data-name="Rank 3 Veteran — Starting Dibs" aria-label="Rank 3 Veteran starting Dibs"></div>
+              <div><span class="scope">Guild policy</span></div>
+              <div><span class="mod"><span class="g">●</span>modified <span class="t2" style="font-weight:400">· was 1</span></span></div>
+            </div>
+            <div class="rrow modified" tabindex="0" data-kw="rank 5 initiate enabled" data-help="Whether Initiates receive Dibs from Rank Rules. Disabled ranks are skipped when reconciling.">
+              <div class="lab">Rank 5 Initiate<span> — Enabled</span></div>
+              <div class="val"><label><input type="checkbox" data-orig="on" data-name="Rank 5 Initiate — Enabled" data-on="on" data-off="off" aria-label="Rank 5 Initiate enabled"><span class="st">off</span></label></div>
+              <div><span class="scope">Guild policy</span></div>
+              <div><span class="mod"><span class="g">●</span>modified <span class="t2" style="font-weight:400">· was on</span></span></div>
+            </div>
+            <div class="rrow" tabindex="0" data-kw="rank 2 officer starting dibs" data-help="Dibs each Officer receives at the start of the season (0–20).">
+              <div class="lab">Rank 2 Officer<span> — Starting Dibs</span></div>
+              <div class="val"><input class="ctl w40" id="off" type="number" min="0" max="20" value="1" data-orig="1" data-name="Rank 2 Officer — Starting Dibs" aria-label="Rank 2 Officer starting Dibs"></div>
+              <div><span class="scope">Guild policy</span></div>
+              <div><span class="mod"><span class="g">●</span>modified</span></div>
+            </div>
+            <div class="rrow modified" tabindex="0" data-kw="loot mounts draft rc adventure guide" data-help="Which tools Mounts are drafted in. Adventure Guide is on in this draft; the published rule has it off.">
+              <div class="lab">Loot: Mounts<span> — Draft</span></div>
+              <div class="val"><label><input type="checkbox" data-orig="off" data-name="Loot: Mounts — Draft RC" data-on="on" data-off="off">RC</label><label><input type="checkbox" checked data-orig="off" data-name="Loot: Mounts — Draft Adventure Guide" data-on="on" data-off="off">Adventure Guide</label></div>
+              <div><span class="scope">Guild policy</span></div>
+              <div><span class="mod"><span class="g">●</span>modified <span class="t2" style="font-weight:400">· was off</span></span></div>
+            </div>
+            <div class="rrow" tabindex="0" data-kw="loot armor tokens button template" data-help="Layout of the response buttons shown for Armor Tokens.">
+              <div class="lab">Loot: Armor Tokens<span> — Button template</span></div>
+              <div class="val"><select class="ctl" data-orig="Standard" data-name="Loot: Armor Tokens — Button template" aria-label="Armor Tokens button template"><option selected>Standard</option><option>Tokens only</option></select></div>
+              <div><span class="scope">Guild policy</span></div>
+              <div><span class="mod"><span class="g">●</span>modified</span></div>
+            </div>
+            <div class="rrow" tabindex="0" data-kw="pre-dibs request mode wild open encounter" data-help="Wild Open: players may request any item before the raid. Encounter: requests are tied to a boss.">
+              <div class="lab">Pre-Dibs<span> — Request mode</span></div>
+              <div class="val"><select class="ctl" data-orig="Wild Open" data-name="Pre-Dibs — Request mode" aria-label="Pre-Dibs request mode"><option selected>Wild Open</option><option>Encounter</option></select></div>
+              <div><span class="scope">Guild policy</span></div>
+              <div><span class="mod"><span class="g">●</span>modified</span></div>
+            </div>
+            <div class="rrow" tabindex="0" data-kw="pre-dibs allow public pre-dibs" data-help="Lets players see which Pre-Dibs exist for an item. Officers always see them.">
+              <div class="lab">Pre-Dibs<span> — Allow public pre-dibs</span></div>
+              <div class="val"><label><input type="checkbox" checked data-orig="on" data-name="Pre-Dibs — Allow public pre-dibs" data-on="on" data-off="off"><span class="st">on</span></label></div>
+              <div><span class="scope">Guild policy</span></div>
+              <div><span class="mod"><span class="g">●</span>modified</span></div>
+            </div>
+            <div class="rrow" tabindex="0" data-kw="announcements public channel guild" data-help="Chat channel for public announcements.">
+              <div class="lab">Announcements<span> — Public channel</span></div>
+              <div class="val"><select class="ctl" data-orig="Guild" data-name="Announcements — Public channel" aria-label="Public announcement channel"><option selected>Guild</option><option>Officer</option></select></div>
+              <div><span class="scope">Guild policy</span></div>
+              <div><span class="mod"><span class="g">●</span>modified</span></div>
+            </div>
+
+            <div class="grp" data-grp="l"><b>Local preference</b><span>2 · only on this device, never synced</span></div>
+            <div class="rrow" tabindex="0" data-kw="language auto client" data-help="Language of the addon. Auto follows the WoW client.">
+              <div class="lab">Language</div>
+              <div class="val"><select class="ctl" data-orig="Auto" data-name="Language" aria-label="Language"><option selected>Auto</option><option>English</option></select></div>
+              <div><span class="scope loc">Local preference</span></div>
+              <div><span class="mod"><span class="g">●</span>modified</span></div>
+            </div>
+            <div class="rrow" tabindex="0" data-kw="show raid entry dib prompt" data-help="Ask about Dibs when you enter a raid instance.">
+              <div class="lab">Show raid entry Dib prompt</div>
+              <div class="val"><label><input type="checkbox" data-orig="off" data-name="Show raid entry Dib prompt" data-on="on" data-off="off"><span class="st">off</span></label></div>
+              <div><span class="scope loc">Local preference</span></div>
+              <div><span class="mod"><span class="g">●</span>modified</span></div>
+            </div>
+
+            <div class="grp" data-grp="m"><b>Guild Master only</b><span>2 · visible, but only the Guild Master can change them</span></div>
+            <div class="rrow" tabindex="0" data-kw="highest officer rank index" data-help="Highest rank number treated as an officer (1–9). Guild Master only.">
+              <div class="lab">Highest officer rank index</div>
+              <div class="val"><input class="ctl w40" type="number" value="2" disabled aria-label="Highest officer rank index"></div>
+              <div><span class="scope gm"><span class="g" style="width:auto">○</span>GM-only</span></div>
+              <div class="why"><span class="g mut">○</span>Guild Master only</div>
+            </div>
+            <div class="rrow" tabindex="0" data-kw="installation mode automatic" data-help="How the addon installs itself for new characters. Guild Master only.">
+              <div class="lab">Installation mode</div>
+              <div class="val"><select class="ctl" disabled aria-label="Installation mode"><option>Automatic</option></select></div>
+              <div><span class="scope gm"><span class="g" style="width:auto">○</span>GM-only</span></div>
+              <div class="why"><span class="g mut">○</span>Guild Master only</div>
+            </div>
+            <div class="none" id="none" hidden><span class="g mut">○</span>No settings match. Clear the search with <kbd>Esc</kbd>.</div>
+          </div>
+
+          <div class="helpline" id="help"><span class="g info">i</span><span><b id="helpt">Rank 3 Veteran — Starting Dibs</b> · <span id="helpd">Dibs each Veteran receives at the start of the season (0–20). The published value is 1; this local draft says 2.</span></span></div>
+        </section>
+
+        <aside class="diff" id="diff" aria-label="Review changes">
+          <div class="dh"><span style="font-weight:600;font-size:14px">Review changes</span><span class="tag accent" id="dcount">3 changes</span></div>
+          <div class="dl" id="dlist">
+            <div class="dli"><div class="nm">Rank 3 Veteran — Starting Dibs</div><div class="ch"><s>1</s><span class="arrow">→</span><span class="nw">2</span></div></div>
+            <div class="dli"><div class="nm">Rank 5 Initiate — Enabled</div><div class="ch"><s>on</s><span class="arrow">→</span><span class="nw">off</span></div></div>
+            <div class="dli"><div class="nm">Loot: Mounts — Draft Adventure Guide</div><div class="ch"><s>off</s><span class="arrow">→</span><span class="nw">on</span></div></div>
+          </div>
+          <div class="banner warn dw" id="dwarn"><span class="g">!</span><span class="grow"><b>Warning:</b> Veteran starting Dibs (2) exceeds Officer (1). Rank order looks off — you can still save.</span></div>
+          <div class="da">
+            <div class="note">These rules are a local draft. Only the Guild Master can publish them to the guild.</div>
+            <div class="row"><button class="btn" id="discard">Discard</button><button class="btn primary" id="save">Save draft</button></div>
+            <div class="row"><button class="btn" disabled>Publish</button><span class="reason"><span class="g mut">○</span>Guild Master only</span></div>
+          </div>
+        </aside>
+      </div>
+    </main>
+
+    <footer class="foot">
+      <div class="keys">
+        <span><kbd>↑↓</kbd>move</span><span><kbd>Enter</kbd>edit</span><span><kbd>Space</kbd>preview</span><span><kbd>.</kbd>actions</span><span><kbd>/</kbd>filter</span><span><kbd>Esc</kbd>back</span>
+      </div>
+      <div class="foot-r"><button class="btn primary" id="review" aria-pressed="true">Review changes (3)</button></div>
+    </footer>
+  </div>
+</div>
+<script src="palette.js"></script>
+<script>
+(function () {
+  var rows = Array.prototype.slice.call(document.querySelectorAll('.rrow'));
+  var q = document.getElementById('q'), rules = document.getElementById('rules'), diff = document.getElementById('diff');
+  var cur = 0;
+
+  function val(c) { return c.type === 'checkbox' ? (c.checked ? 'on' : 'off') : c.value; }
+  function ctls(r) { return Array.prototype.slice.call(r.querySelectorAll('[data-orig]')); }
+
+  function recalc() {
+    var items = [];
+    rows.forEach(function (r) {
+      var ch = ctls(r).filter(function (c) { return val(c) !== c.dataset.orig; });
+      r.classList.toggle('modified', ch.length > 0);
+      var was = r.querySelector('.mod .t2');
+      var m = r.querySelector('.mod');
+      if (m) {
+        var c0 = ch[0];
+        m.innerHTML = '<span class="g">●</span>modified' + (c0 ? ' <span class="t2" style="font-weight:400">· was ' + c0.dataset.orig + '</span>' : '');
+      }
+      ch.forEach(function (c) { items.push({ n: c.dataset.name, o: c.dataset.orig, v: val(c) }); });
+      r.querySelectorAll('.st').forEach(function (s) { var c = s.previousElementSibling; if (c) s.textContent = c.checked ? 'on' : 'off'; });
+    });
+    var n = items.length;
+    document.getElementById('review').textContent = 'Review changes (' + n + ')';
+    document.getElementById('dcount').textContent = n + (n === 1 ? ' change' : ' changes');
+    document.getElementById('meta').innerHTML = '<span style="color:var(--accent)">●</span> <b style="color:var(--text);font-weight:600">' + n + ' modified</b> · 12 settings';
+    document.getElementById('dlist').innerHTML = items.length ? items.map(function (i) {
+      return '<div class="dli"><div class="nm">' + i.n + '</div><div class="ch"><s>' + i.o + '</s><span class="arrow">→</span><span class="nw">' + i.v + '</span></div></div>';
+    }).join('') : '<div class="dli"><span class="t2"><span class="g mut">○</span>No changes. The draft matches the published rules.</span></div>';
+    var vet = +document.getElementById('vet').value, off = +document.getElementById('off').value;
+    var warn = document.getElementById('dwarn'); warn.hidden = !(vet > off);
+    warn.querySelector('.grow').innerHTML = '<b>Warning:</b> Veteran starting Dibs (' + vet + ') exceeds Officer (' + off + '). Rank order looks off — you can still save.';
+    document.getElementById('save').disabled = n === 0; document.getElementById('discard').disabled = n === 0;
+  }
+
+  function setFocus(i) {
+    var vis = rows.filter(function (r) { return !r.hidden; });
+    if (!vis.length) return;
+    i = Math.max(0, Math.min(i, vis.length - 1));
+    rows.forEach(function (r) { r.classList.remove('focus'); });
+    vis[i].classList.add('focus'); cur = i;
+    var lab = vis[i].querySelector('.lab').textContent;
+    document.getElementById('helpt').textContent = lab;
+    document.getElementById('helpd').textContent = vis[i].dataset.help;
+  }
+
+  function filter() {
+    var toks = q.value.toLowerCase().split(/\s+/).filter(Boolean), shown = 0, per = {};
+    rows.forEach(function (r) {
+      var hay = (r.dataset.kw + ' ' + r.querySelector('.lab').textContent).toLowerCase();
+      var ok = toks.every(function (t) { return hay.indexOf(t) > -1; });
+      r.hidden = !ok; if (ok) shown++;
+    });
+    document.querySelectorAll('.grp').forEach(function (g) {
+      var n = 0, el = g.nextElementSibling;
+      while (el && el.classList.contains('rrow')) { if (!el.hidden) n++; el = el.nextElementSibling; }
+      g.hidden = n === 0;
+    });
+    document.getElementById('none').hidden = shown > 0;
+    setFocus(0);
+  }
+
+  rows.forEach(function (r) {
+    r.addEventListener('click', function () { setFocus(rows.filter(function (x) { return !x.hidden; }).indexOf(r)); });
+    r.addEventListener('focusin', function () { setFocus(rows.filter(function (x) { return !x.hidden; }).indexOf(r)); });
+    ctls(r).forEach(function (c) { c.addEventListener('input', recalc); c.addEventListener('change', recalc); });
+  });
+  q.addEventListener('input', filter);
+  document.getElementById('review').addEventListener('click', function () {
+    var on = diff.hidden; diff.hidden = !on; rules.classList.toggle('has-panel', on); this.setAttribute('aria-pressed', on);
+  });
+  document.getElementById('discard').addEventListener('click', function () {
+    rows.forEach(function (r) { ctls(r).forEach(function (c) { if (c.type === 'checkbox') c.checked = c.dataset.orig === 'on'; else c.value = c.dataset.orig; }); }); recalc();
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.ctrlKey || e.metaKey) return;
+    var t = document.activeElement, typing = /INPUT|SELECT|TEXTAREA/.test(t.tagName) && t.type !== 'checkbox';
+    if (t === q && e.key === 'Escape') { q.value = ''; filter(); q.blur(); return; }
+    if (typing) { if (e.key === 'Escape') t.blur(); return; }
+    if (e.key === '/') { e.preventDefault(); q.focus(); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); setFocus(cur + 1); var v = rows.filter(function (r) { return !r.hidden; })[cur]; v && v.focus(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setFocus(cur - 1); var w = rows.filter(function (r) { return !r.hidden; })[cur]; w && w.focus(); }
+  });
+  var p = new URLSearchParams(location.search);
+  if (p.get('q')) { q.value = p.get('q'); filter(); }
+  if (p.get('review') === '0') document.getElementById('review').click();
+  recalc();
+})();
+</script>
+</body>
+</html>

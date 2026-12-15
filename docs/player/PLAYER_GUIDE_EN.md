@@ -9,6 +9,18 @@ missing Retail captures, not available images or validation evidence.
 
 ## Purpose and limits
 
+### Retail feedback corrections — 2026-12-04
+
+In Mythic registration, **Core Raider (request)** is a requested progression
+path, not an awarded status. Only the GM/Officers decide promotions according
+to the season's published criteria. Missing criteria are explicitly indicated;
+no attendance threshold or Dib grant is inferred.
+My Dibs Summary now explains availability and the distinction between the
+accounting season and a raid season open for signup, with safe navigation links.
+Clicking **Reg. opens / Reg. closes** in the calendar opens Enrollment for that
+same season even if you last visited another roster tab. It does not enroll you.
+These corrections still require post-fix Retail confirmation.
+
 ### Replying to an Officer — 0.9.1-dev.5 candidate
 
 When a reviewer needs information about your report, My Dibs offers “Reply to an
@@ -247,15 +259,14 @@ _Pending Retail capture: Player Pre-Dib action —
 
 ### Your essentials in My Dibs
 
-The summary shows **Dibs remaining** first, then season allocation and Dibs used.
-Active Pre-Dibs stay ahead of character management.
-
-Open **Manage Main / alts** only when needed; **Hide Main / alts** folds the controls
-without sending a request or losing the selected character. A declaration still
-requires Officer approval. Active probation remains visible near the balance even
-with these controls folded, and its end is shown as a readable date. Folding does
-not change accounting. Navigation, Main/Alt actions and submission feedback have
-English/French labels; rules and probation duration are unchanged.
+**Summary** shows Dibs remaining, season allocation and Dibs used. Choose
+**Pre-Dibs** for active, won and past requests. When the same season exists in
+Raid Roster, **Manage this season's characters** opens its **My Characters**
+page instead of displaying a second declaration form. The **Characters** tab
+remains for native-only accounting seasons or an unavailable roster module;
+it never substitutes a different raid season. Switching categories does not submit a request or change
+accounting. A declaration still requires Officer approval. Active probation and
+the shortcut to a report needing your reply remain visible across the categories.
 
 ### Request statuses
 
@@ -355,8 +366,23 @@ state; ask a GM or Officer to verify the setup.
 ## Seasonal raid registration
 
 Select the season in **Seasonal Raid Roster** and read its published raid rules.
+The **published revision** number identifies the saved rules, not the editor
+version. Local Officer previews stay unpublished until explicitly published
+and received by your client.
+If a new revision arrives while its rules view is open, it refreshes automatically
+and identifies the published revision. An offline client catches up during its
+next valid synchronization.
+Use **Enrollment** to manage registration, **My Characters** for Main/Alt
+relationships, and **Guild Roster** to browse the public roster. Switching
+tabs does not submit changes and keeps unfinished entries while the page is open.
 While registration is open, submit or edit your own character, specializations,
-roles and requested path. If the season offers several unified raid categories,
+roles and requested path. WoW detects the class when possible; otherwise, select
+it to see specializations compatible with the selected roles. For example,
+Priests can choose Holy or Discipline as Healer, Shadow as Damage, and do not
+see Tank; Shamans can choose Restoration as Healer, Elemental or Enhancement as
+Damage, and do not see Tank. Removing a role clears any specialization that no
+longer matches and requires a compatible primary choice.
+If the season offers several unified raid categories,
 choose Normal, Heroic or Mythic from its published choices. The Core progression
 path is a request; Core Raider status requires a separate Officer decision.
 Registration never changes Dibs.
@@ -376,6 +402,10 @@ as confirmed. A preview alone does not allocate Dibs.
 **Season calendar** displays data present on your client and shows historical
 raid nights separately. Each day shows up to two previews; select it for the
 complete paginated list. Historical weekly patterns are not dated events.
-It does not change your Dibs. The calendar is not
+The selected season's registration status and opening and closing dates are
+shown above the month, even when no session data is stored; they use this
+computer's local calendar day and are marked on the grid. **Open my
+registration** takes you to that season's registration page without enrolling
+you. It does not change your Dibs. The calendar is not
 synchronized: a session missing here may exist on an Officer's client. Retail
 validation is still pending.

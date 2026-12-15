@@ -34,6 +34,14 @@ multiplier les exceptions dans les présentes instructions.
 ## 2. Lua Architecture and WoW Compatibility
 
 - Respecter l'architecture et les conventions existantes.
+- Cibler le Lua natif 5.1 de WoW pour tout fichier `.lua` livré sous `src/`. Fengari
+  et Lua 5.4 ne valident pas les limites de compilation Lua 5.1.
+- Garder chaque fonction sous 60 upvalues; avertissement interne dès 45 et avertissement
+  renforcé dès 50. Ne jamais contourner la limite par des globals. Réduire les captures
+  en extrayant des handlers cohérents ou en regroupant des dépendances immuables dans
+  une table locale privée, sans copier ni remplacer les objets mutables partagés.
+- Respecter également les limites de 200 variables locales actives et de registres
+  imposées par le compilateur natif; la compilation `luac` est la vérification d'autorité.
 - Préserver les API publiques et les contrats entre modules.
 - Éviter les dépendances circulaires et les changements structurels non demandés.
 - Respecter les restrictions de l'API World of Warcraft.
@@ -108,6 +116,12 @@ Les situations présentant un risque critique pour l'intégrité des données, l
 ## 6. Testing and Regression Protection
 
 - Utiliser les tests et outils de validation existants.
+- Avant toute intégration modifiant du Lua livré, exécuter
+  `tests/powershell/Test-DibsLua51Compilation.ps1` avec un vrai compilateur Lua 5.1.5.
+  Un résultat `SKIPPED` n'est pas un succès de compatibilité; la CI de packaging et de
+  release doit exiger le compilateur et échouer s'il est absent ou si un fichier échoue.
+- Pour tout fichier livré, compiler l'ensemble de `src/**/*.lua`, pas uniquement le
+  fichier modifié; conserver le contrôle Fengari/Lua 5.4 comme couverture complémentaire.
 - Ajouter des tests de régression pour les corrections de bogues.
 - Tester les migrations avec des données représentatives.
 - Vérifier les cas limites et les états invalides.

@@ -244,7 +244,9 @@ describe("Guided Setup inline season draft UI", function()
     fillDraft(dibs, view)
     local toggle = draft.sectionControls.rules
     toggle.callbacks.OnClick(toggle, "OnClick")
-    draft.rulesControl.callbacks.OnTextChanged(draft.rulesControl, "OnTextChanged", "Règles locales conservées")
+    local editBox = draft.rulesControl.editBox
+    editBox:SetText("Règles locales conservées")
+    editBox:GetScript("OnTextChanged")(editBox, true)
     toggle = draft.sectionControls.rules
     toggle.callbacks.OnClick(toggle, "OnClick")
     assert_nil(draft.rulesControl)

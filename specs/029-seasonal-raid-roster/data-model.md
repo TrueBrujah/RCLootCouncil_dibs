@@ -49,12 +49,32 @@ This is a planning contract. Existing persisted objects are migrated additively;
 - `promotionPolicyRevision`: Core Raider criteria and review guidance.
 - `allocationRevision`: rank-to-allocation values and explicit no-guild-rank behavior.
 - Revisions are immutable once published. Draft edits may be coalesced before publication; published changes create a new revision. Existing decisions preserve the revision/snapshot they used.
+- Restoring an earlier revision (2026-12-06) copies its rules/Core criteria or its
+  timing into a new revision through the normal publish paths; no historical
+  revision is edited and no restore marker is stored in the record.
+
+## Shared policy draft (2026-12-06)
+
+- Stored outside the roster store under the guild bucket key
+  `seasonPolicyDrafts` (`schema = 1`, `seasons[seasonId]`), so roster digests,
+  detail fetches and public projections never include it.
+- Per season: `current` snapshot, bounded `history` of the last 20 draft
+  snapshots, and bounded local `conflicts` (last 5 losing snapshots).
+- Snapshot: `seasonId`, `draftRevision`, `parentDraftRevision`, `parentHash`,
+  `status` (`OPEN`, `PUBLISHED`, `DISCARDED`), `baseSeasonRevision`,
+  `content = { raidRules, promotionPolicy, timing? }` where `timing` carries
+  `startAt`, `endAt`, `registrationStartAt`, `registrationEndAt`, `raidSchedule`,
+  `reason` (required for discard/publish), `publishedRevision`, `updatedAt`,
+  `updatedBy`, `contentHash`.
+- Only GM/Officers read or write it; it never changes published configuration,
+  enrollments, activation or ledgers.
 
 ## Enrollment and seasonal person
 
 - `enrollmentId`, `seasonId`, canonical `personKey`, selected Main character identity, declared linked characters, owner identity, revision and timestamps.
 - Requested path: e.g. Core Raider Thursday progression intent. This is not an awarded status.
 - Current seasonal status and its catalog revision: ordinary signup begins as Raider/candidate (AotC maps to Raider).
+- Optional `classFileName` captured from the WoW roster or selected by the player when WoW cannot identify the character; class/spec choices and combat roles are stored with the enrollment. Class data is not inferred from character names.
 - Class/spec, optional second choice, combat roles, armor type, schedule availability and other approved Excel-derived signup fields.
 - `state`: Draft, Submitted, Withdrawn, NeedsReview, Approved, Rejected, Removed.
 - Player edits are owner-bound and allowed only in the configured registration state. Officer edits record actor, reason, and before/after revisions.

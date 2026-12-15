@@ -33,6 +33,21 @@ visible in readiness; it must not trigger local fallback.
 
 ## Message types
 
+### Shared season policy draft (OFFICER channel)
+
+`SEASON_POLICY_DRAFT` (capability `seasonalPolicyDraft`) broadcasts the full
+GM/Officer shared draft of season rules, Core criteria and optional timing as a
+detail transfer on the OFFICER channel only; it is never sent on GUILD, targeted
+to a peer, served by digests/detail fetches or shown to players. Acceptance
+requires the OFFICER channel, a GM/Officer sender, a GM/Officer local role, the
+enabled module and the 8 KiB detail bound; the end of transfer must match the
+announced season, draft revision and content hash. A higher draft revision
+replaces the local snapshot; an equal revision with another hash converges on
+the greater hash and keeps the other as a local conflict. There is no automatic
+catch-up for officers who were offline or cannot read the officer channel; they
+receive the next saved draft. Publishing a draft still creates an ordinary
+season revision through the existing rules and timing paths.
+
 ### Seasonal calendar transport (not replication)
 
 The versioned `calendarTransport` capability only indicates support for the

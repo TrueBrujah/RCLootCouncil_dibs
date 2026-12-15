@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Concept B · Guild Rules (Govern) — Dibs</title>
+<meta name="viewport" content="width=1280">
+<link rel="stylesheet" href="style.css">
+<!-- Concept B prototype. Synthetic data only (mockups/_shared/sample-data.md). JS is optional: the static state (Ranks) is complete. -->
+</head>
+<body>
+<div class="stage">
+
+  <div class="proto">
+    <span>Concept B · prototype (HTML/CSS is for concept evaluation only — not the addon technology)</span>
+    <nav aria-label="Prototype pages">
+      <a href="dashboard.html">Dashboard</a>
+      <a href="dibs-admin.html">DIBS Administration</a>
+      <a href="guild-rules.html" aria-current="page">Guild Rules</a>
+      <a href="states.html">States</a>
+      <span class="sep"></span>
+      <a href="../index.html">Index</a>
+    </nav>
+  </div>
+
+  <div class="window" role="application" aria-label="Dibs — Govern">
+
+    <header class="topbar">
+      <div class="brand">
+        <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M9 1.5l6.5 3.75v7.5L9 16.5l-6.5-3.75v-7.5z" fill="none" stroke="#3fb8af" stroke-width="1.6"/><circle cx="9" cy="9" r="2.2" fill="#3fb8af"/></svg>
+        Dibs
+      </div>
+      <nav class="modes" aria-label="Modes">
+        <a class="mode" href="dashboard.html"><span data-label="Prepare">Prepare</span><span class="badge" title="13 Inbox items">13</span></a>
+        <a class="mode" href="#" title="Run — not part of this prototype"><span data-label="Run">Run</span></a>
+        <a class="mode" href="dibs-admin.html"><span data-label="Review">Review</span></a>
+        <a class="mode" href="guild-rules.html" aria-current="page"><span data-label="Govern">Govern</span></a>
+        <a class="mode" href="#" title="Maintain — not part of this prototype"><span data-label="Maintain">Maintain</span></a>
+      </nav>
+      <div class="ctxbar">
+        <button class="select" type="button" aria-label="Season and ledger">Season 1 · Primary (Active) <span class="caret">▾</span></button>
+        <a class="chip chip--bad chip--lg" href="dashboard.html" title="Open the blocking item"><span class="g">✕</span>1 blocking</a>
+        <button class="winclose" type="button" aria-label="Close"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 1.5l9 9M10.5 1.5l-9 9" stroke="currentColor" stroke-width="1.5" fill="none"/></svg></button>
+      </div>
+    </header>
+
+    <div class="body body--rules">
+
+      <!-- LEFT · Policy outline -->
+      <nav class="pane pane--list" aria-label="Policies">
+        <div class="outline-head"><h2 class="h-title">Policies</h2></div>
+        <div id="outline">
+          <button class="oitem" type="button" data-s="seasons" aria-current="false"><span class="o1"><span>Seasons</span></span><span class="o2">Season 1 · Active</span></button>
+          <button class="oitem" type="button" data-s="ranks" aria-current="true"><span class="o1"><span>Ranks</span><span class="mod"><span class="g" style="width:auto">✎</span>Modified</span></span><span class="o2">7 ranks · 2 changes</span></button>
+          <button class="oitem" type="button" data-s="loot" aria-current="false"><span class="o1"><span>Loot</span></span><span class="o2">8 item families</span></button>
+          <button class="oitem" type="button" data-s="elig" aria-current="false"><span class="o1"><span>Eligibility</span></span><span class="o2">7 categories</span></button>
+          <button class="oitem" type="button" data-s="pre" aria-current="false"><span class="o1"><span>Pre-Dibs</span></span><span class="o2">Wild Open · public allowed</span></button>
+          <button class="oitem" type="button" data-s="ann" aria-current="false"><span class="o1"><span>Announcements</span></span><span class="o2">Guild and Officer channels</span></button>
+        </div>
+        <p class="outline-note">Rules are a local draft. The Guild Master must publish them to the season catalog before other clients use them.</p>
+      </nav>
+
+      <!-- CENTRE · Editor -->
+      <main class="pane pane--main" aria-label="Rule editor">
+
+        <div class="sect-panel" data-sp="ranks">
+          <div class="editor-head"><h2 class="h-title">Ranks</h2><span class="muted">Local draft · Season 1</span></div>
+          <p class="editor-sub">How many Dibs each rank receives at the start of the season. Disabled ranks receive none.</p>
+
+          <div class="rgrid" role="grid" aria-label="Rank rules">
+            <div class="rhead" role="row"><span>Rank</span><span>Enabled</span><span>Starting Dibs</span><span>Draft</span></div>
+            <div class="rrow" role="row"><span class="rk"><small class="num">0</small>Guild Master</span><span class="toggle on"><span class="sw"></span>On</span><span><span class="stepper stepper--sm"><button type="button" aria-label="Decrease">−</button><output>1</output><button type="button" aria-label="Increase">+</button></span></span><span class="muted rnote">No change</span></div>
+            <div class="rrow" role="row"><span class="rk"><small class="num">1</small>Master</span><span class="toggle on"><span class="sw"></span>On</span><span><span class="stepper stepper--sm"><button type="button" aria-label="Decrease">−</button><output>1</output><button type="button" aria-label="Increase">+</button></span></span><span class="muted rnote">No change</span></div>
+            <div class="rrow" role="row"><span class="rk"><small class="num">2</small>Officer</span><span class="toggle on"><span class="sw"></span>On</span><span><span class="stepper stepper--sm"><button type="button" aria-label="Decrease">−</button><output>1</output><button type="button" aria-label="Increase">+</button></span></span><span class="muted rnote">No change</span></div>
+            <div class="rrow is-mod" role="row"><span class="rk"><small class="num">3</small>Veteran</span><span class="toggle on"><span class="sw"></span>On</span><span><span class="stepper stepper--sm is-warn"><button type="button" aria-label="Decrease">−</button><output>2</output><button type="button" aria-label="Increase">+</button></span></span><span class="rnote"><span class="mod"><span class="g" style="width:auto">✎</span>Modified</span><span class="was">was 1</span></span></div>
+            <div class="rrow" role="row"><span class="rk"><small class="num">4</small>Member</span><span class="toggle on"><span class="sw"></span>On</span><span><span class="stepper stepper--sm"><button type="button" aria-label="Decrease">−</button><output>1</output><button type="button" aria-label="Increase">+</button></span></span><span class="muted rnote">No change</span></div>
+            <div class="rrow is-mod" role="row"><span class="rk"><small class="num">5</small>Initiate</span><span class="toggle"><span class="sw"></span>Off</span><span><span class="stepper stepper--sm is-off"><button type="button" aria-label="Decrease" disabled>−</button><output>0</output><button type="button" aria-label="Increase" disabled>+</button></span></span><span class="rnote"><span class="mod"><span class="g" style="width:auto">✎</span>Modified</span><span class="was">was enabled</span></span></div>
+            <div class="rrow" role="row"><span class="rk"><small class="num">6</small>Trial</span><span class="toggle"><span class="sw"></span>Off</span><span><span class="stepper stepper--sm is-off"><button type="button" aria-label="Decrease" disabled>−</button><output>0</output><button type="button" aria-label="Increase" disabled>+</button></span></span><span class="muted rnote">No change</span></div>
+          </div>
+          <p class="rnote" style="margin-top:8px"><span class="t-warn"><span class="g">!</span>Veteran gets 2 Dibs but Officer gets 1 — see Impact &amp; review.</span></p>
+
+          <section class="loot" aria-label="Loot matrix preview">
+            <div class="sect-h" style="margin-bottom:0"><h3 class="subhead">Loot matrix · preview</h3><span class="muted" style="font-size:12px">No changes</span></div>
+            <div class="rhead" style="margin-top:4px"><span>Item family</span><span>Template</span><span>Eligibility advice</span></div>
+            <div class="rrow"><span class="rk" style="font-weight:400">Armor Tokens</span><span>Tokens only</span><span class="t-ok"><span class="g">✓</span>Allowed</span></div>
+            <div class="rrow"><span class="rk" style="font-weight:400">Curio tokens</span><span>Tokens only</span><span class="t-ok"><span class="g">✓</span>Allowed</span></div>
+            <div class="rrow"><span class="rk" style="font-weight:400">Mounts</span><span>Standard</span><span class="muted"><span class="g">○</span>Blocked</span></div>
+            <div class="rrow"><span class="rk" style="font-weight:400">Pets</span><span>Standard</span><span class="muted"><span class="g">○</span>Blocked</span></div>
+            <button class="more" type="button" data-go="loot">Show all 8 ▸</button>
+          </section>
+        </div>
+
+        <div class="sect-panel" data-sp="seasons" hidden>
+          <div class="editor-head"><h2 class="h-title">Seasons</h2><span class="muted">No changes</span></div>
+          <p class="editor-sub">Season catalog and ledgers for this guild.</p>
+          <div class="rgrid"><div class="rhead" style="grid-template-columns:200px 1fr 1fr"><span>Name</span><span>Kind</span><span>Status</span></div>
+            <div class="rrow" style="grid-template-columns:200px 1fr 1fr"><span class="rk">Season 1</span><span>Season</span><span class="t-ok"><span class="g">✓</span>Active</span></div>
+            <div class="rrow" style="grid-template-columns:200px 1fr 1fr"><span class="rk">Primary</span><span>Ledger</span><span class="t-ok"><span class="g">✓</span>Active</span></div>
+            <div class="rrow" style="grid-template-columns:200px 1fr 1fr"><span class="rk">Alt Raid</span><span>Ledger</span><span class="t-warn"><span class="g">!</span>Proposed — not active yet</span></div></div>
+        </div>
+
+        <div class="sect-panel" data-sp="loot" hidden>
+          <div class="editor-head"><h2 class="h-title">Loot</h2><span class="muted">No changes</span></div>
+          <p class="editor-sub">Templates per item family. Templates available: Standard, Tokens only.</p>
+          <div class="rgrid loot" style="margin-top:12px"><div class="rhead"><span>Item family</span><span>Template</span><span>Eligibility advice</span></div>
+            <div class="rrow"><span class="rk" style="font-weight:400">Armor Tokens</span><span>Tokens only</span><span class="t-ok"><span class="g">✓</span>Allowed</span></div>
+            <div class="rrow"><span class="rk" style="font-weight:400">Curio tokens</span><span>Tokens only</span><span class="t-ok"><span class="g">✓</span>Allowed</span></div>
+            <div class="rrow"><span class="rk" style="font-weight:400">Mounts</span><span>Standard</span><span class="muted"><span class="g">○</span>Blocked</span></div>
+            <div class="rrow"><span class="rk" style="font-weight:400">Pets</span><span>Standard</span><span class="muted"><span class="g">○</span>Blocked</span></div>
+            <div class="rrow"><span class="rk" style="font-weight:400">Recipes</span><span>Standard</span><span class="muted">— No advice</span></div>
+            <div class="rrow"><span class="rk" style="font-weight:400">Decor</span><span>Standard</span><span class="muted">— No advice</span></div>
+            <div class="rrow"><span class="rk" style="font-weight:400">Cosmetic</span><span>Standard</span><span class="muted"><span class="g">○</span>Blocked</span></div>
+            <div class="rrow"><span class="rk" style="font-weight:400">Other</span><span>Standard</span><span class="muted">— No advice</span></div></div>
+        </div>
+
+        <div class="sect-panel" data-sp="elig" hidden>
+          <div class="editor-head"><h2 class="h-title">Eligibility</h2><span class="muted">No changes</span></div>
+          <p class="editor-sub">Recommendation per category when players ask for an item.</p>
+          <div class="rgrid loot" style="margin-top:12px"><div class="rhead" style="grid-template-columns:200px 1fr"><span>Category</span><span>Recommendation</span></div>
+            <div class="rrow" style="grid-template-columns:200px 1fr"><span>Curio</span><span class="t-ok"><span class="g">✓</span>Allowed</span></div>
+            <div class="rrow" style="grid-template-columns:200px 1fr"><span>Tier Set</span><span class="t-ok"><span class="g">✓</span>Allowed</span></div>
+            <div class="rrow" style="grid-template-columns:200px 1fr"><span>Token</span><span class="t-ok"><span class="g">✓</span>Allowed</span></div>
+            <div class="rrow" style="grid-template-columns:200px 1fr"><span>Mount</span><span class="muted"><span class="g">○</span>Blocked</span></div>
+            <div class="rrow" style="grid-template-columns:200px 1fr"><span>Pet</span><span class="muted"><span class="g">○</span>Blocked</span></div>
+            <div class="rrow" style="grid-template-columns:200px 1fr"><span>Cosmetic</span><span class="muted"><span class="g">○</span>Blocked</span></div>
+            <div class="rrow" style="grid-template-columns:200px 1fr"><span>Catalyst</span><span class="muted"><span class="g">○</span>Blocked</span></div></div>
+        </div>
+
+        <div class="sect-panel" data-sp="pre" hidden>
+          <div class="editor-head"><h2 class="h-title">Pre-Dibs</h2><span class="muted">No changes</span></div>
+          <p class="editor-sub">How players reserve items before the pull.</p>
+          <dl class="simple-form"><dt>Active season request mode</dt><dd><span class="select" style="display:inline-flex">Wild Open <span class="caret">▾</span></span></dd>
+            <dt>Allow public Pre-Dibs</dt><dd><span class="checkbox"><span class="cb">✓</span>On</span></dd></dl>
+        </div>
+
+        <div class="sect-panel" data-sp="ann" hidden>
+          <div class="editor-head"><h2 class="h-title">Announcements</h2><span class="muted">No changes</span></div>
+          <p class="editor-sub">Where Dibs posts messages.</p>
+          <dl class="simple-form"><dt>Public announcements</dt><dd><span class="checkbox"><span class="cb">✓</span>On</span> <span class="muted" style="font-weight:400;margin-left:8px">Channel: Guild</span></dd>
+            <dt>Officer announcements</dt><dd><span class="checkbox"><span class="cb">✓</span>On</span> <span class="muted" style="font-weight:400;margin-left:8px">Channel: Officer</span></dd>
+            <dt>Raid reminder message</dt><dd style="font-weight:400">[Dibs] Review your eligible Pre-Dibs before the encounter. [%date %time]</dd></dl>
+        </div>
+      </main>
+
+      <!-- RIGHT · Impact & review -->
+      <aside class="pane pane--ctx" aria-label="Impact and review">
+        <div class="ctx-body">
+          <h2 class="h-title">Impact &amp; review</h2>
+          <p class="ctx-sub" style="margin-top:0">Season 1 · Ranks draft</p>
+
+          <section class="panel-sec" style="border-top:0;padding-top:0;margin-top:var(--s3)">
+            <h3>Where this draft is</h3>
+            <div class="lifecycle" role="list" aria-label="Lifecycle: Draft, Review, Adopted">
+              <div class="lc cur" role="listitem" aria-current="step"><span class="dot">●</span>Draft<span class="st">Current</span></div>
+              <div class="lc" role="listitem"><span class="dot">○</span>Review<span class="st">Next</span></div>
+              <div class="lc" role="listitem"><span class="dot">○</span>Adopted<span class="st">Guild Master</span></div>
+            </div>
+          </section>
+
+          <section class="panel-sec">
+            <h3>Changes <span class="muted" style="font-weight:400">· 2</span></h3>
+            <ul class="diff">
+              <li><span class="g t-info">✎</span><span class="what">Veteran · Starting Dibs<small>Rank 3</small></span><span class="arrow num">1 → 2</span></li>
+              <li><span class="g t-info">✎</span><span class="what">Initiate<small>Rank 5</small></span><span class="arrow">Disabled</span></li>
+            </ul>
+          </section>
+
+          <section class="panel-sec">
+            <h3>Checks on this draft</h3>
+            <div class="vcounts"><span class="t-ok"><span class="g" style="width:auto">✓</span>0 blocking</span><span class="t-warn"><span class="g" style="width:auto">!</span>1 warning</span></div>
+            <div class="vline t-warn"><span class="g">!</span><span style="color:var(--text)"><b style="font-weight:600">Veteran 2 exceeds Officer 1</b> — rank order. Not blocking; check it is intended.</span></div>
+            <p class="muted" style="font-size:12px;line-height:18px;margin-top:8px">The season-level blocking item clears once the Guild Master publishes these rules.</p>
+          </section>
+
+          <section class="panel-sec">
+            <h3>Who can adopt</h3>
+            <p style="margin-bottom:var(--s3)"><b style="font-weight:600">Guild Master only.</b> Officers can edit and save the draft.</p>
+            <div class="btn-col">
+              <span class="btn-wrap"><button class="btn" type="button" disabled style="width:100%"><span class="g">○</span>Publish to season catalog</button><span class="btn-note">Guild Master only</span></span>
+              <div class="btn-row"><button class="btn btn--primary" type="button">Save draft</button><button class="btn btn--danger-quiet" type="button">Discard draft…</button></div>
+            </div>
+          </section>
+        </div>
+      </aside>
+    </div>
+
+    <footer class="footer">
+      <span class="status">Maelor · Officer · Ledger Primary · v0.8.10</span>
+      <span class="vr"></span>
+      <span class="status">2 changes · <span class="t-warn"><span class="g" style="width:auto;margin-right:2px">!</span>1 warning</span></span>
+      <span class="spacer"></span>
+      <button class="btn btn--sm btn--outline" type="button">Save draft</button>
+    </footer>
+  </div>
+</div>
+
+<script>
+/* Optional: outline selection swaps the editor. Impact & review keeps describing the whole draft. */
+(function () {
+  var items = document.querySelectorAll('#outline .oitem'), panels = document.querySelectorAll('.sect-panel');
+  function go(s) {
+    items.forEach(function (b) { b.setAttribute('aria-current', b.dataset.s === s ? 'true' : 'false'); });
+    panels.forEach(function (p) { p.hidden = p.dataset.sp !== s; });
+  }
+  document.getElementById('outline').addEventListener('click', function (e) { var b = e.target.closest('.oitem'); if (b) go(b.dataset.s); });
+  document.querySelector('.more').addEventListener('click', function () { go('loot'); });
+})();
+</script>
+</body>
+</html>

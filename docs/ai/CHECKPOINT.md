@@ -1,11 +1,401 @@
 # RCLootCouncil_Dibs — Persistent Project Checkpoint
 
-> Historical checkpoint: the active candidate is 0.9.1-dev.5; the 0.9.0 entries below describe prior work.
+## Regression Lua 5.1 SyncV2 — 2026-12-10
 
-## Candidat 0.9.0 — 2026-11-18
+**Status**: SyncV2 Lua 5.1 correction, permanent compiler guard, and stale-authority
+retry correction implemented. Full repository Fengari suite completed with six
+known Ready Check notification failures; no commit, push, release, or Retail
+validation.
 
-- Décision utilisateur explicite : passer le candidat de travail 0.8.12 à
-  **0.9.0**. Numéro aligné dans Core/TOC, README, guides FR/EN, notes du candidat
+| Équipe | État | Résultat |
+| --- | --- | --- |
+| Diagnostic Lua 5.1 | DONE | Native 5.1.5 reproduced the >60-upvalue error. The missing transfer-dispatch extraction let proposal/ACK captures accumulate in `Sync.Receive`. |
+| Correctif SyncV2 | DONE | `applyTransferEntity` now owns transfer dispatch; `Sync.Receive` has 56 upvalues, helper 17. Native parse and focused SyncV2 suites pass. |
+| Audit compatibilité | DONE | 137 shipped Lua files checked; no other compile/resource-limit defect. Identified secret `UnitName` processing in Player diagnostics; guarded it and added a regression test. |
+| Garde Lua 5.1 / CI | DONE | Existing guard now scans all `src/**/*.lua`, warns at 45/50, fails above 60 or on compilation error, and self-tests native rejection at 61. Package and release workflows install native Lua 5.1 and invoke it. |
+| Revue sécurité SyncV2 | DONE | Independent review found no confirmed vulnerability. |
+| Intégration / QA | BLOCKED | Full Fengari: 2,537 passed, 6 failed across 299 files; all six failures are the blocked Ready Check handler tests. Focused authority/ledger: 76/76 under Fengari and Lua 5.1.5. |
+
+The permanent guard compiled all **137/137** distributed Lua files with native
+Lua 5.1.5. It reports three reinforced warnings: `Sync.Receive` 56/60 and two
+`OfficerUI` closures 57/60 and 52/60. Its synthetic threshold checks passed at
+44, 45, 49, 50, and 60 captures, and a 61-capture function was rejected by the
+native compiler. This validates compilation only; actual WoW Retail loading and
+multi-client behavior remain unverified.
+
+The full suite initially exposed two failures when an externally supplied
+`LibStub` was malformed. The rich-text library now checks `GetLibrary` before
+lookup and uses the method instead of assuming a callable global; its contracts
+and package/integration tests pass. The fresh full suite completed with **2,537
+passed / 6 failed across 299 files**. All six failures are in
+`ready_check_notifications_spec.lua` and stop at the missing
+`Notifications.HandleReadyCheck()` seam; T010/T013 remain blocked because the
+event occurrence cannot be identified reliably. Do not substitute an arbitrary
+time window or report these as resolved. The rich-text performance test passed
+in this run at **47.214 ms p95** under Fengari/Lua 5.3.
+
+T014 also exposed that rejecting a proposal after its authority epoch changed
+was persisting a `STALE` proposal and audit entry. The protected acceptance path
+and exact retry now return `STALE_AUTHORITY` without mutating proposal,
+accounting, or audit state. The independent security re-review found no issue;
+the four focused Governance/ledger suites pass **76/76 under both Fengari and
+native Lua 5.1.5**. All distributed `src/**/*.lua` files compile under native
+Lua 5.1.5, and `git diff --check` passes (Git reports only existing LF/CRLF
+conversion warnings). All unrelated dirty worktree paths, including the
+untracked `luac.out`, remain preserved.
+
+## Tableau de bord d'orchestration — 2026-12-09
+
+**Candidat** : 0.9.1-dev.5. **État Git** : worktree préexistant très modifié;
+changements préservés, aucune branche de travail isolée ni aucun commit créé.
+La suppression locale de `.github/skills/speckit-bug-assess/SKILL.md` reste hors
+périmètre et n'est ni restaurée ni attribuée à cette mission.
+
+### Équipes
+
+| Équipe | État | Périmètre attribué |
+| --- | --- | --- |
+| Revue sécurité indépendante | DONE | Entrées DataUI/PerfUI et chemins T047/T048 Sync/Ledger revus; aucun contournement ni vulnérabilité confirmé. |
+| Calendrier — modèle | BLOCKED | T070/T072 restent ouverts; seuls les refus sans autorité fraîche sont testés. Aucun chemin d'écriture activé. |
+| Calendrier — fraîcheur | BLOCKED | T083 : aucun mécanisme corrélable de fraîcheur prouvé; une régression protège les opérations reçues en attente. |
+| Ledger — contestations | DONE | Implémentation et tests automatisés T047–T050 terminés; T041 Retail reste un verrou de release distinct. |
+| Éditeur enrichi — QA | DONE | Feature 031 : validation automatisée terminée; validation Retail distincte toujours ouverte. |
+| UI/ergonomie | BLOCKED | Architecture D et inventaire statique consignés; T077 reste bloquée par la mesure de référence à réaliser dans Retail, donc T078+ ne démarre pas. |
+| Ready Check | BLOCKED | Réglages locaux T011/T012 terminés; contrat de test T008 écrit mais rouge tant que le handler T013 manque. T010/T013 restent bloquées faute d'identité fiable d'occurrence. |
+
+### Vague active et terminée — 2026-12-09
+
+| Équipe | État | Périmètre attribué |
+| --- | --- | --- |
+| Revue sécurité UI | DONE | DataUI/PerfUI : aucune vulnérabilité confirmée; les opérations sensibles restent soumises aux gardes aval, PerfUI n'expose que des métriques UI locales. |
+| API Ready Check | DONE | Aucun identifiant d'occurrence ni frontière at-most-once documentés; `readyCheckTimeLeft` est une durée, pas une identité; aucune validation Retail. |
+| Ledger — T047 | DONE | Garde d'autorité et tests de régression terminés; sélection intégrée 70/70 sous Fengari; revue sécurité sans finding. |
+| Ledger — T048–T050 | DONE | Sélection intégrée canonique/Sync/récupération/backup/import **121/121** sous Fengari et Lua 5.4.6; revue sécurité sans finding. |
+| Sécurité Sync/Ledger | DONE | Revue des chemins canoniques, SyncV2, récupération, backup et import : aucun finding confirmé. |
+| Validations Retail | DONE | Checklist commune créée pour 12 scénarios des features 011/029/030/031; aucun scénario Retail n'est déclaré exécuté. |
+| Découverte du backlog | DONE | T049 secondaire vérifié; récupération des commits reçus attend T048. Autres suites Ready Check bloquées uniquement aux décisions/contrats manquants. |
+| UI — Feature 011 | BLOCKED | Spec/plan/tâches Concept D mis à jour; T077 Retail reste un verrou préalable à T078, sans contournement. |
+| Ready Check — réglages T011/T012 | DONE | Profils locaux et précédence groupe → saison → défaut; sélection comprise dans 70/70 Fengari. |
+| Ready Check — contrat T008/T009 | BLOCKED | T008 tests écrits, **0/6** tant que `HandleReadyCheck()` manque; T009 réglages passants, mais déduplication d'occurrence bloquée par T010. |
+
+### Dépendances et blocages
+
+- **029** : T083 est le verrou d'autorité pour activer les écritures; T071/T074/T080
+  et les parcours de délégation/synchronisation ne doivent pas contourner ce verrou.
+  Les agents n'ont pas modifié le service T070/T072; les tests ajoutés vérifient le
+  refus et l'absence d'effet. T076 dépend de T070–T075; T079 et T053 exigent des
+  essais Retail à deux clients.
+- **026** : l'implémentation et les tests automatisés T047–T050 sont terminés; le flag reste
+  fermé. T041 Retail
+  précède le changement de version T042 et l'activation T043. Un correctif T047 est
+  intégré au worktree mais l'acceptation globale reste ouverte; les flags restent fermés.
+- **030** : les changements de navigation sont documentés; T022 et les captures
+  d'écran restent une validation manuelle Retail.
+- **031** : QA automatisée attribuée; aucune capacité native ou présentation Retail
+  ne sera déclarée validée sans essai client.
+- **Ready Check** : l'extension relève de Feature 016. Visibilité personnelle par
+  défaut; données GM/Officer uniquement avec autorité vérifiée; le mode Raid est
+  générique et local, sans révéler d'identité ni diffuser de données individuelles.
+  T010 est bloquée : la recherche de la source UI n'a trouvé aucun identifiant
+  d'occurrence non secret garanti. Un délai heuristique peut supprimer une
+  Ready Check distincte; aucun code de déduplication n'est autorisé sur cette base.
+  Aucun comportement Retail ou son natif n'a été testé.
+- **UI** : direction D choisie le 2026-12-09, avec recherche globale/vues épinglées
+  inspirées de C; spec/plan/tâches mis à jour, mais T077 doit recevoir des mesures
+  Retail avant les tests T078 et toute implémentation dépendante.
+- **Feature 011 T077** : inventaire statique des routes Player et Officer/GM consigné
+  dans `specs/011-midnight-ui-developer-sandbox/tasks.md`, avec les projections
+  d'accès, exceptions de navigation directe, intégrations, fenêtres auxiliaires et
+  limite du matcher de grants saisonniers. Aucun principal ni route déléguée n'est
+  représenté dans les arbres de navigation; plusieurs destinations auxiliaires ont
+  des gardes distinctes ou aucune garde de rôle à l'ouverture. La mesure comparable
+  de timing/FPS nécessite encore WoW Retail; T077 reste ouvert et T078 demeure
+  dépendant.
+- **Ready Check** : trois audiences spécifiées par l'utilisateur; détails dans l'extension
+  016 en cours. Les autres idées de roadmap restent des propositions jusqu'à
+  spécification et décision explicites.
+- **Vague active** : T048–T050 sont validés en automatisé; la validation multi-client
+  réelle T041 est bloquée jusqu'à disponibilité de clients Retail de test,
+  d'autorité ou de validation Retail. Aucun commit/push n'est autorisé.
+
+### Validation et risques
+
+- `git diff --check` : PASS aux validations précédentes; la validation finale de
+  cette reprise reste à exécuter.
+- Feature 029 : deux sélections Fengari de 12 fichiers rapportées à **172/172** et
+  **173/173**; 44 scénarios d'écriture restent bloqués par l'autorité fraîche.
+  Les résultats viennent de deux snapshots concurrents; une validation combinée
+  après intégration reste nécessaire.
+- Feature 026 T047/T049/T050 : la sélection canonique/Sync/récupération/backup/import/
+  protected-actions passe **121/121 sous Fengari et Lua 5.4.6**, incluant les coupures
+  du récepteur à 0, 1 et 2 lignes projetées, le redémarrage/rebuild/replay idempotent,
+  les données historiques, les projections secondaires, et les refus import conflictuels.
+  Les implémentations et validations automatisées T049/T050 sont terminées.
+- Feature 026 T048 : relais/ACK typé, flux public `PROPOSED`, retries bornés,
+  suppression après ACK et tests négatifs de conflit/hash/portée passent dans la
+  sélection intégrée Sync/opérations/récupération **82/82 sous Fengari**;
+  `git diff --check` passe et la revue sécurité indépendante n'a trouvé aucun problème.
+  T049/T050 sont terminés; l'activation reste fermée jusqu'à T041 Retail et l'approbation release.
+- Ready Check settings : la sélection settings/precedence passe **7/7 sous Fengari**;
+  le contrat T008 reste rouge (**0/6**) parce que T013/T014 n'ont pas de handler
+  implémenté et ne peuvent pas démarrer avant la résolution documentée de T010.
+- Feature 031 : **104/104 PASS sous Fengari**, package autonome construit, préflight
+  **147 fichiers PASS**, benchmark **p95 89,195 ms / seuil 100 ms**, et
+  `git diff --check` PASS. Commande/sélection : [quickstart 031](../../specs/031-rich-text-editor/quickstart.md).
+  Aucun fichier source n'a été changé par cette QA; Retail reste à faire.
+- Validation WoW Retail : non effectuée dans cette exécution; les tâches manuelles
+  restent ouvertes.
+- Checklist canonique : `docs/audits/DIBS_Retail_Manual_Validation_Checklist.md`,
+  12 scénarios avec prérequis, rôles, procédures, critères, preuves synthétiques
+  et diagnostics; tous restent à exécuter en Retail. `git diff --check` et les
+  liens locaux de la checklist passent.
+- Risque principal : intégrer des changements concurrents dans un worktree déjà
+  modifié. Les tâches déléguées ont des fichiers disjoints; aucun ne commit/push et
+  aucun changement utilisateur n'est réinitialisé.
+- Dépense IA : non disponible dans les résultats d'agents pour cette vague.
+
+### Décisions de périmètre — 2026-12-09
+
+- **Ready Check (Feature 016)** : modes Personnel (par défaut et seulement les
+  Pre-Dibs du joueur), GM/Officiers (détails seulement si permissions vérifiées),
+  Raid (rappel générique sans données individuelles); configuration saison/groupe,
+  réglages visuel/son séparés, désactivation individuelle et anti-répétition.
+  Autorité incertaine = repli Personnel; aucune diffusion des Pre-Dibs individuels.
+- **UI (Feature 011)** : Concept D choisi, avec recherche globale et vues épinglées
+  inspirées de C, adaptation par rôle/résolution, préférences mémorisées, chargement
+  différé, performance raid, compatibilité RC et migration progressive. Spécification
+  et règles partagées avant code; permissions et garde-fous restent invariants.
+
+### Récupération du ledger — 2026-12-09
+
+- Revue indépendante T049 : finding MEDIUM confirmé; une projection d'opération
+  orpheline pouvait perdre `operationId` puis être comptée comme historique legacy.
+- Correctif : la récupération refuse aussi les marqueurs résiduels (`source`,
+  `entryIndex`, contexte ou politique de dette d'opération) sans propriétaire dans
+  le journal canonique. Les tests vérifient le démarrage, le rebuild explicite,
+  l'absence de mutation des preuves/balances et le blocage du writer.
+- Validation ciblée Feature 026 : **78/78 Fengari** et **78/78 Lua 5.4.6** sur
+  cinq suites. La revue de sécurité indépendante confirme la résolution et aucun
+  nouveau finding (30/30 tests ciblés); aucune validation Retail ni fermeture
+  T049 n'est revendiquée.
+- Le garde d'intégrité Lua sur tout le worktree sort avec le code 1 et 307
+  différences d'ajout/contenu dans le dépôt déjà modifié; aucune baseline n'a été
+  capturée ou changée. Il ne s'agit pas d'un PASS global. Le package de validation
+  ignoré daté du 4 décembre est préexistant et a été préservé.
+
+> Candidat actif : 0.9.1-dev.5. Les entrées datées ci-dessous sont historiques.
+
+## Retours Retail corrigés — 2026-12-04
+
+- Captures utilisateur avant correction : Core Raider peu explicite en Mythic,
+  clic sur marqueur d'inscription sans navigation, Summary/Operations pauvres,
+  catalogue en syntaxe technique et Guided Setup ouvrant les rangs de la saison
+  comptable 1 au lieu de la saison de raid sélectionnée.
+- T085–T089 de 029 : navigation des marqueurs et sous-onglets explicites;
+  priorité selected/current/unique editable pour les rangs et ouverture des
+  contrôles; explication Core et critères sans auto-promotion; Summary et
+  Operations enrichis sans charger le roster complet; catalogue en champs nommés
+  paginés avec IDs historiques, brouillons par saison et révision CAS conservés.
+- Aides texte simple : insertion listes/URL et aperçu copiable. **Pas de vrai
+  WYSIWYG gras/italique inline**. Aucun vendor, format, schéma, critère de
+  promotion, droit ou ledger changé. Menus historiques conservés; consolidation
+  globale des deux parcours Main/Alt et navigation de règles reste distincte.
+- Fengari final **168/168, 9 suites**; Lua complet **2405/2405, 286 suites**.
+  Écritures calendrier toujours bloquées par la fraîcheur d'autorité et non
+  comptées comme réussies. Le premier test a détecté un appel roster superflu,
+  retiré; un nom de suite invalide a été corrigé avant le dernier run.
+- Sources, locales, tests, spécification/plan/tâches et guides mis à jour dans
+  l'arbre sale préexistant. Aucun commit, push, installation ou publication.
+  Version inchangée tant que ce lot n'est pas commité; appliquer XIX avant commit.
+  Rendu et parcours après correction à reconfirmer dans Retail; les captures
+  reçues ne prouvent pas ces nouvelles corrections.
+
+## Validation de la navigation saisonnière — 2026-12-06
+
+- T023/T024 de la feature 030 : lorsqu'un espace saisonnier est accessible, actif
+  et contient des saisons, la navigation Officer présente une seule entrée
+  **Seasons**. Les outils historiques restent accessibles par **Revision History**;
+  anciennes routes et replis désactivés sont préservés. Le lien d'identité de la
+  même saison conserve le brouillon et ne modifie ni saison active ni données.
+- Fengari ciblé : **215 réussis, 0 échec sur 11 fichiers**. Six scénarios
+  d'écriture calendrier sont bloqués par `ROSTER_FRESHNESS_UNAVAILABLE` et ne
+  sont pas comptés comme réussis.
+- La disposition et les captures doivent encore être validées dans WoW Retail.
+
+## Catégories du menu Officer — 2026-12-06
+
+- T025–T027 de la feature 030 : les routes **Seasonal Roster** et **Season
+  calendar** sont maintenant sous **Guild Rules**; **Guided Setup**, **Guild
+  Setup Checks** et **Guild Ledgers** restent sous **Guild Setup**. Les huit
+  titres de section du menu Officer sont localisés en anglais et en français.
+  Les valeurs des routes, les contrôles d'accès et les replis historiques restent
+  inchangés.
+- Fengari ciblé : **217 réussis, 0 échec sur 11 suites**, incluant les états
+  configuré/vide/désactivé, les libellés EN/FR et le repli anglais. `git diff
+  --check` passe; les avertissements LF/CRLF sont ceux du worktree préexistant.
+- N26 et la validation visuelle/captures Retail restent en attente; aucune
+  validation client, installation, commit ou publication n'a été effectuée.
+
+## Reprise — Sous-onglets et calendrier — 2026-12-04
+
+- La feature 030 organise le roster joueur et officier, Mes Dibs, l'éligibilité
+  et les annonces en catégories dans leurs routes existantes. Le résumé joueur
+  conserve le solde, la probation et les demandes de réponse. Les annonces
+  conservent les options canoniques et les corrections leurs confirmations.
+- Modifications non commitées dans `src/ui/`, locales, tests et guides; le
+  worktree contenait déjà des changements et doit être préservé. Version active
+  non incrémentée : ne pas committer de source sans appliquer le principe XIX
+  et isoler/valider les changements préexistants.
+- Fengari ciblé final : **159 réussis, 0 échec, 9 suites**; Lua ciblé : **68/68**
+  pour les tests historiques et gardes, puis **65/65** pour aide et navigation.
+  Une première suite Lua globale a produit **2 371 réussis, 12 échecs sur
+  286 suites** pendant le développement; les 12 cas ont ensuite été corrigés
+  et validés en ciblé. Nouvelle suite Lua globale : **2 383 réussis, 0 échec,
+  286 suites**, plus **44 scénarios calendrier bloqués** par
+  `ROSTER_FRESHNESS_UNAVAILABLE` et non réussis. Une modification ciblée de
+  l'état indisponible des personnages a eu lieu pendant cette suite; cet état est
+  couvert séparément par les tests ciblés finaux, pas par un snapshot global figé.
+- Retail, captures, revue indépendante de sécurité et publication restent non
+  effectués. Les agents spécialisés du dépôt demandés par l'utilisateur ne sont
+  pas exposés dans cet environnement; ne pas inventer leur intervention.
+- Correctif de fenêtre (2026-12-04) : les pages à sous-onglets (My Dibs, Raid
+  Roster, éligibilité, annonces) ne remplissent plus toute la hauteur ; la zone
+  défilante est ajustée entre son sommet mesuré et le pied de la fenêtre. Suite Lua
+  complète : **2 393 réussis, 0 échec** (44 scénarios calendrier bloqués).
+  À confirmer dans WoW (N23) : aucune zone ne dépasse la fenêtre à plusieurs tailles.
+- T084 terminée (2026-12-04) : statut, dates d'inscription et marqueurs dans le
+  calendrier, indépendants des séances; raccourci vers l'inscription joueur ou la
+  gestion officier sans écriture. Suite Lua complète après T084 : **2 392 réussis,
+  0 échec, 286 suites**, plus 44 scénarios calendrier bloqués (non réussis). Fengari
+  ciblé final : 62 réussis, 0 échec. Le pas « rank rules » de Guided Setup ouvre
+  désormais la configuration de la saison courante éditable (repli : ancienne
+  page Rank Rules). L'aide du catalogue technique explique son rôle.
+  Retail N24 NON TESTÉ. Aucun commit : version 0.9.1-dev.5 non incrémentée et
+  arbre sale préexistant (principe XIX). Prochaines tâches : dates par soirée
+  (compatibilité anciens clients), autres éléments de feuille de route. La
+  fraîcheur de l'autorité GM reste une barrière pour les écritures, délégations
+  et synchronisation calendrier : ne pas la contourner.
+
+## Direction design nextgen retrouvée — confirmation du 2026-11-19
+
+- L'utilisateur reconnaît les prototypes **UI/UX nextgen** restaurés comme le
+  type de design étudié pour la 0.9.0. Les références sont désormais liées dans
+  la feuille de route : comparatif A/B/C et Concept D (Today, Players, Rules,
+  états). Les anciennes PNG Originale/Minimal et l'aperçu HTML manuel de
+  navigation ne suffisent pas à représenter cette direction.
+- Restauration déjà effectuée à la demande de l'utilisateur : deux ZIP
+  décompressés dans `reports/design/uiux-nextgen/` et son sous-dossier Concept D;
+  **63/63 fichiers identiques aux archives**, 12/12 images de l'index lisibles,
+  interaction Officer/GM du prototype D vérifiée. ZIP conservés; rien publié.
+- L'analyse de conception retrouvée dans l'instantané `8b3306a` du 2026-11-02
+  recommande une comparaison B/D à 990/1200 et signale Requests/System incomplets
+  pour D. Aucun choix final de variante n'est établi par la confirmation
+  actuelle; ne pas convertir les recommandations anciennes en approbation.
+- Prochaine reprise du design : comparer les références nextgen aux composants
+  et services actuels, préciser la variante et raccorder les écarts à 011, puis
+  mettre à jour les règles communes avant une refonte. Cette décision visuelle
+  ne modifie aucune règle métier ni autorisation d'écriture.
+- Ce passage met à jour uniquement la feuille de route et ce checkpoint.
+  Aucun nouveau test Lua, changement de production ou validation Retail exécuté.
+
+## Reprise 0.9.0 — Performance de la navigation — 2026-11-19
+
+- Demande : avancer sur un autre volet de la feuille de route. Lot 028 US4,
+  plan et T204–T207 ajoutés avant implémentation. L'inspection confirme que
+  chaque vérification visible de navigation construisait le statut Installation
+  complet, avec identité acteur et diagnostics sync inutilisés par les menus.
+- `src/modules/Installation.lua` partage maintenant le calcul d'état entre
+  `GetStatus` (résultat complet conservé) et `GetNavigationStatus` (seuls les
+  champs consommés par la navigation). `src/modules/Wizard.lua` utilise cette
+  projection réduite, avec fallback complet si elle manque. Le commentaire du
+  polling Player est actualisé dans `src/ui/PlayerUI.lua`; cadence, visibilité,
+  combat, permissions et services d'écriture restent inchangés. Aucun cache.
+- Régressions dans `tests/integration/guided_setup_navigation_access_spec.lua` :
+  les deux nouveaux cas échouent avant correction. Navigation sans négociation
+  des écrivains, calcul du retard sync ou snapshot acteur; le statut complet
+  conserve ces diagnostics. Même décision d'accès sur sept scénarios, GM et
+  membre, DB inchangée et dérive/restauration des rangs immédiatement visible.
+  Les trois fixtures existantes d'injection/contexte ciblent la nouvelle
+  projection; leurs assertions d'accès restent actives.
+- Validation : **145 PASS / 0 FAIL sur neuf suites**, sous chacun de Lua 5.4.6,
+  Fengari et Lua 5.1.5 (WSL). Suite navigation renforcée réexécutée : **15/15**
+  sur chacun. Compilation 5.1 **112/112**, préflight **121 fichiers**, whitespace
+  PASS. Déplacement des annotations de statut : quatre références/index générés
+  actualisent leurs lignes source via le générateur existant; Generate/Check
+  PASS (29 concepts, zéro erreur, dix avertissements hérités). IDE conserve ses
+  diagnostics de champs dynamiques, annotations et nombres de retours, sur des
+  expressions inchangées; nouveau test sans erreur IDE. Aucun vendor modifié.
+- T204–T206 clos pour le périmètre hors jeu; **T207 Retail ouvert**. Gain prouvé :
+  suppression des appels diagnostiques sur ce chemin, pas un gain CPU/FPS mesuré.
+  Les lectures baseline/sources et hashes de rang restent présentes. Aucun test
+  client WoW, installation, commit/push, version ou publication dans ce lot.
+- Prochains travaux indépendants admissibles : aides/formulaires Officer,
+  puis coût du rapport historique et récupération au démarrage (028, en
+  préservant les contrats 026). Les validations Retail 011 T076 et 028 T207,
+  le preset Minimal et les décisions métier déjà ouvertes restent distincts.
+  Modifications antérieures préservées; aucune nouvelle approbation requise.
+
+## Reprise 0.9.0 — Historique joueur et aide des signalements — 2026-11-18
+
+- Objectif du lot source atteint : reprise du design partagé existant, rattachée
+  à 011 US3/US7 et T073–T076 avant implémentation. Historique monté directement
+  dans le tableau Midnight, défilement unique, en-têtes/pagination fixes,
+  20 lignes par page; détail visible dans l'en-tête et parcours de signalement
+  conservés. Aucun changement des services de données, permissions ou écritures.
+- Fichiers source : `src/ui/PlayerUI.lua`, `src/ui/AceGUI.lua`, locales EN/FR et
+  `tests/integration/b11_player_ui_spec.lua`. Suivi dans plan/tasks/quickstart de
+  011, audit de normalisation, feuille de route et changelog existants.
+  Pagination partagée et textes/aides de l'Historique localisés; aide du type
+  de problème attachée au formulaire et à sa colonne. Le recensement historique
+  ne reflétait plus la liste actuelle des signalements (15 lignes, aide déjà
+  présente sur quatre des cinq colonnes); pas de reconstruction de cette liste.
+- Validation : **177 PASS / 0 FAIL sur 12 suites, sous chacun de Lua 5.4.6,
+  Fengari et Lua 5.1.5**. Les deux nouveaux cas échouaient avant implémentation;
+  contrôles de largeur rendue/aide simulés à 1000/700/450/320 px, FR/EN,
+  frontières de pages, filtres/vides/erreurs et détail/signalement. Suite Player
+  renforcée réexécutée sur les trois runtimes : 29/29. Compilation Lua 5.1
+  **112/112**, préflight addon **121 fichiers**, whitespace PASS. Aucun vendor
+  modifié. Check documentation PASS (29 concepts, zéro erreur, dix avertissements
+  hérités; fichiers générés à jour). Diagnostics IDE hérités de champs dynamiques Dibs et annotations
+  `@doc` toujours présents; locales et test sans erreur IDE.
+- Le script Windows de découverte 5.1 a d'abord rendu SKIPPED. Validation native
+  ensuite effectuée sous WSL avec le paquet Ubuntu `lua5.1` 5.1.5-9build2 extrait
+  sans installation dans `/tmp/dibs-lua51-validation-20261118.0z8UHD/`.
+  Aucun outil temporaire conservé à la racine du dépôt.
+- T073–T075 clos pour leur périmètre automatisé. **T076 Retail reste ouvert** :
+  vérifier rendu et place du détail développé, redimensionnement, navigation,
+  filtres, aide, FR/EN et combat. Aucun test en client WoW ni publication dans
+  ce lot. Modifications préexistantes préservées; aucun commit/push/installation.
+- Prochaine étape indépendante : compléter les aides/formulaires Officer
+  recensés dans l'audit, puis poursuivre la couverture des autres routes et les
+  pistes 028. Le preset Minimal et le reste de la 0.9.0 ne sont pas terminés.
+  Les décisions métier existantes (dont 007 T036/026 T049) et verrous canoniques
+  restent inchangés; aucune nouvelle décision nécessaire pour ce lot source.
+
+## Reprise du chantier 0.9.0 — clarification du 2026-11-18
+
+- L'utilisateur corrige l'interprétation précédente : il demande le travail de
+  révision, **toutes les autres idées et fonctionnalités, ainsi que le nouveau
+  design**, et non un simple changement de numéro. Le renumérotage a été effectué
+  trop tôt; il ne constitue ni l'implémentation ni l'acceptation de la 0.9.0.
+- Périmètre rassemblé dans la [feuille de route existante](../PUBLIC-ROADMAP.md) :
+  design partagé et maquettes, consolidation des parcours, fonctionnalités en
+  attente, backlog d'idées, performance, synchronisation et récupération. Les
+  choix métier non tranchés restent explicites; aucune idée n'est marquée livrée
+  par cette clarification. Ne pas créer une nouvelle feature pour un complément
+  relevant d'une spécification existante.
+- Ce lot corrige le cadrage documentaire uniquement. Aucun code, test, numéro,
+  bibliothèque ou donnée de guilde modifié; aucun nouveau test exécuté, commit,
+  push, installation ou publication. Les résultats ci-dessous restent les preuves
+  historiques du candidat renuméroté, pas de la révision complète demandée.
+- Prochaine étape : comparer le design et les parcours actuels aux références,
+  vérifier les fonctionnalités et idées restantes, puis rattacher les écarts
+  observés aux tâches existantes avant l'implémentation.
+
+## Renumérotage provisoire du candidat — 2026-11-18
+
+- Interprétation initiale de l'agent, corrigée ci-dessus : passage du candidat
+  de travail 0.8.12 à **0.9.0**. Numéro aligné dans Core/TOC, README, guides FR/EN, notes du candidat
   et documentation générée. Stable publiée toujours indiquée 0.8.11. Aucun tag,
   publication, fusion vers dev/main ou nouveau déploiement WoW.
 - La règle de compatibilité major/minor existante reste inchangée : un pair
@@ -573,3 +963,13 @@ Fichiers `.toc`, `Core.lua`, `Types.lua` et ~40 fichiers Lua dans `src/modules/`
 2. Vérifier Git status : `git status --short`
 3. Consulter les spécifications actives dans `specs/026-canonical-idempotent-corrections/` et `specs/027-feature-registry/`
 4. Identifier la tâche active la plus critique en cours
+
+## Reprise confirmée — Ready Check, SyncV2 et validations — 2026-11-15
+
+- Ready Check : les suites ciblées passent **9/9** (présentation/confidentialité) et **7/7** (paramètres/précédence) sous Fengari et Lua 5.1 natif. L’accès aux paramètres SavedVariables a été initialisé avant le scénario de profil persistant malformé. Aucune identité fiable d’occurrence Ready Check n’est documentée; T010/T013 restent bloquées, T014/T016 restent ouvertes par dépendance, et aucune déduplication heuristique/cooldown n’est ajoutée. Pas de test Retail.
+- SyncV2 : extraction validée des routes de contrôle depuis `Sync.Receive`, faisant passer son compteur de **56 à 48 upvalues**. Les suites ciblées transport/récupération passent **65/65** sous Fengari et Lua 5.1 natif. La limite 60 est respectée, mais le seuil préventif de 45 est encore dépassé; extraction supplémentaire à faire par responsabilité cohérente, sans conteneur artificiel ni changement de protocole.
+- Compatibilité : `Test-DibsLua51Compilation.ps1` compile **137/137 fichiers Lua distribués** et rapporte `Sync.Receive` à 48; deux closures OfficerUI sont à 57 et 52. La suite native complète confirme **2546 réussis, 0 échec, 299 fichiers** (résumé et absence de lignes `FAIL` vérifiés dans le log). Le wrapper WSL avait retourné un code d’erreur séparé à cause d’un statut de sortie vide; ce n’était pas un échec du runner.
+- Portabilité : `season_calendar_sync_spec.lua` passe **17/17** sous Fengari et Lua 5.1 natif après remplacement des chemins `loadfile` Windows incompatibles avec WSL. Revues indépendantes ciblées de l’extraction Sync et des points DataUI/PerfUI : aucun défaut significatif ni vulnérabilité confirmée.
+- Performance rich text : benchmark simulé 10 000 caractères/profondeur 8/25 itérations : Fengari p95 total **54,630 ms** (parse/rendu 43,389; layout simulé 11,943), Lua 5.1 p95 **5,142 ms** (parse 3,130; layout 2,012). Ces chiffres ne sont pas des mesures WoW Retail; fréquence réelle et allocations restent non mesurées. Le benchmark Fengari complet a été interrompu après forte consommation mémoire; les suites ciblées sont passées.
+- Aucun changement de seuil de performance, aucune validation Retail revendiquée, aucun commit/push/publication. Préserver tous les changements préexistants du worktree.
+- Prochaine étape : conserver Ready Check bloqué jusqu’à une identité d’occurrence supportée; poursuivre les tâches indépendantes. Pour SyncV2, envisager une extraction cohérente du routage DIGEST, puis suites ciblées et garde Lua 5.1. Continuer à rapporter les gates Retail séparément des simulations.

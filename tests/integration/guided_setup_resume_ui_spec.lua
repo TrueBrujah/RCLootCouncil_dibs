@@ -155,6 +155,86 @@ describe("Resumable one-action Guided Setup UI", function()
     assert_equal("Private old guild draft", dibs.Wizard.GetSetupProgress().seasonDraft.name)
   end)
 
+  it("opens the current editable season's configuration for the Guided Setup rank step", function()
+    local dibs = load()
+    applyFoundation(dibs)
+    local draft = assert(dibs.SeasonalRoster.CreateSeason({ name = "Guided season", categories = { "PROGRESSION" },
+      startAt = dibs.GetTimestamp() + 86400, registrationStartAt = dibs.GetTimestamp() }, "guided-rank-season"))
+    assert_true(draft.ok, tostring(draft.code))
+    dibs.GetCurrentSeasonId = function() return draft.value end
+    local window = openVerify(dibs)
+    window.seasonalRosterMessage = "unsaved"
+    dibs.OfficerUI.OpenWizardCorrection(window, { id = "rankRules", route = "ranks" })
+    assert_equal("seasonalRoster", window.activeTab)
+    assert_equal(draft.value, window.seasonalRosterSeasonId)
+    assert_equal("configuration", window.seasonalRosterPage)
+    assert_equal(3, window.seasonConfig.seasonStep)
+    assert_true(window.seasonConfig.sections.extra)
+    assert_equal("seasonalRoster", dibs.Wizard.GetSetupProgress().correctionRoute)
+    assert_equal("unsaved", window.seasonalRosterMessage)
+    assert_equal("DRAFT", dibs.SeasonalRoster.ListSeasons()[1].registrationState)
+  end)
+
+  it("keeps the legacy Rank Rules route when no editable current season exists", function()
+    local dibs = load()
+    applyFoundation(dibs)
+    dibs.GetCurrentSeasonId = function() return "missing-season" end
+    local window = openVerify(dibs)
+    dibs.OfficerUI.OpenWizardCorrection(window, { id = "rankRules", route = "ranks" })
+    assert_equal("ranks", window.activeTab)
+  end)
+
+  it("uses the selected raid season instead of a different active accounting season", function()
+    local dibs = load()
+    applyFoundation(dibs)
+    local first = dibs.SeasonalRoster.CreateSeason({ name = "Accounting draft", categories = { "MYTHIC" },
+      startAt = dibs.GetTimestamp() + 86400, registrationStartAt = dibs.GetTimestamp() }, "rank-first")
+    local second = dibs.SeasonalRoster.CreateSeason({ name = "Preparing next raid", categories = { "MYTHIC" },
+      startAt = dibs.GetTimestamp() + 86400, registrationStartAt = dibs.GetTimestamp() }, "rank-second")
+    assert_true(first.ok); assert_true(second.ok)
+    dibs.GetCurrentSeasonId = function() return first.value end
+    local window = openVerify(dibs)
+    window.seasonalRosterSeasonId = second.value
+    dibs.OfficerUI.OpenWizardCorrection(window, { id = "rankRules", route = "ranks" })
+    assert_equal("seasonalRoster", window.activeTab)
+    assert_equal(second.value, window.seasonalRosterSeasonId)
+    assert_equal(3, window.seasonConfig.seasonStep)
+    assert_true(window.seasonConfig.sections.extra)
+    assert_equal(first.value, dibs.GetCurrentSeasonId())
+  end)
+
+  it("finds an unactivated editable season and expands its rank controls", function()
+    local dibs, ui = load()
+    applyFoundation(dibs)
+    local created = dibs.SeasonalRoster.CreateSeason({ name = "Next raid", categories = { "MYTHIC" },
+      startAt = dibs.GetTimestamp() + 86400, registrationStartAt = dibs.GetTimestamp() }, "rank-unique")
+    assert_true(created.ok)
+    local currentId = dibs.GetCurrentSeasonId()
+    local window = openVerify(dibs)
+    dibs.OfficerUI.OpenWizardCorrection(window, { id = "rankRules", route = "ranks" })
+    assert_equal(created.value, window.seasonalRosterSeasonId)
+    assert_equal("configuration", window.seasonalRosterPage)
+    assert_not_nil(ui.buttons[dibs.L.SEASONAL_ROSTER_SAVE_RANK])
+    assert_equal(currentId, dibs.GetCurrentSeasonId())
+  end)
+
+  it("requests a season selection instead of silently targeting ranks when several drafts exist", function()
+    local dibs = load()
+    applyFoundation(dibs)
+    for index = 1, 2 do
+      assert_true(dibs.SeasonalRoster.CreateSeason({ name = "Next raid " .. index, categories = { "MYTHIC" },
+        startAt = dibs.GetTimestamp() + 86400, registrationStartAt = dibs.GetTimestamp() }, "ambiguous-rank-" .. index).ok)
+    end
+    dibs.GetCurrentSeasonId = function() return "historical-accounting" end
+    local window = openVerify(dibs)
+    local before = #dibs.Ledger.GetAllTransactions()
+    dibs.OfficerUI.OpenWizardCorrection(window, { id = "rankRules", route = "ranks" })
+    assert_equal("seasonalRoster", window.activeTab)
+    assert_equal(dibs.L.SEASONAL_ROSTER_SELECT_RANK_SEASON, window.seasonalRosterMessage)
+    assert_equal("historical-accounting", dibs.GetCurrentSeasonId())
+    assert_equal(before, #dibs.Ledger.GetAllTransactions())
+  end)
+
   it("keeps correction context across reload and returns to freshly evaluated guidance", function()
     local dibs = load()
     applyFoundation(dibs)

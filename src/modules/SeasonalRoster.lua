@@ -483,6 +483,7 @@ function Roster.GetOfficerEnrollments(seasonId)
           or enrollment.categoryId,
         categoryDescription = enrollment.categoryDescription or category and category.description or "",
         categoryVersion = enrollment.categoryVersion or category and category.version or 1,
+        classFileName = enrollment.classFileName,
         primarySpec = enrollment.primarySpec,
         secondarySpec = enrollment.secondarySpec, roles = Dibs.DeepCopy(enrollment.roles or {}),
         requestedPath = enrollment.requestedPath or "STANDARD",
@@ -846,6 +847,7 @@ function Roster.AdminUpdateEnrollment(seasonId, enrollmentId, patch, expectedRev
   local config = season.revisions and season.revisions[tostring(season.currentRevision)]
   if type(config) ~= "table" then return { ok = false, code = "ROSTER_SCHEMA_UNSUPPORTED" } end
   local input = { character = patch.character or current.character, categoryId = patch.categoryId or current.categoryId,
+    classFileName = patch.classFileName or current.classFileName,
     primarySpec = patch.primarySpec or current.primarySpec, secondarySpec = patch.secondarySpec,
     roles = patch.roles or current.roles, requestedPath = patch.requestedPath or current.requestedPath }
   if patch.secondarySpec == nil and patch.keepSecondarySpec == true then input.secondarySpec = current.secondarySpec end
@@ -870,7 +872,8 @@ function Roster.AdminUpdateEnrollment(seasonId, enrollmentId, patch, expectedRev
     end
   end
   local fingerprint = hash({ seasonId = seasonId, enrollmentId = enrollmentId, patch = {
-      character = normalized.character, categoryId = normalized.categoryId, primarySpec = normalized.primarySpec,
+      character = normalized.character, categoryId = normalized.categoryId, classFileName = normalized.classFileName,
+      primarySpec = normalized.primarySpec,
       secondarySpec = normalized.secondarySpec, roles = normalized.roles, status = nextStatus },
     requestedPath = normalized.requestedPath,
     expectedRevision = expectedRevision, reason = reason, actorKey = authorKey })
@@ -886,6 +889,7 @@ function Roster.AdminUpdateEnrollment(seasonId, enrollmentId, patch, expectedRev
   record.categoryDescription, record.categoryVersion = normalized.categoryDescription, normalized.categoryVersion
   record.categorySeasonRevision = normalized.categorySeasonRevision
   record.requestedPath = normalized.requestedPath
+  record.classFileName = normalized.classFileName or record.classFileName
   record.primarySpec, record.secondarySpec = normalized.primarySpec, normalized.secondarySpec
   record.roles, record.status = normalized.roles, nextStatus
   record.revision, record.parentRevision, record.parentHash = nextRevision, expectedRevision, previousHash
@@ -963,6 +967,9 @@ function Roster.GetPublicRosterPage(seasonId, options)
         and (not categoryId or enrollment.categoryId == categoryId)
         and (query == "" or string.lower(tostring(enrollment.character or "")):find(query, 1, true)) then
         local className, classFileName, armorType = rosterClass(enrollment.character, rosterClasses)
+        classFileName = classFileName or enrollment.classFileName
+        className = className or classFileName
+        armorType = armorType ~= "UNKNOWN" and armorType or CLASS_ARMOR[classFileName] or "UNKNOWN"
         local identity = Dibs.CharacterEligibility and Dibs.CharacterEligibility.GetPersonProjection
           and Dibs.CharacterEligibility.GetPersonProjection(enrollment.character, identitySeasonId)
         local historicalCategory = categoryForEnrollment(season, enrollment, config)
@@ -1484,6 +1491,11 @@ validateEnrollmentInput = function(input, season)
   if type(categoryId) ~= "string" or #categoryId > 40 then return false, "INVALID_INPUT" end
   local category = categoryById(season, categoryId, false)
   if not category then return false, "INVALID_INPUT" end
+  local classFileName = input.classFileName
+  if classFileName ~= nil and (type(classFileName) ~= "string"
+    or string.upper(classFileName) ~= classFileName or not CLASS_ARMOR[classFileName]) then
+    return false, "INVALID_INPUT"
+  end
   local requestedPath = input.requestedPath or "STANDARD"
   if requestedPath ~= "STANDARD" and requestedPath ~= "CORE_PROGRESSION" and requestedPath ~= "CASUAL" then
     return false, "INVALID_INPUT"
@@ -1507,6 +1519,7 @@ validateEnrollmentInput = function(input, season)
     categoryName = category.name or categoryId, categoryDescription = category.description or "",
     categorySeasonRevision = season.revision,
     requestedPath = requestedPath,
+    classFileName = classFileName,
     primarySpec = input.primarySpec, secondarySpec = input.secondarySpec,
     roles = normalizedRoles }
 end
@@ -1602,9 +1615,14 @@ function Roster.CreateSeason(input, operationId, actor)
   return { ok = true, value = seasonId, revision = 1 }
 end
 
--- Draft edits create a new immutable season revision. They never switch the
+-- Configuration edits create a new immutable season revision. They never switch the
 -- active Dibs season or touch a ledger.
-function Roster.UpdateDraft(seasonId, patch, expectedRevision, operationId, reason, actor)
+local TIMING_FIELDS = { startAt = true, endAt = true, registrationStartAt = true,
+  registrationEndAt = true, raidSchedule = true }
+local TIMING_STATES = { REGISTRATION_OPEN = true, REVIEW = true, READY = true }
+
+local function updateSeasonConfiguration(seasonId, patch, expectedRevision, operationId, reason, actor,
+    timingOnly, previewOnly, confirmation)
   local store, storeReason = getStore()
   if not store then return { ok = false, code = storeReason } end
   local allowed, permissionReason = mutationPermission("season.draft.edit", actor)
@@ -1622,13 +1640,27 @@ function Roster.UpdateDraft(seasonId, patch, expectedRevision, operationId, reas
   local currentRevision = tonumber(season.currentRevision)
   local current = season.revisions and season.revisions[tostring(currentRevision)]
   if type(current) ~= "table" then return { ok = false, code = "ROSTER_SCHEMA_UNSUPPORTED" } end
+  local timingFingerprint
+  if timingOnly then
+    timingFingerprint = hash({ seasonId = seasonId, patch = patch, expectedRevision = expectedRevision,
+      reason = reason, actorKey = authorKey, timingOnly = true, guildKey = Dibs.GetGuildKey() })
+    if not timingFingerprint then return { ok = false, code = "HASH_UNAVAILABLE" } end
+    local replay = not previewOnly and operationReplay(store, operationId, timingFingerprint)
+    if replay then return replay end
+  end
   if hasScheduleDateBounds(current.raidSchedule) then
     return { ok = false, code = "RAID_SCHEDULE_DATES_UNSUPPORTED" }
   end
   if not VALID_LIFECYCLE_STATES[current.lifecycleState] then
     return { ok = false, code = "SEASON_READ_ONLY" }
   end
-  if current.lifecycleState ~= "DRAFT" then return { ok = false, code = "DRAFT_ONLY" } end
+  if timingOnly then
+    if not TIMING_STATES[current.lifecycleState] or season.activationAdopted == true then
+      return { ok = false, code = "SEASON_READ_ONLY" }
+    end
+  elseif current.lifecycleState ~= "DRAFT" then
+    return { ok = false, code = "DRAFT_ONLY" }
+  end
 
   local input = {
     name = current.name, description = current.description, raidRules = current.raidRules,
@@ -1644,46 +1676,64 @@ function Roster.UpdateDraft(seasonId, patch, expectedRevision, operationId, reas
   local allowedFields = { name = true, description = true, startAt = true, endAt = true,
     registrationStartAt = true, registrationEndAt = true, raidSchedule = true, raidDifficulties = true, raidRules = true,
     promotionPolicy = true, categoryCatalog = true, categories = true, noRankPolicy = true }
+  if timingOnly then allowedFields = TIMING_FIELDS end
   for key, value in pairs(patch) do
     if not allowedFields[key] then return { ok = false, code = "PATCH_FIELD_FORBIDDEN" } end
     input[key] = Dibs.DeepCopy(value)
     if value == false and (key == "endAt" or key == "registrationEndAt") then input[key] = nil end
   end
-  local valid, normalized = Roster.ValidateSeasonInput(input)
+  local valid, normalized = Roster.ValidateSeasonInput(input, timingOnly == true)
   if not valid then return { ok = false, code = normalized } end
   if not normalized.startAt or not normalized.registrationStartAt then
     return { ok = false, code = "SEASON_DATES_REQUIRED" }
   end
-  local fingerprint = hash({ seasonId = seasonId, patch = patch, expectedRevision = expectedRevision,
+  local fingerprint = timingFingerprint or hash({ seasonId = seasonId, patch = patch, expectedRevision = expectedRevision,
     reason = reason, actorKey = authorKey })
   if not fingerprint then return { ok = false, code = "HASH_UNAVAILABLE" } end
-  local replay = operationReplay(store, operationId, fingerprint)
+  local replay = not previewOnly and operationReplay(store, operationId, fingerprint)
   if replay then return replay end
   local windowReason = registrationWindowError(normalized)
   if windowReason then return { ok = false, code = windowReason } end
   local nextRevision, revisionReason = Roster.NextRevision(currentRevision, expectedRevision)
   if not nextRevision then return { ok = false, code = revisionReason } end
+  if previewOnly and not timingOnly then return { ok = true, value = {} } end
+  local commitTimestamp
+  if timingOnly then
+    commitTimestamp = Dibs.GetTimestamp()
+    local now = commitTimestamp
+    local status = seasonLifecycle(normalized, now).registrationStatus
+    local token = hash({ fingerprint = fingerprint, parentHash = current.contentHash, registrationStatus = status,
+      previousStatus = seasonLifecycle(current, now).registrationStatus })
+    if not token then return { ok = false, code = "HASH_UNAVAILABLE" } end
+    if previewOnly then
+      return { ok = true, value = { confirmation = token, registrationStatus = status } }
+    end
+    if confirmation ~= token then return { ok = false, code = "CONFIRMATION_REQUIRED" } end
+  end
 
   local staged = Dibs.DeepCopy(store)
   season = staged.seasons[seasonId]
   current = season.revisions[tostring(currentRevision)]
   local record = Dibs.DeepCopy(current)
   record.revision, record.parentRevision, record.parentHash = nextRevision, currentRevision, current.contentHash
-  record.action, record.operationId, record.changeReason = "SEASON_DRAFT_UPDATED", operationId, reason
-  record.name, record.description, record.raidRules = normalized.name, normalized.description, normalized.raidRules
-  record.promotionPolicy = normalized.promotionPolicy
-  if normalized.raidRules ~= (current.raidRules or "")
-    or normalized.promotionPolicy ~= (current.promotionPolicy or "")
-    or hash(normalized.noRankPolicy) ~= hash(current.noRankPolicy or { mode = "UNCONFIGURED" }) then
-    record.rulesRevision = math.min(2147483646, (tonumber(current.rulesRevision) or 1) + 1)
+  record.action, record.operationId, record.changeReason =
+    timingOnly and "SEASON_TIMING_UPDATED" or "SEASON_DRAFT_UPDATED", operationId, reason
+  if not timingOnly then
+    record.name, record.description, record.raidRules = normalized.name, normalized.description, normalized.raidRules
+    record.promotionPolicy = normalized.promotionPolicy
+    if normalized.raidRules ~= (current.raidRules or "")
+      or normalized.promotionPolicy ~= (current.promotionPolicy or "")
+      or hash(normalized.noRankPolicy) ~= hash(current.noRankPolicy or { mode = "UNCONFIGURED" }) then
+      record.rulesRevision = math.min(2147483646, (tonumber(current.rulesRevision) or 1) + 1)
+    end
+    record.categories, record.categoryCatalog = normalized.categories, normalized.categoryCatalog
+    record.raidDifficulties = normalized.raidDifficulties
+    record.noRankPolicy = normalized.noRankPolicy
   end
-  record.categories, record.categoryCatalog = normalized.categories, normalized.categoryCatalog
   record.startAt, record.endAt = normalized.startAt, normalized.endAt
   record.registrationStartAt, record.registrationEndAt = normalized.registrationStartAt, normalized.registrationEndAt
   record.raidSchedule = normalized.raidSchedule
-  record.raidDifficulties = normalized.raidDifficulties
-  record.noRankPolicy = normalized.noRankPolicy
-  record.updatedAt, record.updatedBy = (Dibs.GetTimestamp and Dibs.GetTimestamp()) or time(), authorKey
+  record.updatedAt, record.updatedBy = commitTimestamp or (Dibs.GetTimestamp and Dibs.GetTimestamp()) or time(), authorKey
   record.contentHash = recordHash(record)
   if not record.contentHash then return { ok = false, code = "HASH_UNAVAILABLE" } end
   local audit, auditReason = appendAudit(staged, { operationId = operationId,
@@ -1698,6 +1748,18 @@ function Roster.UpdateDraft(seasonId, patch, expectedRevision, operationId, reas
     pcall(Dibs.SyncV2.BroadcastSeasonalRosterDigest, seasonId)
   end
   return { ok = true, value = seasonId, revision = nextRevision }
+end
+
+function Roster.UpdateDraft(seasonId, patch, expectedRevision, operationId, reason, actor)
+  return updateSeasonConfiguration(seasonId, patch, expectedRevision, operationId, reason, actor)
+end
+
+function Roster.PreviewSeasonTiming(seasonId, patch, expectedRevision, reason, actor)
+  return updateSeasonConfiguration(seasonId, patch, expectedRevision, "season-timing-preview", reason, actor, true, true)
+end
+
+function Roster.UpdateSeasonTiming(seasonId, patch, expectedRevision, operationId, reason, actor, confirmation)
+  return updateSeasonConfiguration(seasonId, patch, expectedRevision, operationId, reason, actor, true, false, confirmation)
 end
 
 -- Publish revised raid rules/Core criteria without reopening or rewriting old
@@ -1780,6 +1842,410 @@ function Roster.PublishSeasonPolicy(seasonId, patch, expectedRevision, operation
     pcall(Dibs.SyncV2.BroadcastSeasonalRosterDigest, seasonId)
   end
   return { ok = true, value = seasonId, revision = revision }
+end
+
+local TIMING_KEYS = { "startAt", "endAt", "registrationStartAt", "registrationEndAt", "raidSchedule" }
+
+local function timingOf(source)
+  local timing = {}
+  for _, key in ipairs(TIMING_KEYS) do timing[key] = Dibs.DeepCopy(source[key]) end
+  return timing
+end
+
+local function timingPatchOf(timing)
+  local patch = timingOf(timing)
+  if patch.endAt == nil then patch.endAt = false end
+  if patch.registrationEndAt == nil then patch.registrationEndAt = false end
+  return patch
+end
+
+local function seasonAndCurrent(store, seasonId)
+  if type(seasonId) ~= "string" or #seasonId > 96 then return nil, nil, "INVALID_INPUT" end
+  local season = store.seasons[seasonId]
+  local revision = type(season) == "table" and tonumber(season.currentRevision)
+  local current = revision and season.revisions and season.revisions[tostring(revision)]
+  if type(current) ~= "table" then return nil, nil, "SEASON_NOT_FOUND" end
+  return season, current
+end
+
+local function canReadAdminHistory()
+  local decision = Dibs.Permissions and Dibs.Permissions.Evaluate
+    and Dibs.Permissions.Evaluate("season.draft.edit")
+  return decision and decision.allowed == true
+end
+
+-- Officer-only read of one immutable revision, compared with the current one.
+function Roster.GetSeasonRevisionDetail(seasonId, revision)
+  local store, reason = getStore()
+  if not store then return nil, reason end
+  if not canReadAdminHistory() then return nil, "GUILD_ADMIN_REQUIRED" end
+  local season, current, code = seasonAndCurrent(store, seasonId)
+  if not season then return nil, code end
+  revision = tonumber(revision)
+  local record = wholeNumber(revision) and season.revisions[tostring(revision)]
+  if type(record) ~= "table" then return nil, "SEASON_REVISION_NOT_FOUND" end
+  return {
+    seasonId = seasonId, revision = revision, currentRevision = tonumber(season.currentRevision),
+    action = tostring(record.action or "UNKNOWN"),
+    reason = tostring(record.changeReason or record.description or record.name or ""),
+    updatedAt = tonumber(record.updatedAt) or 0, updatedBy = tostring(record.updatedBy or "UNKNOWN"),
+    lifecycleState = record.lifecycleState, rulesRevision = tonumber(record.rulesRevision) or 1,
+    raidRules = record.raidRules or "", promotionPolicy = record.promotionPolicy or "",
+    timing = timingOf(record),
+    changes = {
+      raidRules = (record.raidRules or "") ~= (current.raidRules or ""),
+      promotionPolicy = (record.promotionPolicy or "") ~= (current.promotionPolicy or ""),
+      timing = hash(timingOf(record)) ~= hash(timingOf(current)),
+    },
+  }
+end
+
+-- Applies rules/Core criteria and/or timing through the existing publish paths.
+-- Rules are written first; both steps are validated before either write.
+local function applyPolicyAndTiming(seasonId, content, expectedRevision, operationId, reason, actor,
+    previewOnly, confirmation, binding)
+  local store, storeReason = getStore()
+  if not store then return { ok = false, code = storeReason } end
+  local allowed, permissionReason = mutationPermission("season.draft.edit", actor)
+  if not allowed then return { ok = false, code = permissionReason } end
+  reason = type(reason) == "string" and reason:match("^%s*(.-)%s*$") or ""
+  if #reason < 1 then return { ok = false, code = "REASON_REQUIRED" } end
+  if #reason > MAX_DESCRIPTION_LENGTH or not wholeNumber(expectedRevision) or type(content) ~= "table"
+    or (not previewOnly and (not operationIdValid(operationId) or #operationId > 120)) then
+    return { ok = false, code = "INVALID_INPUT" }
+  end
+  local authorKey = actorKey(actor)
+  if not authorKey then return { ok = false, code = "AUTHORITY_UNAVAILABLE" } end
+  local season, current, code = seasonAndCurrent(store, seasonId)
+  if not season then return { ok = false, code = code } end
+  local currentRevision = tonumber(season.currentRevision)
+  if currentRevision ~= expectedRevision then return { ok = false, code = "STALE_REVISION" } end
+
+  local rulesPatch, timingPatch, mode, status
+  if content.raidRules ~= nil or content.promotionPolicy ~= nil then
+    local raidRules = content.raidRules or current.raidRules or ""
+    local promotionPolicy = content.promotionPolicy or current.promotionPolicy or ""
+    if type(raidRules) ~= "string" or type(promotionPolicy) ~= "string"
+      or #raidRules > MAX_RAID_RULES_LENGTH or #promotionPolicy > MAX_PROMOTION_POLICY_LENGTH then
+      return { ok = false, code = "INVALID_INPUT" }
+    end
+    if raidRules ~= (current.raidRules or "") or promotionPolicy ~= (current.promotionPolicy or "") then
+      local rulesAllowed, rulesReason = mutationPermission("season.rules.publish", actor)
+      if not rulesAllowed then return { ok = false, code = rulesReason } end
+      if current.lifecycleState == "COMPLETED" or current.lifecycleState == "ARCHIVED"
+        or not VALID_LIFECYCLE_STATES[current.lifecycleState] then
+        return { ok = false, code = "SEASON_READ_ONLY" }
+      end
+      rulesPatch = { raidRules = raidRules, promotionPolicy = promotionPolicy }
+    end
+  end
+  if type(content.timing) == "table" and hash(timingOf(content.timing)) ~= hash(timingOf(current)) then
+    timingPatch = timingPatchOf(content.timing)
+    if current.lifecycleState == "DRAFT" then
+      mode = "DRAFT"
+    elseif TIMING_STATES[current.lifecycleState] and season.activationAdopted ~= true then
+      mode = "TIMING"
+    else
+      return { ok = false, code = "SEASON_READ_ONLY" }
+    end
+    local preview = updateSeasonConfiguration(seasonId, timingPatch, currentRevision, "season-restore-preview",
+      reason, actor, mode == "TIMING", true)
+    if not preview.ok then return preview end
+    status = preview.value and preview.value.registrationStatus
+  end
+  if not rulesPatch and not timingPatch then return { ok = false, code = "NO_CHANGES" } end
+  local token = hash({ seasonId = seasonId, expectedRevision = expectedRevision, parentHash = current.contentHash,
+    rules = rulesPatch, timing = timingPatch, reason = reason, actorKey = authorKey, binding = binding,
+    registrationStatus = status })
+  if not token then return { ok = false, code = "HASH_UNAVAILABLE" } end
+  if previewOnly then
+    return { ok = true, value = { confirmation = token, registrationStatus = status, timingMode = mode,
+      changes = { rules = rulesPatch ~= nil, timing = timingPatch ~= nil } } }
+  end
+  if confirmation ~= token then return { ok = false, code = "CONFIRMATION_REQUIRED" } end
+
+  local revision, result = currentRevision, nil
+  if rulesPatch then
+    result = Roster.PublishSeasonPolicy(seasonId, rulesPatch, revision, operationId .. ":rules", reason, actor)
+    if not result.ok then return result end
+    revision = result.revision
+  end
+  if timingPatch then
+    if mode == "DRAFT" then
+      result = Roster.UpdateDraft(seasonId, timingPatch, revision, operationId .. ":timing", reason, actor)
+    else
+      result = Roster.PreviewSeasonTiming(seasonId, timingPatch, revision, reason, actor)
+      if result.ok then
+        result = Roster.UpdateSeasonTiming(seasonId, timingPatch, revision, operationId .. ":timing", reason,
+          actor, result.value.confirmation)
+      end
+    end
+    if not result.ok then
+      return { ok = false, code = result.code, partial = rulesPatch ~= nil or nil, revision = revision }
+    end
+    revision = result.revision
+  end
+  return { ok = true, value = seasonId, revision = revision }
+end
+
+local function restoreContent(seasonId, sourceRevision, scope)
+  local store, reason = getStore()
+  if not store then return nil, reason end
+  local season, _, code = seasonAndCurrent(store, seasonId)
+  if not season then return nil, code end
+  local source = wholeNumber(sourceRevision) and season.revisions[tostring(sourceRevision)]
+  if type(source) ~= "table" then return nil, "SEASON_REVISION_NOT_FOUND" end
+  if scope == "RULES" then
+    return { raidRules = source.raidRules or "", promotionPolicy = source.promotionPolicy or "" }
+  elseif scope == "TIMING" then
+    return { timing = timingOf(source) }
+  end
+  return nil, "INVALID_INPUT"
+end
+
+-- Restores never edit history: they publish the selected content as revision N+1.
+function Roster.PreviewSeasonRevisionRestore(seasonId, sourceRevision, scope, expectedRevision, reason, actor)
+  local content, code = restoreContent(seasonId, sourceRevision, scope)
+  if not content then return { ok = false, code = code } end
+  return applyPolicyAndTiming(seasonId, content, expectedRevision, nil, reason, actor, true, nil,
+    { restore = sourceRevision, scope = scope })
+end
+
+function Roster.RestoreSeasonRevision(seasonId, sourceRevision, scope, expectedRevision, operationId, reason,
+    actor, confirmation)
+  local content, code = restoreContent(seasonId, sourceRevision, scope)
+  if not content then return { ok = false, code = code } end
+  return applyPolicyAndTiming(seasonId, content, expectedRevision, operationId, reason, actor, false,
+    confirmation, { restore = sourceRevision, scope = scope })
+end
+
+-- Shared GM/Officer policy drafts live outside the roster store so digests,
+-- detail fetches and player projections can never expose them.
+Roster.POLICY_DRAFT_SYNC_ENTITY = "SEASON_POLICY_DRAFT"
+local DRAFT_HISTORY_LIMIT, DRAFT_CONFLICT_LIMIT = 20, 5
+local DRAFT_STATUSES = { OPEN = true, PUBLISHED = true, DISCARDED = true }
+local DRAFT_FIELDS = { schema = true, seasonId = true, draftRevision = true, parentDraftRevision = true,
+  parentHash = true, status = true, baseSeasonRevision = true, content = true, reason = true,
+  publishedRevision = true, updatedAt = true, updatedBy = true, contentHash = true }
+
+local function draftEntry(seasonId, create)
+  local ok, db = pcall(Dibs.GetDB)
+  if not ok or type(db) ~= "table" then return nil end
+  local drafts = db.seasonPolicyDrafts
+  if type(drafts) ~= "table" or drafts.schema ~= 1 or type(drafts.seasons) ~= "table" then
+    if not create then return nil end
+    drafts = { schema = 1, seasons = {} }
+    db.seasonPolicyDrafts = drafts
+  end
+  local entry = drafts.seasons[seasonId]
+  if type(entry) ~= "table" then
+    if not create then return nil end
+    entry = { history = {}, conflicts = {} }
+    drafts.seasons[seasonId] = entry
+  end
+  entry.history = type(entry.history) == "table" and entry.history or {}
+  entry.conflicts = type(entry.conflicts) == "table" and entry.conflicts or {}
+  return entry
+end
+
+local function normalizeDraftContent(content)
+  if type(content) ~= "table" then return nil end
+  for key in pairs(content) do
+    if key ~= "raidRules" and key ~= "promotionPolicy" and key ~= "timing" then return nil end
+  end
+  if type(content.raidRules) ~= "string" or #content.raidRules > MAX_RAID_RULES_LENGTH
+    or type(content.promotionPolicy) ~= "string" or #content.promotionPolicy > MAX_PROMOTION_POLICY_LENGTH then
+    return nil
+  end
+  local normalized = { raidRules = content.raidRules, promotionPolicy = content.promotionPolicy }
+  if content.timing ~= nil then
+    local timing = content.timing
+    if type(timing) ~= "table" or not wholeNumber(timing.startAt) or not wholeNumber(timing.registrationStartAt)
+      or (timing.endAt ~= nil and not wholeNumber(timing.endAt))
+      or (timing.registrationEndAt ~= nil and not wholeNumber(timing.registrationEndAt))
+      or (timing.raidSchedule ~= nil and type(timing.raidSchedule) ~= "table") then
+      return nil
+    end
+    for key in pairs(timing) do
+      if not TIMING_FIELDS[key] then return nil end
+    end
+    normalized.timing = timingOf(timing)
+  end
+  return normalized
+end
+
+local function validDraftRecord(record)
+  if type(record) ~= "table" then return false end
+  for key in pairs(record) do
+    if not DRAFT_FIELDS[key] then return false end
+  end
+  return record.schema == 1 and type(record.seasonId) == "string" and #record.seasonId <= 96
+    and wholeNumber(record.draftRevision) and record.draftRevision >= 1
+    and wholeNumber(record.parentDraftRevision) and record.parentDraftRevision == record.draftRevision - 1
+    and type(record.parentHash) == "string" and #record.parentHash <= 128
+    and DRAFT_STATUSES[record.status] == true and wholeNumber(record.baseSeasonRevision)
+    and normalizeDraftContent(record.content) ~= nil
+    and (record.reason == nil or (type(record.reason) == "string" and #record.reason <= MAX_DESCRIPTION_LENGTH))
+    and (record.status == "OPEN" or (type(record.reason) == "string" and #record.reason >= 1))
+    and (record.publishedRevision == nil or wholeNumber(record.publishedRevision))
+    and wholeNumber(record.updatedAt) and type(record.updatedBy) == "string" and #record.updatedBy <= 128
+    and type(record.contentHash) == "string" and record.contentHash == recordHash(record)
+end
+
+local function pushBounded(list, record, limit)
+  table.insert(list, 1, Dibs.DeepCopy(record))
+  while #list > limit do table.remove(list) end
+end
+
+local function sendPolicyDraft(record)
+  if Dibs.Sync and type(Dibs.Sync.SendPolicyDraft) == "function" then
+    pcall(Dibs.Sync.SendPolicyDraft, Dibs.DeepCopy(record))
+  end
+end
+
+function Roster.GetPolicyDraft(seasonId)
+  local store, reason = getStore()
+  if not store then return nil, reason end
+  if not canReadAdminHistory() then return nil, "GUILD_ADMIN_REQUIRED" end
+  local season, _, code = seasonAndCurrent(store, seasonId)
+  if not season then return nil, code end
+  local entry = draftEntry(seasonId, false)
+  local result = { current = entry and entry.current and Dibs.DeepCopy(entry.current) or nil,
+    conflicts = entry and Dibs.DeepCopy(entry.conflicts) or {} }
+  return result
+end
+
+function Roster.GetPolicyDraftHistory(seasonId)
+  local store, reason = getStore()
+  if not store then return nil, reason end
+  if not canReadAdminHistory() then return nil, "GUILD_ADMIN_REQUIRED" end
+  local season, _, code = seasonAndCurrent(store, seasonId)
+  if not season then return nil, code end
+  local entry = draftEntry(seasonId, false)
+  return entry and Dibs.DeepCopy(entry.history) or {}
+end
+
+local function writeDraft(seasonId, expectedDraftRevision, actor, status, content, reason, publishedRevision)
+  local store, storeReason = getStore()
+  if not store then return { ok = false, code = storeReason } end
+  local allowed, permissionReason = mutationPermission("season.draft.edit", actor)
+  if not allowed then return { ok = false, code = permissionReason } end
+  if not wholeNumber(expectedDraftRevision) then return { ok = false, code = "INVALID_INPUT" } end
+  if status ~= "OPEN" then
+    reason = type(reason) == "string" and reason:match("^%s*(.-)%s*$") or ""
+    if #reason < 1 then return { ok = false, code = "REASON_REQUIRED" } end
+    if #reason > MAX_DESCRIPTION_LENGTH then return { ok = false, code = "INVALID_INPUT" } end
+  else
+    reason = nil
+  end
+  local authorKey = actorKey(actor)
+  if not authorKey then return { ok = false, code = "AUTHORITY_UNAVAILABLE" } end
+  local season, _, code = seasonAndCurrent(store, seasonId)
+  if not season then return { ok = false, code = code } end
+  local existingEntry = draftEntry(seasonId, false)
+  local existing = existingEntry and existingEntry.current
+  local existingRevision = type(existing) == "table" and tonumber(existing.draftRevision) or 0
+  if expectedDraftRevision ~= existingRevision then
+    return { ok = false, code = "DRAFT_STALE", draftRevision = existingRevision }
+  end
+  if status == "OPEN" then
+    content = normalizeDraftContent(content)
+    if not content then return { ok = false, code = "INVALID_INPUT" } end
+    if existing and existing.status == "OPEN" and hash(existing.content) == hash(content) then
+      return { ok = true, unchanged = true, value = Dibs.DeepCopy(existing), draftRevision = existingRevision }
+    end
+  else
+    if not existing or existing.status ~= "OPEN" then return { ok = false, code = "DRAFT_NOT_OPEN" } end
+    content = Dibs.DeepCopy(existing.content)
+  end
+  local record = {
+    schema = 1, seasonId = seasonId, draftRevision = existingRevision + 1,
+    parentDraftRevision = existingRevision, parentHash = existing and existing.contentHash or "",
+    status = status, baseSeasonRevision = tonumber(season.currentRevision), content = content,
+    reason = reason, publishedRevision = publishedRevision,
+    updatedAt = (Dibs.GetTimestamp and Dibs.GetTimestamp()) or time(), updatedBy = authorKey,
+  }
+  record.contentHash = recordHash(record)
+  if not record.contentHash then return { ok = false, code = "HASH_UNAVAILABLE" } end
+  local entry = draftEntry(seasonId, true)
+  if not entry then return { ok = false, code = "GUILD_UNAVAILABLE" } end
+  if existing then pushBounded(entry.history, existing, DRAFT_HISTORY_LIMIT) end
+  entry.current = record
+  sendPolicyDraft(record)
+  return { ok = true, value = Dibs.DeepCopy(record), draftRevision = record.draftRevision }
+end
+
+function Roster.SavePolicyDraft(seasonId, content, expectedDraftRevision, actor)
+  return writeDraft(seasonId, expectedDraftRevision, actor, "OPEN", content)
+end
+
+function Roster.DiscardPolicyDraft(seasonId, expectedDraftRevision, reason, actor)
+  return writeDraft(seasonId, expectedDraftRevision, actor, "DISCARDED", nil, reason)
+end
+
+local function openDraftFor(seasonId, expectedDraftRevision)
+  local entry = type(seasonId) == "string" and draftEntry(seasonId, false)
+  local draft = entry and entry.current
+  if type(draft) ~= "table" or draft.status ~= "OPEN" then return nil, "DRAFT_NOT_OPEN" end
+  if draft.draftRevision ~= expectedDraftRevision then return nil, "DRAFT_STALE" end
+  return draft
+end
+
+function Roster.PreviewPolicyDraftPublish(seasonId, expectedDraftRevision, expectedRevision, reason, actor)
+  local store, storeReason = getStore()
+  if not store then return { ok = false, code = storeReason } end
+  local draft, code = openDraftFor(seasonId, expectedDraftRevision)
+  if not draft then return { ok = false, code = code } end
+  return applyPolicyAndTiming(seasonId, Dibs.DeepCopy(draft.content), expectedRevision, nil, reason, actor,
+    true, nil, { draftRevision = draft.draftRevision, draftHash = draft.contentHash })
+end
+
+function Roster.PublishPolicyDraft(seasonId, expectedDraftRevision, expectedRevision, operationId, reason,
+    actor, confirmation)
+  local store, storeReason = getStore()
+  if not store then return { ok = false, code = storeReason } end
+  local draft, code = openDraftFor(seasonId, expectedDraftRevision)
+  if not draft then return { ok = false, code = code } end
+  local result = applyPolicyAndTiming(seasonId, Dibs.DeepCopy(draft.content), expectedRevision, operationId,
+    reason, actor, false, confirmation, { draftRevision = draft.draftRevision, draftHash = draft.contentHash })
+  if not result.ok then return result end
+  local closed = writeDraft(seasonId, expectedDraftRevision, actor, "PUBLISHED", nil, reason, result.revision)
+  if not closed.ok then result.draftCloseCode = closed.code end
+  return result
+end
+
+-- Adopts a draft snapshot received on the OFFICER channel from a verified GM/Officer.
+function Roster.ApplyPolicyDraftSyncPayload(record, sender)
+  local store, storeReason = getStore()
+  if not store then return false, storeReason end
+  if not canReadAdminHistory() then return false, "GUILD_ADMIN_REQUIRED" end
+  local resolved = Dibs.Identity and Dibs.Identity.ResolveRosterMember and Dibs.Identity.ResolveRosterMember(sender)
+  if type(resolved) ~= "table" or resolved.status ~= "RESOLVED" then return false, "AUTHORITY_UNAVAILABLE" end
+  if resolved.role ~= "gm" and resolved.role ~= "officer" then return false, "GUILD_ADMIN_REQUIRED" end
+  if not validDraftRecord(record) or record.updatedBy ~= resolved.memberKey then
+    return false, "INVALID_POLICY_DRAFT"
+  end
+  local season = seasonAndCurrent(store, record.seasonId)
+  if not season then return false, "SEASON_NOT_FOUND" end
+  local entry = draftEntry(record.seasonId, false)
+  local local_ = entry and entry.current
+  local localRevision = type(local_) == "table" and tonumber(local_.draftRevision) or 0
+  if record.draftRevision < localRevision then return false, "STALE_POLICY_DRAFT" end
+  if record.draftRevision == localRevision then
+    if local_.contentHash == record.contentHash then return true, "IDEMPOTENT_REPLAY" end
+    if record.contentHash < local_.contentHash then
+      pushBounded(entry.conflicts, record, DRAFT_CONFLICT_LIMIT)
+      return true, "POLICY_DRAFT_CONFLICT"
+    end
+    pushBounded(entry.conflicts, local_, DRAFT_CONFLICT_LIMIT)
+    entry.current = Dibs.DeepCopy(record)
+    return true, "POLICY_DRAFT_CONFLICT"
+  end
+  entry = draftEntry(record.seasonId, true)
+  if not entry then return false, "GUILD_UNAVAILABLE" end
+  if local_ then pushBounded(entry.history, local_, DRAFT_HISTORY_LIMIT) end
+  entry.current = Dibs.DeepCopy(record)
+  return true
 end
 
 -- Capture locally edited rank values into the immutable, synchronized season
@@ -2183,6 +2649,7 @@ function Roster.UpsertOwnEnrollment(seasonId, input, expectedRevision, operation
   record.categoryDescription, record.categoryVersion = normalized.categoryDescription, normalized.categoryVersion
   record.categorySeasonRevision = normalized.categorySeasonRevision
   record.requestedPath = normalized.requestedPath
+  record.classFileName = normalized.classFileName or record.classFileName
   record.primarySpec, record.secondarySpec = normalized.primarySpec, normalized.secondarySpec
   record.roles, record.revision = normalized.roles, currentRevision + 1
   record.updatedAt, record.updatedBy, record.operationId = now, ownerKey, operationId
@@ -2426,7 +2893,8 @@ function Roster.ApplySyncRevision(record, sender, transfer)
       end
     end
     local normalizedOK, normalized = validateEnrollmentInput({ character = record.character,
-      categoryId = record.categoryId, primarySpec = record.primarySpec,
+      categoryId = record.categoryId, classFileName = record.classFileName,
+      primarySpec = record.primarySpec,
       secondarySpec = record.secondarySpec, roles = record.roles,
       requestedPath = record.requestedPath }, enrollmentConfig)
     local validStatus = record.action == "ENROLLMENT_WITHDRAWN" and record.status == "WITHDRAWN"
@@ -2437,6 +2905,7 @@ function Roster.ApplySyncRevision(record, sender, transfer)
       or record.action == "ENROLLMENT_UPSERT" and (record.status == "ACTIVE" or record.status == "PENDING_REVIEW")
     if not normalizedOK or normalized.characterKey ~= record.characterKey or not validStatus
       or normalized.requestedPath ~= (record.requestedPath or "STANDARD")
+      or normalized.classFileName ~= record.classFileName
       or record.categoryName ~= nil and record.categoryName ~= normalized.categoryName
       or record.categoryDescription ~= nil and record.categoryDescription ~= normalized.categoryDescription
       or record.categoryVersion ~= nil and record.categoryVersion ~= normalized.categoryVersion
@@ -2481,6 +2950,7 @@ function Roster.ApplySyncRevision(record, sender, transfer)
     or record.contentHash ~= transfer.contentHash or transfer.entityType ~= Roster.SYNC_ENTITY
     or not operationIdValid(record.operationId) or record.updatedBy ~= resolved.memberKey
     or (record.action ~= "SEASON_CREATED" and record.action ~= "SEASON_DRAFT_UPDATED"
+      and record.action ~= "SEASON_TIMING_UPDATED"
       and record.action ~= "REGISTRATION_STATE_CHANGED"
       and record.action ~= "SEASON_COMPLETED" and record.action ~= "SEASON_ARCHIVED" and record.action ~= "CATEGORY_CATALOG_UPDATED"
       and record.action ~= "SEASON_POLICY_PUBLISHED" and record.action ~= "SEASON_ALLOCATION_PUBLISHED")
@@ -2529,7 +2999,8 @@ function Roster.ApplySyncRevision(record, sender, transfer)
   if record.action == "SEASON_CREATED" and (tonumber(record.revision) ~= 1 or record.parentRevision ~= 0 or record.parentHash ~= "GENESIS") then
     return false, "INVALID_ROSTER_REVISION"
   end
-  if (record.action == "SEASON_DRAFT_UPDATED" or record.action == "REGISTRATION_STATE_CHANGED" or record.action == "SEASON_COMPLETED"
+  if (record.action == "SEASON_DRAFT_UPDATED" or record.action == "SEASON_TIMING_UPDATED"
+    or record.action == "REGISTRATION_STATE_CHANGED" or record.action == "SEASON_COMPLETED"
     or record.action == "CATEGORY_CATALOG_UPDATED" or record.action == "SEASON_POLICY_PUBLISHED"
     or record.action == "SEASON_ALLOCATION_PUBLISHED")
     and (not wholeNumber(record.parentRevision) or type(record.parentHash) ~= "string"
@@ -2565,6 +3036,26 @@ function Roster.ApplySyncRevision(record, sender, transfer)
   elseif record.action == "SEASON_DRAFT_UPDATED" then
     if previousConfig.lifecycleState ~= "DRAFT" or record.lifecycleState ~= "DRAFT"
       or record.registrationState ~= "DRAFT" then return false, "INVALID_TRANSITION" end
+  elseif record.action == "SEASON_TIMING_UPDATED" then
+    if not previousConfig or not TIMING_STATES[previousConfig.lifecycleState]
+      or currentSeason.activationAdopted == true then return false, "SEASON_READ_ONLY" end
+    if hasScheduleDateBounds(previousConfig.raidSchedule) then return false, "RAID_SCHEDULE_DATES_UNSUPPORTED" end
+    if not record.changeReason:match("%S") then return false, "REASON_REQUIRED" end
+    local windowReason = registrationWindowError(record)
+    if not record.startAt or not record.registrationStartAt or windowReason then
+      return false, windowReason or "INVALID_ROSTER_REVISION"
+    end
+    local metadata = { revision = true, parentRevision = true, parentHash = true, contentHash = true,
+      updatedAt = true, updatedBy = true, action = true, operationId = true, changeReason = true }
+    local fields = {}
+    for field in pairs(previousConfig) do fields[field] = true end
+    for field in pairs(record) do fields[field] = true end
+    for field in pairs(fields) do
+      if not TIMING_FIELDS[field] and not metadata[field]
+        and hash({ value = record[field] }) ~= hash({ value = previousConfig[field] }) then
+        return false, "INVALID_ROSTER_REVISION"
+      end
+    end
   elseif record.action == "REGISTRATION_STATE_CHANGED" then
     local fromLifecycle = previousConfig.lifecycleState
     local toLifecycle = record.registrationState == "OPEN" and "REGISTRATION_OPEN"
@@ -2636,7 +3127,8 @@ function Roster.ApplySyncRevision(record, sender, transfer)
   stagedSeason.revisions[tostring(record.revision)] = copiedRecord
   stagedSeason.currentRevision = record.revision
   staged.seasons[record.seasonId] = stagedSeason
-  local auditReason = (record.action == "SEASON_DRAFT_UPDATED" or record.action == "REGISTRATION_STATE_CHANGED" or record.action == "SEASON_COMPLETED"
+  local auditReason = (record.action == "SEASON_DRAFT_UPDATED" or record.action == "SEASON_TIMING_UPDATED"
+    or record.action == "REGISTRATION_STATE_CHANGED" or record.action == "SEASON_COMPLETED"
     or record.action == "CATEGORY_CATALOG_UPDATED" or record.action == "SEASON_POLICY_PUBLISHED"
     or record.action == "SEASON_ALLOCATION_PUBLISHED")
     and record.changeReason or (record.description or record.name)

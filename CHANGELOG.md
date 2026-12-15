@@ -2,6 +2,148 @@
 
 ## Unreleased — 0.9.1-dev.5 working candidate
 
+- (2026-12-09) Record the Feature 011 static route/access baseline and Feature
+  016 Ready Check API limitation: no supported non-secret occurrence identity
+  was found, so same-occurrence suppression remains blocked pending a safe API.
+  Update Feature 031's status to distinguish completed implementation tasks
+  from pending Retail-client validation. Documentation only; no runtime behavior
+  changed.
+- (2026-12-09) Keep ledger recovery fail-closed when a dispute-operation
+  transaction retains operation provenance but has lost its `operationId` and
+  canonical journal owner. Startup and explicit rebuild no longer reinterpret
+  that row as legacy history; regression coverage verifies unchanged ledger
+  evidence and a blocked writer.
+- (2026-12-09) Reject canonical operations for rejected, closed, or archived
+  disputes before they reach the Ledger writer. This closes an authorization
+  bypass without changing valid open-dispute handling, ledger history, schema,
+  synchronization, or release gates; a regression test covers zero-effect refusal.
+- (2026-12-06) Group the Officer seasonal workspace and Season calendar under
+  Guild Rules; keep Guided Setup, Guild Setup Checks, and Guild Ledgers under
+  Guild Setup. Localize Officer navigation section headings in English and
+  French without changing route values, permissions, or legacy fallbacks.
+- (2026-12-06) Do not offer `CORE_PROGRESSION` as a new request path for Heroic
+  registrations or corrections. Switching an unsaved Core request to Heroic
+  selects the standard path with a localized notice; existing Heroic requests
+  remain visible as legacy requests. No stored enrollment is rewritten.
+- (2026-12-06) Refresh an open Player season-rules view after the client adopts a
+  verified published policy revision, with a localized revision notice. Drafts
+  remain Officer-only; offline clients catch up through the existing sync flow.
+- (2026-12-06) Use WoW class and specialization data in seasonal enrollment:
+  show only roles available to the class and specializations compatible with
+  selected roles, clear incompatible choices on role changes, and allow a
+  manual class choice when WoW cannot identify the character. Persist the class
+  token with the enrollment for off-guild characters, and show WoW-localized
+  class names for those characters in the public roster. Officer enrollment
+  review also shows localized class/spec names and uses selectors for corrections.
+  It identifies a Mythic Core progression choice as a Core Raider request,
+  without changing the awarded status or guild rank.
+- (2026-12-06) Rich-text web links are now clickable: a click opens a small
+  window with the address selected, ready to copy with Ctrl+C. Bulleted and
+  numbered lists are indented, can be nested up to three levels with Tab and
+  Shift+Tab; numbered labels are generated hierarchically (for example `2.`,
+  `2.1`, `2.2`, `3.`). The Color button opens a palette with every class color,
+  item-quality colors, and a custom color choice, and reports when it cannot.
+  The palette now opens beside the Color button and stays within the screen.
+  While open, it temporarily uses the `TOOLTIP` frame strata and restores
+  `DIALOG` on close; each opening raises it above the active control, including
+  when the shared palette is reused. The Blizzard Custom color picker is now
+  draggable and clamped to the screen, and applies its choice at the editor's
+  saved caret or selection rather than at the end of the document.
+- (2026-12-06) Underline (`__text__`) and strike-through (`~~text~~`) are now
+  drawn in rich-text previews instead of showing a fallback notice. The Season
+  calendar shows the selected season's description, published rules and Core
+  criteria, and Core criteria are edited and displayed as rich text everywhere
+  (Player registration, Officer configuration, history and revision detail).
+
+- (2026-12-06) Rich-text colors typed in WoW no longer show a stray `|`: the
+  parser accepts the escaped `||` separator returned by WoW edit boxes in
+  `[[color=#RRGGBB|text]]`.
+
+- (2026-12-06) GM/Officers can open any season revision from Revision History,
+  see who changed it, when and why, compare it with the current revision, and
+  restore its rules/Core or (before activation) its dates as a new revision with
+  a reason, preview and explicit confirmation; history is never rewritten. Add a
+  shared draft of rules, Core criteria and optional dates, synchronized only on
+  the officer channel to GM/Officers running this version (`seasonalPolicyDraft`
+  capability), with stale-draft protection, mandatory discard reason and
+  publication as a normal season revision. Adds the additive
+  `seasonPolicyDrafts` SavedVariables key; ledger unchanged. Retail two-client
+  verification remains pending.
+- (2026-12-06) Keep the scroll position when Season, Season calendar and Raid
+  Roster pages refresh after an edit; switching route, season or tab still opens
+  at the top. Retail verification remains pending.
+- (2026-12-06) Add a reason field beside Publish season rules and Core criteria and
+  show the publication result there; a missing reason was rejected at the top of a
+  scrolled page with a misleading enrollment message. Retail verification pending.
+- (2026-12-06) Restore season/registration dates and weekly raid-night editing
+  after registration opens, only before activation. Require a reason, effective
+  registration-status preview, explicit confirmation and the original revision;
+  append audited timing revisions without rewriting rules, enrollments or ledger.
+  Timing details require the new seasonalTimingUpdate capability; older clients
+  cannot follow these revisions and must upgrade. Clarify published rule revisions
+  versus local Officer previews and place publication before the large editor.
+  No schema migration or calendar-write authority is added. Retail verification
+  remains pending.
+- (2026-12-06) Fix rich-text viewer resizing with AceGUI full-width, relative-width,
+  and full-height layouts. Use measured frame dimensions instead of layout-mode
+  strings to prevent Retail SetSize errors. No data or persistence changes;
+  in-client verification remains pending.
+- (2026-12-05) Render bold, italic and combined emphasis with approved bundled
+  font faces in rich-text previews. Preserve the explicit fallback for underline
+  and strike-through; keep native link callbacks bounded and document-scoped.
+  Packaging verifies font hashes and license assets. Retail typography,
+  scrolling and link behavior remain unverified; no season or ledger data changed.
+- (2026-12-05) Fix multiline formatting markers in season previews and apply
+  heading and list buttons at line starts. Existing source remains intact when
+  previewed; unsupported inline styles still use the visible plain-text
+  fallback. Retail confirmation remains pending.
+- (2026-12-05) Improve season text previews: show unsupported-style notices
+  separately, hide empty formatting placeholders, render validated colors,
+  and return focus to the editor after toolbar actions. Saved source, permissions
+  and synchronization are unchanged; Retail verification remains pending.
+- (2026-12-04) Fix the new season rich-text editor's unclear input and invisible
+  preview: separate bordered source/preview areas, width-aware toolbar wrapping,
+  minimum visible height, initialized HTML fonts, and an explicit refresh button.
+  Reflow the existing plain-text preview after refresh. Existing saves, permissions,
+  season fields and synchronization are unchanged; Retail confirmation is pending.
+- (2026-12-04) Remove duplicate season navigation when an accessible, enabled
+  seasonal workspace exists: one Seasons entry, with legacy accounting seasons
+  and advanced rank tools under Revision History. Old routes and disabled/empty
+  fallbacks remain compatible. Replace duplicate same-season Main/Alt forms with
+  exact-season links, preserving native-only forms and suspension review. Remove
+  repeated rank/rules headings. No data, schema, permission or ledger changes;
+  post-change Retail validation remains pending.
+- (2026-12-04) Address Retail feedback: registration-day markers now open the
+  matching enrollment/management tab; Guided Setup rank corrections prefer the
+  selected raid season over a different accounting season and expand its ranks.
+  Explain Mythic Core Raider requests and officer-only promotion; show useful
+  Summary/Operations context. Replace pipe-delimited catalog editing with named,
+  paginated fields, preserving IDs, history and stale drafts. Add plain-text
+  list/URL insertion and selectable preview, not inline bold/italic WYSIWYG.
+  Existing service permissions, CAS, accounting and wire formats are unchanged.
+  Post-fix Retail validation remains pending; nothing installed or published.
+- (2026-12-04) Keep nested category pages inside the window: a category group
+  now sizes to its scroll viewport, which is fitted between its measured top and
+  the window footer (and refitted on resize) instead of filling the full height
+  and overflowing My Dibs and other pages. Layout only; Retail confirmation
+  pending.
+- (2026-12-04) The Guided Setup rank step opens the selected editable season,
+  then the current accounting season if editable, then an unambiguous editable
+  season's Configuration. Multiple unresolved choices require season selection;
+  the legacy page remains the fallback when no editable roster season exists.
+  Navigation only; no rule,
+  publication or ledger change.
+- (2026-12-04) Show the selected season's registration status and opening and
+  closing dates in the Season calendar, independent of session data, with
+  grid markers and a shortcut to the Player registration or Officer management
+  page. Read-only: no event, registration change or ledger write; dates use the
+  client's local calendar day. No SavedVariables or protocol migration; Retail
+  layout remains unverified.
+- (2026-12-04) Organize seasonal roster, My Dibs, loot eligibility and
+  announcements into task-focused categories to reduce long pages. Navigation
+  preserves local drafts and does not change domain data; existing permissions
+  and confirmations remain in place. No SavedVariables or protocol migration.
+  Retail layout and screenshots remain unverified.
 - (2026-12-03) Present each guild rank in season settings with the same
   enable and increment controls as Rank Rules, to simplify configuration.
   Saving remains explicit and season-scoped; the seasonal allocation snapshot
@@ -59,8 +201,27 @@
   administration and accounting protections. The seasonal calendar and its
   synchronization are planned, not yet available.
 
-- (2026-11-18) Renumber the unreleased 0.8.12 working candidate to 0.9.0 at the
-  user's request. Align runtime/TOC metadata, current guides and candidate notes.
+- (2026-11-19) Reduce periodic Player navigation work using a compact Installation
+  projection over the same state calculation. Skip actor/sync diagnostics on
+  navigation while preserving full status output, route decisions, live updates
+  and form inputs. No cache or polling-cadence change. Targeted regressions:
+  145/145 on Lua 5.4.6, Lua 5.1.5 and Fengari; 112 sources compile under 5.1.
+  Retail CPU/FPS comparison remains pending (028 T207).
+
+- (2026-11-18) Continue the shared Midnight design on Player History: fixed
+  header/pagination, one scrolling viewport and 20-row pages, localized column
+  help/detail/empty text and shared FR/EN pager labels. Attach report-category
+  help to its form and list. Preserve own-player reads and report boundaries.
+  Focused checks: 177/177 on Lua 5.4.6, Fengari and Lua 5.1.5; 112 sources
+  compile under 5.1. Retail layout/combat validation remains pending (011 T076).
+
+- (2026-11-18) Scope clarification: 0.9.0 includes the planned review, outstanding
+  ideas/features and new design. The preceding version-only bump was premature;
+  it is not completion or acceptance of that work. Track the scope in the existing
+  [roadmap](docs/PUBLIC-ROADMAP.md).
+
+- (2026-11-18) Provisionally renumber the unreleased 0.8.12 working candidate to
+  0.9.0. Align runtime/TOC metadata, current guides and candidate notes.
   This version-only change adds no SavedVariables or protocol migration, does not
   enable canonical corrections, and does not certify the pending performance,
   recovery or Retail gates. Existing 0.8.12 installation evidence remains historical.

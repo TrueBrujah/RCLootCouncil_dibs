@@ -30,6 +30,260 @@ local function containsForbiddenValue(value, forbidden)
 end
 
 describe("B11c Player UI", function()
+  it("offers one character form for a shared season without dropping native-only or disabled forms", function()
+    local _, dibs = setup({ wow = { guildLeader = true } })
+    require("helpers.configured_addon").foundation(dibs)
+    local created = dibs.SeasonalRoster.CreateSeason({ name = "Character workspace",
+      startAt = dibs.GetTimestamp() + 100, registrationStartAt = dibs.GetTimestamp() }, "character-workspace")
+    assert_true(created.ok, tostring(created.code))
+    -- Render an accounting view for the shared season without activating its draft.
+    local getView = dibs.PlayerUI.GetViewModel
+    dibs.PlayerUI.GetViewModel = function(...)
+      local view = getView(...)
+      view.season = dibs.DeepCopy(view.season)
+      view.season.id = created.value
+      return view
+    end
+    local linked, addButton = nil, dibs.AceGUI.AddButton
+    dibs.AceGUI.AddButton = function(shell, parent, text, callback, ...)
+      if text == dibs.L.UI_OPEN_SEASON_CHARACTERS then linked = callback end
+      return addButton(shell, parent, text, callback, ...)
+    end
+    local frame = dibs.PlayerUI.CreateWindow()
+    frame.SelectTab("my-dibs")
+    frame.eligibilitySearchDraft = "Preserved search"
+    for _, tab in ipairs(frame.myDibsTabs.tabs) do assert_true(tab.value ~= "characters") end
+    assert_not_nil(linked)
+    local currentId = dibs.GetCurrentSeasonId()
+    local before = dibs.Sync.CalculateContentHash(dibs.GetDB().characterEligibility)
+    linked()
+    assert_equal("seasonal-roster", frame.playerTab)
+    assert_equal(created.value, frame.seasonalRosterSeasonId)
+    assert_equal("characters", frame.seasonalRosterPage)
+    assert_equal("Preserved search", frame.eligibilitySearchDraft)
+    assert_equal(currentId, dibs.GetCurrentSeasonId())
+    assert_equal(before, dibs.Sync.CalculateContentHash(dibs.GetDB().characterEligibility))
+    dibs.PlayerUI.GetViewModel = getView
+    frame.SelectTab("my-dibs")
+    local found
+    for _, tab in ipairs(frame.myDibsTabs.tabs) do if tab.value == "characters" then found = true end end
+    assert_true(found, "the distinct native accounting season needs its legacy controls")
+    assert_true(dibs.OperationalPolicy.ChangeModules({ seasonalRoster = false }, nil, "Character fallback"))
+    frame:Refresh()
+    found = nil
+    for _, tab in ipairs(frame.myDibsTabs.tabs) do if tab.value == "characters" then found = true end end
+    assert_true(found)
+  end)
+
+  it("fills Summary with its status explanation and safe registration navigation", function()
+    local _, dibs = setup()
+    local shown, original = {}, dibs.AceGUI.AddLabel
+    dibs.AceGUI.AddLabel = function(shell, parent, value, ...)
+      shown[value] = true
+      return original(shell, parent, value, ...)
+    end
+    local registration, button = nil, dibs.AceGUI.AddButton
+    dibs.AceGUI.AddButton = function(shell, parent, text, callback, ...)
+      if text == dibs.L.SEASON_CALENDAR_OPEN_PLAYER_REGISTRATION then registration = callback end
+      return button(shell, parent, text, callback, ...)
+    end
+    local frame = dibs.PlayerUI.CreateWindow()
+    frame.SelectTab("my-dibs")
+    assert_true(shown[dibs.L.PLAYER_SUMMARY_SEASON_CONTEXT])
+    assert_true(shown[dibs.PlayerUI.GetViewModel(nil, nil, nil, { includeHistory = false }).status.explanation])
+    assert_not_nil(registration)
+    local before = #dibs.Ledger.GetAllTransactions()
+    frame.seasonalRosterPage = "characters"
+    registration()
+    assert_equal("seasonal-roster", frame.playerTab)
+    assert_equal("enrollment", frame.seasonalRosterPage)
+    assert_equal(before, #dibs.Ledger.GetAllTransactions())
+  end)
+
+  it("shows a localized unavailable state when character information is missing", function()
+    for _, locale in ipairs({ "enUS", "frFR" }) do
+      local _, dibs = setup({ wow = { locale = locale } })
+      dibs.CharacterEligibility.GetSummary = function() return nil end
+      local shown = false
+      local original = dibs.AceGUI.AddLabel
+      dibs.AceGUI.AddLabel = function(shell, parent, value, ...)
+        if value == dibs.L.PLAYER_CHARACTERS_UNAVAILABLE then shown = true end
+        return original(shell, parent, value, ...)
+      end
+      local frame = dibs.PlayerUI.CreateWindow()
+      frame.SelectTab("my-dibs")
+      frame.myDibsTabs:SelectTab("characters")
+      assert_true(shown, locale)
+    end
+  end)
+
+  it("separates My Dibs categories without writing or losing character selections", function()
+    local _, dibs = setup()
+    local before = #dibs.Ledger.GetAllTransactions()
+    local headers, originalHeader = {}, dibs.AceGUI.AddHeader
+    dibs.AceGUI.AddHeader = function(shell, parent, title, ...)
+      headers[title] = true
+      return originalHeader(shell, parent, title, ...)
+    end
+    local frame = dibs.PlayerUI.CreateWindow()
+    frame.SelectTab("my-dibs")
+    assert_equal("summary", frame.myDibsTabs.selected)
+    assert_nil(headers[dibs.L.PLAYER_ACTIVE_PREDIBS])
+    frame.eligibilitySearchDraft = "Draft"
+    headers = {}
+    frame.myDibsTabs:SelectTab("characters")
+    assert_equal("Draft", frame.eligibilitySearchDraft)
+    assert_nil(headers[dibs.L.PLAYER_ACTIVE_PREDIBS])
+    headers = {}
+    frame.myDibsTabs:SelectTab("predibs")
+    assert_equal("predibs", frame.myDibsPage)
+    assert_true(headers[dibs.L.PLAYER_ACTIVE_PREDIBS])
+    assert_true(headers[dibs.L.PLAYER_PREDIB_HISTORY])
+    frame.myDibsTabs:SelectTab("summary")
+    assert_equal("Draft", frame.eligibilitySearchDraft)
+    assert_equal("my-dibs", frame.playerTab)
+    assert_equal(before, #dibs.Ledger.GetAllTransactions())
+  end)
+
+  it("keeps request and probation status visible on each My Dibs category", function()
+    local _, dibs = setup()
+    dibs.Disputes.ListForPlayer = function() return { { requestId = "reply-needed" } } end
+    dibs.CharacterEligibility.GetProbation = function() return { probationEndsAt = 2000000000 } end
+    local reply, probation = false, false
+    local originalButton, originalBadge = dibs.AceGUI.AddButton, dibs.Midnight.AddStatusBadge
+    dibs.AceGUI.AddButton = function(shell, parent, text, ...)
+      if text == dibs.L.PLAYER_REPLY_REQUIRED then reply = true end
+      return originalButton(shell, parent, text, ...)
+    end
+    dibs.Midnight.AddStatusBadge = function(shell, parent, tone, text, ...)
+      if tone == "warning" and text and text:find("probation", 1, true) then probation = true end
+      return originalBadge(shell, parent, tone, text, ...)
+    end
+    local frame = dibs.PlayerUI.CreateWindow()
+    frame.SelectTab("my-dibs")
+    for _, category in ipairs({ "summary", "predibs", "characters" }) do
+      reply, probation = false, false
+      if category == frame.myDibsPage then frame:Refresh() else frame.myDibsTabs:SelectTab(category) end
+      assert_true(reply, "request action missing in " .. category)
+      assert_true(probation, "probation status missing in " .. category)
+    end
+  end)
+
+  it("mounts localized History in one shared viewport with bounded paging and attached column help", function()
+    for _, locale in ipairs({ "enUS", "frFR" }) do
+      local _, dibs = setup({ wow = { locale = locale } })
+      local captured
+      local original = dibs.AceGUI.AddTable
+      dibs.AceGUI.AddTable = function(shell, parent, columns, rows, height, actions, options)
+        if options and options.contextMenu then
+          captured = { parent = parent, columns = columns, rows = rows, options = options }
+        end
+        return original(shell, parent, columns, rows, height, actions, options)
+      end
+      dibs.PlayerUI.GetHistoryViewModel = function(_, _, _, page)
+        page = math.min(3, math.max(1, page or 1))
+        local rows = {}
+        for index = (page - 1) * 20 + 1, math.min(45, page * 20) do
+          rows[#rows + 1] = { transactionId = "history-" .. index, date = "2026-11-18",
+            item = "Item " .. index, action = "DIB_GRANTED", result = "Recorded", balanceImpact = 1 }
+        end
+        return { history = rows, page = page, paged = true, total = 45, empty = {} }
+      end
+      assert_not_nil(dibs.Ledger.AddTransaction(require("helpers.dispute_fixtures").transaction(
+        dibs.GetPlayerName(), dibs.GetCurrentSeasonId(), { transactionId = "history-21" })))
+      local frame = dibs.PlayerUI.CreateWindow()
+      frame.aceTabs.content = frame.aceTabs.content or frame.aceTabs.frame
+      for _, width in ipairs({ 1000, 700, 450, 320 }) do
+        frame.aceTabs.content.GetWidth = function() return width end
+        local bounds = frame.contentHost.content or frame.contentHost.frame
+        bounds.GetWidth = function() return width end
+        frame.SelectTab("history")
+        local page = assert_not_nil(frame.historyTablePage)
+        assert_equal(frame.contentHost, frame.playerPageHost, "History must mount directly in the shell host")
+        assert_equal(page.scroll, captured.parent)
+        assert_equal(page.columnHeader, captured.options.headerParent)
+        assert_true(captured.options.noScrolling, "the shared viewport must own scrolling")
+        assert_equal(width, captured.options.widthHint)
+        assert_equal(20, #captured.rows)
+        local minimum = captured.options.scrollbarReserve
+        for _, column in ipairs(captured.columns) do
+          assert_true(type(column.tooltip) == "string" and #column.tooltip > 0)
+          minimum = minimum + column.minWidth
+        end
+        assert_true(minimum <= width, "History column minimums must fit the content width")
+        local renderedWidth, headerCells = captured.options.scrollbarReserve, 0
+        for _, group in ipairs(page.columnHeader.children or {}) do
+          for _, cell in ipairs(group.children or {}) do
+            if cell._dibsColumnWidth then
+              renderedWidth = renderedWidth + cell._dibsColumnWidth
+              headerCells = headerCells + 1
+              assert_not_nil(cell._dibsTooltipAttachment)
+            end
+          end
+        end
+        assert_equal(5, headerCells)
+        assert_true(renderedWidth <= width + 0.001, "rendered History columns must fit the content width: "
+          .. tostring(renderedWidth) .. " / " .. tostring(width))
+        assert_equal(dibs.L.PLAYER_HISTORY_RESULT, captured.columns[4].title)
+        assert_not_nil(page.pagination)
+        assert_equal(dibs.L.UI_PAGE_PREVIOUS, page.pagination.previous.text)
+        assert_equal(dibs.L.UI_PAGE_NEXT, page.pagination.next.text)
+        assert_equal("Page 1 / 3", page.pagination.page.text)
+        assert_true(page.pagination.previous.disabled)
+        page.pagination.next.callbacks.OnClick(page.pagination.next, "OnClick")
+        assert_equal(2, frame.historyPage)
+        assert_equal("history-21", captured.rows[1].entry.transactionId)
+        frame.historyTablePage.pagination.next.callbacks.OnClick(frame.historyTablePage.pagination.next, "OnClick")
+        assert_equal(5, #captured.rows)
+        assert_equal("history-45", captured.rows[5].entry.transactionId)
+        assert_true(frame.historyTablePage.pagination.next.disabled)
+        frame.historyTablePage.pagination.previous.callbacks.OnClick(frame.historyTablePage.pagination.previous, "OnClick")
+        assert_equal(2, frame.historyPage)
+        frame.historyPage = 1
+      end
+      local before = #dibs.Ledger.GetAllTransactions()
+      captured.options.onRowClick(captured.rows[1])
+      assert_equal(dibs.L.PLAYER_HISTORY_DETAILS, frame.historyDetailTitle.text)
+      frame.historyReportButton.callbacks.OnClick(frame.historyReportButton, "OnClick")
+      assert_equal("requests", frame.playerTab)
+      assert_equal("history-21", frame.disputeTransactionId)
+      assert_not_nil(frame.disputeCategoryControl._dibsTooltipAttachment)
+      assert_equal(before, #dibs.Ledger.GetAllTransactions())
+    end
+  end)
+
+  it("keeps History's shared footer on empty and invalid-filter views and resets filters to page one", function()
+    local _, dibs = setup({ wow = { locale = "frFR" } })
+    dibs.Ledger.GetHistoryPage = function() return {}, 0, 1 end
+    dibs.Ledger.GetHistory = function() return {} end
+    local captured
+    local original = dibs.AceGUI.AddTable
+    dibs.AceGUI.AddTable = function(shell, parent, columns, rows, height, actions, options)
+      if options and options.contextMenu then captured = { rows = rows, options = options } end
+      return original(shell, parent, columns, rows, height, actions, options)
+    end
+    local frame = dibs.PlayerUI.CreateWindow()
+    frame.SelectTab("history")
+    assert_not_nil(frame.historyTablePage)
+    assert_equal(0, #captured.rows)
+    assert_equal(dibs.L.PLAYER_HISTORY_EMPTY, captured.options.emptyText)
+    assert_true(frame.historyTablePage.pagination.previous.disabled)
+    assert_true(frame.historyTablePage.pagination.next.disabled)
+    frame.historyPage = 5
+    frame.historyFilterSearch:SetText("not a recorded item")
+    frame.historyFilterApply.callbacks.OnClick(frame.historyFilterApply, "OnClick")
+    assert_equal(1, frame.historyPage)
+    assert_equal(dibs.L.HISTORY_FILTER_NO_RESULTS, captured.options.emptyText)
+    frame.historyFilters = { fromDate = "not-a-date" }
+    frame:Refresh()
+    assert_equal(0, #captured.rows)
+    assert_equal(dibs.PlayerUI.GetHistoryViewModel(nil, frame.historyFilters).historyFilterError,
+      captured.options.emptyText)
+    frame.historyFilterClear.callbacks.OnClick(frame.historyFilterClear, "OnClick")
+    assert_equal(1, frame.historyPage)
+    assert_equal(dibs.L.PLAYER_HISTORY_EMPTY, captured.options.emptyText)
+  end)
+
   it("offers the owner a localized reply shortcut without changing accounting", function()
     for _, locale in ipairs({ "enUS", "frFR" }) do
       local _, dibs = setup({ wow = { locale = locale, guildLeader = true } })
@@ -801,6 +1055,47 @@ describe("B11c Player UI", function()
     assert_true(type(testId) == "string")
   end)
 
+  it("does not inspect secret party names in channel diagnostics", function()
+    local _, dibs = setup({ wow = {
+      guildLeader = true,
+      guildMembers = { "Tester-Realm", "Officer-Realm" },
+    } })
+    local frame = dibs.PlayerUI.CreateWindow()
+    frame:Show()
+    frame.SelectTab("diagnostics")
+    frame.developerModeToggle.callbacks.OnValueChanged(frame.developerModeToggle, "OnValueChanged", true)
+
+    _G.IsInRaid = function() return false end
+    _G.IsInGroup = function() return true end
+    _G.GetNumSubgroupMembers = function() return 1 end
+    local secretName = "secret-party-name"
+    local previousUnitName, previousSecretCheck, previousMatch = _G.UnitName, _G.issecretvalue, string.match
+    _G.UnitName = function(unit)
+      if unit == "party1" then return secretName end
+      return previousUnitName(unit)
+    end
+    _G.issecretvalue = function(value) return value == secretName end
+    string.match = function(value, pattern, init)
+      if value == secretName then error("Secret UnitName must not be inspected") end
+      return previousMatch(value, pattern, init)
+    end
+
+    local refreshed, refreshError = pcall(function()
+      local sent = dibs.Sync.StartChannelTest("PARTY")
+      assert_true(sent)
+      frame:Refresh()
+    end)
+    _G.UnitName, _G.issecretvalue, string.match = previousUnitName, previousSecretCheck, previousMatch
+    if not refreshed then error(refreshError) end
+
+    local partyStatus
+    for _, row in ipairs(frame.channelTestMatrixRows or {}) do
+      if row[1] == "Officer-Realm" then partyStatus = row[5]; break end
+    end
+    assert_not_nil(partyStatus)
+    assert_true(partyStatus:find("--", 1, true) ~= nil)
+  end)
+
   it("limits automatic channel scans to opted-in GM or Officer diagnostics sessions", function()
     local _, dibs = setup({ wow = {
       guildLeader = true,
@@ -944,20 +1239,6 @@ describe("B11c Player UI", function()
     assert_equal("5", metricTable.rows[1][2])
     assert_equal("2", metricTable.rows[1][3])
     for _, column in ipairs(metricTable.columns) do assert_equal("CENTER", column.align) end
-    local activeTable, wonTable
-    for _, tableInfo in ipairs(tables) do
-      if #tableInfo.columns == 5 and tableInfo.columns[5].action then activeTable = tableInfo end
-      if #tableInfo.columns == 4 and tableInfo.columns[4].title == "Status" then wonTable = tableInfo end
-    end
-    assert_not_nil(activeTable)
-    assert_true(activeTable.height < 170)
-    assert_equal(1, #activeTable.rows)
-    assert_equal("Current item", activeTable.rows[1][2])
-    assert_not_nil(wonTable)
-    assert_true(wonTable.height < 145)
-    assert_equal(1, #wonTable.rows)
-    assert_equal("Won item", wonTable.rows[1][2])
-
     local shell = frame.dibsAceGUIShell
     local windowFrame = shell.frame
     assert_not_nil(windowFrame._scripts.OnSizeChanged)
@@ -976,6 +1257,20 @@ describe("B11c Player UI", function()
     assert_true(wideWidths[1] > narrowWidths[1])
     assert_true(wideWidths[2] > narrowWidths[2])
     assert_true(wideWidths[3] > narrowWidths[3])
+    frame.myDibsTabs:SelectTab("predibs")
+    local activeTable, wonTable
+    for _, tableInfo in ipairs(tables) do
+      if #tableInfo.columns == 5 and tableInfo.columns[5].action then activeTable = tableInfo end
+      if #tableInfo.columns == 4 and tableInfo.columns[4].title == "Status" then wonTable = tableInfo end
+    end
+    assert_not_nil(activeTable)
+    assert_true(activeTable.height < 170)
+    assert_equal(1, #activeTable.rows)
+    assert_equal("Current item", activeTable.rows[1][2])
+    assert_not_nil(wonTable)
+    assert_true(wonTable.height < 145)
+    assert_equal(1, #wonTable.rows)
+    assert_equal("Won item", wonTable.rows[1][2])
   end)
 
   it("uses intentional empty states and player-safe readiness explanations", function()

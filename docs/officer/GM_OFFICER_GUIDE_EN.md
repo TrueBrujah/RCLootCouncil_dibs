@@ -57,6 +57,34 @@ guild rank with the same enable and +/- controls as **Rank Rules**. Save each
 working value explicitly; unconfigured ranks remain unconfigured until saved.
 Publish the season allocation snapshot separately before activation. Changing
 these settings does not rewrite existing ledger entries.
+Guided Setup's rank correction prefers your selected editable raid season, then
+the editable accounting season, then the only editable season. It opens
+Configuration with the rank controls expanded (stage 3 for drafts); it does not
+activate that season. If several seasons remain ambiguous, select the intended
+season rather than configuring another season silently.
+Season Operations now shows dates and the approved-enrollment count before the
+actions. The full roster is loaded only when opening Roster.
+For published categories, edit names, descriptions and active flags in named
+fields (four entries per page); existing IDs are immutable, and unsaved drafts
+are retained by season. Saving requires a reason and the original revision.
+Reload explicitly to discard a stale draft. Adding a category does not save it.
+Rules have rich-text source editing and rendered preview; promotion criteria
+remain plain text. URLs do not open an external browser. This is not WYSIWYG:
+editing or previewing never publishes a rule. Expand rules in Configuration;
+**Publish season rules and Core criteria** appears before the editor. Enter a
+change reason; only GM/Officers publish. Players see the **published revision**,
+never your local draft. Conflicts retain local input; **Reload** discards it explicitly.
+When a new publication is received, an open Player rules view refreshes and shows
+the revision; offline clients catch up during their next valid synchronization.
+
+Before activation, Configuration also offers **Season dates and weekly raid nights**
+in registration-open, review and ready states. Edit dates, hours and weekdays,
+then enter a reason. **Review dates and raid nights** displays the resulting
+registration status without saving; **Confirm and save dates and raid nights**
+appends an audited revision. Changed input, reason, revision or effective status
+requires another preview. Active, completed and archived seasons remain locked.
+Existing enrollments, rules, allocations and ledger remain unchanged. Older
+clients cannot follow timing revisions and must upgrade.
 Individual raid nights do not yet support start and end dates; the season's own
 dates do not create dated calendar events.
 
@@ -69,12 +97,29 @@ The result links to Seasonal Roster for review; publishing, opening registration
 and activating remain explicit steps. Existing raid seasons are preserved, and a
 disabled Seasonal Roster module is not enabled by this action.
 
+Once an enabled, accessible seasonal workspace contains seasons, **Seasons**
+is the single season navigation entry; **Seasonal Roster** remains its name in
+empty/disabled contexts. **Seasons** and **Season calendar** are under **Guild
+Rules**; **Guided Setup**, **Guild Setup Checks**, and **Guild Ledgers** remain
+under **Guild Setup**. Use **Season Operations**, **Configuration**, **Roster**,
+**Identity Review**, and **Revision History** to find each task. Switching tabs
+does not submit changes; the selected season and unfinished entries remain in the
+open window. Creation remains a separate ordered form. **Revision History**
+provides **Historical accounting seasons** and **Historical / advanced rank
+rules** with **Back to Seasons**. Old routes remain supported; they are not
+additional default navigation entries.
+
 ### Season calendar — local trial
 
 In **Season calendar**, select a season to inspect locally stored calendar data.
 Each day shows up to two session previews; select it for the complete paginated
 list. Historical raid nights appear separately, read-only, and are not dated
-calendar events.
+calendar events. The season's registration status and opening and closing dates
+are shown separately from sessions (local calendar day of this computer, no
+realm-time conversion); **Manage this season's registration** opens that season
+in Seasonal Roster's Season Operations without opening registration or creating
+an event. Clicking a registration marker in the month grid uses the same route,
+even when session data are missing.
 
 **Data stays on this client and is not synchronized.** Other players will not
 automatically see this calendar. Calendar edits and delegation are unavailable:
@@ -214,8 +259,10 @@ correction links — `docs/assets/guides/screenshots/en/officer/officer-setup.pn
 
 ## Seasons, ranks, permissions, and policy
 
-Use **Seasons** to create, activate, and archive seasonal policy. Use **Rank
-Rules** to define allocations by guild rank. Confirm the active season and zero
+Use the season workspace's **Configuration** to define its policy and guild-rank
+allocations, then publish explicitly. Legacy **Seasons** and **Rank Rules**
+tools remain under **Revision History**, or in the original navigation when
+the workspace is empty, disabled or inaccessible. Confirm the active season and zero
 allocation behavior before a raid.
 
 Choose an installation mode:
@@ -282,7 +329,14 @@ recovery proceeds; `GUILD_LOOT_RULES_INCOMPATIBLE` requires updating DIBS;
 rejects peers advertising 0.8.x or older from this candidate's 0.9.x family. Ask affected members
 to update rather than changing local settings to compensate.
 
-In **Announcements**, **Enable public announcements** and **Enable officer
+**Loot Eligibility** separates **Loot Policy** and **Balance Review**. For a
+season represented in the roster, **Review this season's Main/Alt** opens that
+season's **Identity Review**, including suspension, rather than a second form.
+**Main/Alt Review** remains for native-only seasons or an unavailable seasonal
+route/module. Reviews and corrections retain their existing permissions,
+reasons and confirmations. In **Announcements**, use **Templates**, **Delivery
+Channels** and **Preview** to find each task; test sends remain explicit.
+Under **Delivery Channels**, **Enable public announcements** and **Enable officer
 announcements** switch each announcement kind off or on. Disabling stores the
 channel as None in the published policy; enabling restores the previously
 selected channel (default Guild or Officer).

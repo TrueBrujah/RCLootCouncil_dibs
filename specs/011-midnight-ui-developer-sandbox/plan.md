@@ -7,7 +7,11 @@
 ## Summary
 
 Deliver a Dibs-owned Midnight UI foundation and an explicitly entered, provider-isolated
-developer sandbox. Reuse existing AceGUI controllers, AceConfig projection,
+developer sandbox. The approved 2026-12-09 architecture decision selects Concept D's
+modular, responsive, role-adaptive shell with a central workspace and persistent,
+collapsible contextual inspector; Concept C contributes global search and pinned views
+only. Reuse shared Midnight components and progressively migrate routes after each
+replacement is verified. Reuse existing AceGUI controllers, AceConfig projection,
 MSA-DropDownMenu, LibSharedMedia, and LibWindow boundaries. Add local presentation
 adapters and a versioned developer store without changing production ledger, permissions,
 governance, coordinator, SyncV2, RCLootCouncil evidence, or combat-safety semantics.
@@ -22,7 +26,9 @@ MSA-DropDownMenu-1.0, LibDialog-1.0, and optional external UI presentation probe
 
 **Storage**: Existing versioned `RCLootCouncil_dibsDB` for production; separate,
 versioned developer root such as `RCLootCouncilDibsDevDB` for sandbox data; local
-presentation profile and window-position state only.
+presentation profile, non-authoritative pinned-view and inspector-collapse preferences,
+and window-position state only. Contextual/domain records are not copied into presentation
+preferences.
 
 **Testing**: Fengari Lua harness through `tests/run.lua`, focused unit/contract/integration
 fixtures, static `git diff --check`, and manual one/two-client Retail validation.
@@ -34,18 +40,27 @@ RCLootCouncil or external UI environments absent, late-loaded, degraded, or unsu
 optional integration adapters, and deterministic test doubles.
 
 **Performance Goals**: Coalesce bursts of UI invalidations into one bounded refresh;
-avoid full-screen rebuilds on every event; keep sandbox scenarios and list projections
-bounded for normal guild and reconciliation sizes; avoid unbounded timers, buffers, or
-addon traffic.
+avoid full-screen rebuilds on every event; defer heavy route content until selected;
+keep global search, inspector projections, sandbox scenarios, and list projections
+bounded for normal guild and reconciliation sizes; release inactive route context and
+avoid unbounded timers, buffers, or addon traffic. Compare Retail UI CPU timings, FPS,
+and addon memory separately under comparable conditions; do not infer FPS or memory
+gains from mocks, timing counters, or global heap deltas.
 
 **Constraints**: No protected automation; no production authority from Developer Mode;
 no sandbox-to-production write path; no production SavedVariables migration; no
 RCLootCouncil source/history/candidate/vote writes; no SyncV2/governance/ledger changes;
 combat-sensitive UI remains deferred through B08 readiness and post-combat paths.
+Role-adaptive routes and inspector context use existing verified permissions, including
+only the exact scope of an authorized delegate; presentation cannot grant access.
+Search, pinned views, and inspector-collapse state remain in permitted projections and
+local presentation state. Optional RCLootCouncil remains optional, and the shared B12
+Midnight shell has no per-page theme exception.
 
-**Scale/Scope**: Seven B11 batches across existing player, Officer/GM, request, eligibility,
-history reconciliation, and diagnostic windows; guild-scale data with bounded tables and
-local sandbox scenarios.
+**Scale/Scope**: Seven original B11 batches plus the approved cross-cutting Concept D
+architecture follow-on, across existing player, Officer/GM, request, eligibility, history
+reconciliation, and diagnostic windows; guild-scale data with bounded tables and local
+sandbox scenarios.
 
 ## Constitution Check
 
@@ -110,8 +125,12 @@ tests/
 
 **Structure Decision**: Extend the existing single-addon modular structure. New B11
 services remain adjacent to the current DeveloperMode, UI, persistence, readiness, and
-integration boundaries. Tests use the existing loader and deterministic doubles; no new
-application or storage project is introduced.
+integration boundaries. Compose routes from the existing shared Midnight primitives;
+do not replace the UI wholesale or introduce a second widget framework. Migrate
+incrementally, keeping each current route target active until its replacement passes
+focused automated checks and the required narrow/wide Retail check. Tests use the
+existing loader and deterministic doubles; no new application or storage project is
+introduced.
 
 ## Delivery Phases
 
@@ -123,10 +142,11 @@ as the provider, command, UI projection, reconciliation, and refresh boundary.
 
 ### Phase 1: Midnight foundation and local persistence
 
-Add shared Midnight tokens/components, optional presentation probes, native media fallback,
-LibWindow restoration, local presentation persistence including the built-in palette choice,
-and dirty/coalesced refresh behavior. Keep AceConfig simple and route complex views through
-Dibs-owned components.
+Add shared Midnight tokens/components, modular navigation, the central workspace and
+collapsible adaptive inspector, optional presentation probes, native media fallback,
+LibWindow restoration, local presentation persistence including the built-in palette and
+inspector-collapse choices, and dirty/coalesced refresh behavior. Keep AceConfig simple
+and route complex views through Dibs-owned components.
 
 ### Phase 2: Provider-isolated sandbox
 
@@ -151,7 +171,9 @@ confirmation and immutable evidence contracts.
 
 Define supported dimensions, column/row sizing, tooltips, semantic states, high-contrast
 Midnight adjustments, scroll ownership, long-content behavior, and combat deferral checks.
-Run focused tests, full regression, and one/two-client Retail validation.
+Run focused tests, full regression, and one/two-client Retail validation. Record UI CPU
+timings, FPS, and memory separately, including repeated route/inspector use; hold all
+performance claims and route cutovers to the documented Retail evidence gates.
 
 ### Phase 6: Release traceability
 
@@ -184,3 +206,70 @@ unchanged.
 ## Approved consolidation implementation — 2026-11-16
 
 Use the existing dashboard/shared Midnight controls for P01–P09/P11/P13–P15 of the approved proposal. First repair search fixtures and add discriminating dashboard/decision tests. Then extract the dashboard renderer to `src/ui/OfficerDashboard.lua`, loaded immediately before OfficerUI and passed an authorized read-only projection; retain the OfficerUI facade and profiler phases. Show service state and contextual navigation actions first, then activity and statistics. Reuse persistence status, existing delivery ACKs and current backup scope controls without polling full readiness or adding another writer. Extend FR/EN strings and the existing Retail campaign. Canonical recovery work remains in Feature 026 and external recovery in Feature 007; their gates and dependencies are not closed by presentation changes.
+
+## 0.9.0 continuation — Player History and report help — 2026-11-18
+
+Continue US3/US7 within the authorized roadmap. History already reads bounded
+20-row pages; mount it directly in the shared Midnight table page, with heading
+and filters in the header, column headings outside the sole scrolling viewport,
+and the shared pagination footer. Preserve own-player scope, filters, row detail,
+context menu and the existing report shortcut. Use localized column/detail text
+and attach contextual help to all History columns and the report-category column.
+Keep report creation/review composition and domain services unchanged. Cover page
+boundaries, filter reset/empty/error states, detail/report navigation, FR/EN and
+width budgets with focused regressions. Visual/combat checks remain Retail work;
+this slice does not complete other routes or approve unspecified business rules.
+
+## Approved Concept D architecture — implementation sequence — 2026-12-09
+
+The user selected Concept D as the shared architecture direction for Feature 011.
+Concept D's prototype is a structural reference only; reuse its modular route
+composition and responsive/role-adaptive principles inside the existing B12
+Midnight shell. Concept C contributes global search and pinned views, not a second
+shell or visual language. Neither prototype's synthetic data or sample business
+actions become requirements. Begin from the existing
+[UI normalization audit](../../docs/audits/DIBS_UI_Design_System_Normalization.md)
+as a route/primitive inventory, not a global completion claim; preserve lifecycle and
+widget-ownership lessons in the
+[B11 UI-004 evidence](../../docs/audits/B11_Retail_UI_004_Runtime_Evidence.md)
+and keep the pending Retail gate in
+[B12 release evidence](../../docs/audits/B12_Release_UI_Hardening_Evidence.md).
+
+Implementation dependencies are:
+
+1. Capture the existing route destinations and verified Player/Officer/GM/delegate
+   access scopes, then collect live Retail UI CPU timing and FPS observations under
+   comparable conditions before B11h test or implementation work begins. Record addon
+   memory separately. The static inventory is preparatory evidence only; it does not
+   complete T077 or unblock T078 and its dependent tasks. Work outside this dependency
+   chain may proceed only when its existing prerequisites are satisfied.
+2. Extend the shared Midnight shell and reusable component boundary for supported
+   narrow/wide layouts, including modular navigation, the central workspace, and the
+   persistent collapsible contextual inspector. Preserve existing route entry points
+   as working bridges. Defer heavy route content until selected and keep the existing
+   combat/readiness gates.
+3. Apply existing verified authorization to route visibility and direct route entry
+   before adding search. A delegate receives only the explicitly granted existing
+   scope; no role inheritance or new permission is introduced.
+4. Add bounded global search over already-authorized projections, then local pinned
+   views and remembered display preferences, including the inspector's collapse state.
+   Revalidate access on every search result, pin, and inspector context change; persist
+   no authoritative records.
+5. Migrate routes incrementally from the current route inventory, leaving each old
+   target in place until its replacement passes that route's focused tests and
+   required narrow/wide Retail check. No task dependent on T077 may proceed while its
+   live baseline measurements are pending; a failed or unverified route remains on the
+   existing path.
+6. Verify optional-RCLootCouncil and standalone behavior, then run the integrated
+   narrow/wide, role, combat, and performance matrix. Record UI CPU timing, FPS, and
+   memory observations separately and make no gain claim without comparable Retail
+   evidence. No absolute memory/latency target is established by this decision; record
+   that as an open threshold decision rather than inventing a budget.
+
+The ordered work and acceptance gates are tracked as open tasks
+[T077–T087](tasks.md). T077 remains open until its live Retail baseline timing/FPS
+observations are collected; the recorded static route/access inventory is useful
+preparatory evidence but does not complete the task. T078 and every task dependent on
+it remain blocked until T077 is complete. Other Feature 011 work may proceed only when
+it is outside this dependency chain and its existing prerequisites are satisfied. No
+implementation or Retail task is complete from this documentation update.

@@ -16,9 +16,12 @@ end
 -- Capture the shared adapter's controls, preserving callback semantics without
 -- coupling service-boundary checks to native frame geometry.
 local function capture(dibs)
-  local controls = { buttons = {}, edits = {}, checks = {}, labels = {}, tables = {} }
+  local controls = { buttons = {}, dropdowns = {}, edits = {}, checks = {}, labels = {}, tables = {} }
   dibs.AceGUI.AddButton = function(_, _, text, callback)
     controls.buttons[text] = callback; return {}
+  end
+  dibs.AceGUI.AddDropdown = function(_, _, text, values, callback)
+    controls.dropdowns[text] = { values = values, callback = callback }; return {}
   end
   dibs.AceGUI.AddEditBox = function(_, _, text, callback)
     controls.edits[text] = callback; return { SetText = function() end }
@@ -41,6 +44,13 @@ local function capture(dibs)
   return controls
 end
 
+local function hasText(values, expected)
+  for _, value in ipairs(values) do
+    if type(value) == "string" and value:find(expected, 1, true) then return true end
+  end
+  return false
+end
+
 local function frame()
   return { Refresh = function(self) self.refreshes = (self.refreshes or 0) + 1 end }
 end
@@ -55,6 +65,313 @@ local function advanceSeasonFormToReview(dibs, controls, render)
 end
 
 describe("Seasonal roster completion UI", function()
+  it("restores pre-activation dates and nights with reason, preview and explicit confirmation", function()
+    local dibs = load("frFR")
+    local originalDate, originalTime = _G.date, _G.time
+    register_reset(function() _G.date, _G.time = originalDate, originalTime end)
+    _G.date, _G.time = os.date, os.time
+    assert_true(dibs.Governance.AdoptInitial(nil, { reason = "Timing UI",
+      officerAuthorityRule = { kind = "CURRENT_ROSTER_RANK", maxRankIndex = 1 },
+      policyWriterRule = { kind = "CURRENT_ROSTER_RANK", maxRankIndex = 1 } }))
+    assert_true(dibs.OperationalPolicy.AdoptInitial(nil, { allowPublicPreDibs = true, preDibModes = {} }))
+    assert_true(dibs.OperationalPolicy.ChangeModules({ seasonalRoster = true }, nil, "Timing UI"))
+    local created = dibs.SeasonalRoster.CreateSeason({ name = "Timing UI", startAt = dibs.GetTimestamp() + 10000,
+      registrationStartAt = dibs.GetTimestamp() - 100, raidRules = "Published rules", promotionPolicy = "Manual review",
+      raidSchedule = { { weekday = 3, startTime = "19:00", durationMinutes = 150,
+        timeZone = "America/Toronto", difficulty = "HEROIC" } } }, "timing-ui-create")
+    assert_true(created.ok, tostring(created.code))
+    assert_true(dibs.SeasonalRoster.SetRegistrationState(created.value, "OPEN", 1,
+      "timing-ui-open", "Open registration").ok)
+    local controls, view = capture(dibs), frame()
+    local function render()
+      local seasons = dibs.SeasonalRoster.ListSeasons()
+      dibs.OfficerUI.RenderSeasonConfiguration({}, {}, view, seasons[1], seasons)
+    end
+    render()
+    assert_nil(view.seasonConfig)
+    assert_not_nil(view.seasonTiming)
+    local before = loader.snapshotProductionState(dibs)
+    controls.buttons[dibs.L.SEASONAL_ROSTER_PREVIEW_TIMING]()
+    assert_equal(dibs.L.SEASONAL_ROSTER_CODE_REASON_REQUIRED, view.seasonalRosterMessage)
+    controls.edits[dibs.L.SEASONAL_ROSTER_TIMING_REASON]("Reviewed evenings")
+    view.seasonTiming.sections = { schedule = true }
+    render()
+    controls.edits[dibs.L.SEASONAL_ROSTER_SCHEDULE_TIME]("21:15")
+    controls.buttons[dibs.L.SEASONAL_ROSTER_PREVIEW_TIMING]()
+    assert_not_nil(view.seasonTiming.confirmation)
+    assert_true(loader.productionStateEquals(dibs, before))
+    render()
+    controls.edits[dibs.L.SEASONAL_ROSTER_TIMING_REASON]("Reviewed evenings again")
+    assert_nil(view.seasonTiming.confirmation)
+    controls.buttons[dibs.L.SEASONAL_ROSTER_CONFIRM_TIMING]()
+    assert_true(loader.productionStateEquals(dibs, before))
+    render()
+    controls.buttons[dibs.L.SEASONAL_ROSTER_CONFIRM_TIMING]()
+    assert_equal(dibs.L.SEASONAL_ROSTER_TIMING_SAVED, view.seasonalRosterMessage)
+    assert_nil(view.seasonTiming)
+    local saved = dibs.SeasonalRoster.ListSeasons()[1]
+    assert_equal("21:15", saved.raidSchedule[1].startTime)
+    assert_equal(150, saved.raidSchedule[1].durationMinutes)
+    assert_equal("America/Toronto", saved.raidSchedule[1].timeZone)
+    assert_equal("HEROIC", saved.raidSchedule[1].difficulty)
+    assert_equal("Published rules", saved.raidRules)
+  end)
+
+  it("retains stale timing inputs, reloads explicitly and rejects a callback from another guild", function()
+    local dibs = load()
+    local controls, view = capture(dibs), frame()
+    local guild = "timing-guild"
+    dibs.GetGuildKey = function() return guild end
+    local season = { seasonId = "S", revision = 2, raidSchedule = {},
+      lifecycle = { seasonStatus = "REVIEW" } }
+    dibs.OfficerUI.RenderSeasonTimingConfiguration({}, {}, view, season)
+    view.seasonTiming.reason = "Keep local edits"
+    view.seasonTiming.confirmation = "Old preview"
+    local state = view.seasonTiming
+    season.revision = 3
+    dibs.OfficerUI.RenderSeasonTimingConfiguration({}, {}, view, season)
+    assert_equal(state, view.seasonTiming)
+    assert_equal(2, state.revision)
+    assert_nil(state.confirmation)
+    assert_equal("Keep local edits", state.reason)
+    local writes = 0
+    dibs.SeasonalRoster.PreviewSeasonTiming = function() writes = writes + 1; error("wrong guild") end
+    guild = "another-guild"
+    controls.buttons[dibs.L.SEASONAL_ROSTER_PREVIEW_TIMING]()
+    assert_equal(0, writes)
+    assert_equal(dibs.L.SEASONAL_ROSTER_CODE_GUILD_CONTEXT_CHANGED, view.seasonalRosterMessage)
+    controls.buttons[dibs.L.SEASONAL_ROSTER_RELOAD_CONFIGURATION]()
+    assert_nil(view.seasonTiming)
+    dibs.OfficerUI.RenderSeasonTimingConfiguration({}, {}, view, {
+      seasonId = "active", revision = 1, lifecycle = { seasonStatus = "ACTIVE" } })
+    assert_nil(view.seasonTiming)
+  end)
+
+  it("shows only published rich-text revisions to players and retains stale officer drafts", function()
+    local dibs = load()
+    assert_true(dibs.Governance.AdoptInitial(nil, { reason = "Published policy UI",
+      officerAuthorityRule = { kind = "CURRENT_ROSTER_RANK", maxRankIndex = 1 },
+      policyWriterRule = { kind = "CURRENT_ROSTER_RANK", maxRankIndex = 1 } }))
+    assert_true(dibs.OperationalPolicy.AdoptInitial(nil, { allowPublicPreDibs = true, preDibModes = {} }))
+    assert_true(dibs.OperationalPolicy.ChangeModules({ seasonalRoster = true }, nil, "Policy UI"))
+    local created = dibs.SeasonalRoster.CreateSeason({ name = "Policy UI", startAt = dibs.GetTimestamp() + 10000,
+      registrationStartAt = dibs.GetTimestamp() - 100, raidRules = "Original **rules**",
+      promotionPolicy = "Manual review" }, "policy-ui-create")
+    assert_true(created.ok, tostring(created.code))
+    assert_true(dibs.SeasonalRoster.SetRegistrationState(created.value, "OPEN", 1,
+      "policy-ui-open", "Open registration").ok)
+    local controls, view = capture(dibs), frame()
+    local editorCallback, viewers, order = nil, {}, {}
+    local addButton = dibs.AceGUI.AddButton
+    dibs.AceGUI.AddButton = function(shell, parent, label, callback)
+      order[#order + 1] = label; return addButton(shell, parent, label, callback)
+    end
+    dibs.AceGUI.AddRichTextEditor = function(_, _, label, _, callback)
+      order[#order + 1] = label
+      if label == dibs.L.SEASONAL_ROSTER_RULES then editorCallback = callback end
+      return { SetText = function() end }
+    end
+    dibs.AceGUI.AddPlainTextEditor = function() return { SetText = function() end } end
+    dibs.AceGUI.AddRichTextViewer = function(_, _, label, source)
+      viewers[#viewers + 1] = { label = label, source = source }; return {}
+    end
+    local function rulesViewer()
+      for index = #viewers, 1, -1 do
+        if viewers[index].label:find(dibs.L.SEASONAL_ROSTER_RULES, 1, true) == 1 then return viewers[index] end
+      end
+    end
+    view.seasonalRosterPublishedSections = { sections = { rules = true } }
+    dibs.OfficerUI.RenderSeasonPublishedPolicy({}, {}, view, dibs.SeasonalRoster.ListSeasons()[1])
+    local publishIndex, editorIndex
+    for index, label in ipairs(order) do
+      if label == dibs.L.SEASONAL_ROSTER_PUBLISH_POLICY then publishIndex = index end
+      if label == dibs.L.SEASONAL_ROSTER_RULES then editorIndex = index end
+    end
+    assert_true(publishIndex < editorIndex)
+    editorCallback("Updated **rules**\n[[color=#FFFFFF|detail]]")
+    local player = dibs.PlayerUI.CreateWindow()
+    player.SelectTab("seasonal-roster")
+    assert_equal("Original **rules**", rulesViewer().source)
+    assert_true(rulesViewer().label:find(string.format(dibs.L.SEASONAL_ROSTER_PUBLISHED_REVISION, 1), 1, true) ~= nil)
+    controls.buttons[dibs.L.SEASONAL_ROSTER_PUBLISH_POLICY]()
+    assert_equal(dibs.L.SEASONAL_ROSTER_POLICY_PUBLISH_FAILED .. dibs.L.SEASONAL_ROSTER_CODE_REASON_REQUIRED,
+      view.seasonalRosterPolicyMessage)
+    assert_equal(1, dibs.SeasonalRoster.ListSeasons()[1].rulesRevision or 1)
+    local labelCount = #controls.labels
+    dibs.OfficerUI.RenderSeasonPublishedPolicy({}, {}, view, dibs.SeasonalRoster.ListSeasons()[1])
+    local shownBesidePublish = false
+    for index = labelCount + 1, #controls.labels do
+      if controls.labels[index] == view.seasonalRosterPolicyMessage then shownBesidePublish = true end
+    end
+    assert_true(shownBesidePublish)
+    controls.edits[dibs.L.SEASONAL_ROSTER_POLICY_REASON]("Reviewed publication")
+    controls.buttons[dibs.L.SEASONAL_ROSTER_PUBLISH_POLICY]()
+    assert_equal(dibs.L.SEASONAL_ROSTER_POLICY_PUBLISHED, view.seasonalRosterMessage)
+    player:Refresh()
+    assert_equal("Updated **rules**\n[[color=#FFFFFF|detail]]", rulesViewer().source)
+    assert_true(rulesViewer().label:find(string.format(dibs.L.SEASONAL_ROSTER_PUBLISHED_REVISION, 2), 1, true) ~= nil)
+    dibs.OfficerUI.RenderSeasonPublishedPolicy({}, {}, view, dibs.SeasonalRoster.ListSeasons()[1])
+    editorCallback("Unsaved local policy")
+    local season = dibs.SeasonalRoster.ListSeasons()[1]
+    assert_true(dibs.SeasonalRoster.PublishSeasonPolicy(created.value, { raidRules = "Remote policy" }, season.revision,
+      "policy-ui-remote", "Another reviewed publication").ok)
+    dibs.OfficerUI.RenderSeasonPublishedPolicy({}, {}, view, dibs.SeasonalRoster.ListSeasons()[1])
+    controls.edits[dibs.L.SEASONAL_ROSTER_POLICY_REASON]("Stale publication")
+    controls.buttons[dibs.L.SEASONAL_ROSTER_PUBLISH_POLICY]()
+    assert_equal("Unsaved local policy", view.seasonalRosterPublishedRules)
+    assert_true(view.seasonalRosterMessage:find(dibs.L.SEASONAL_ROSTER_CODE_STALE_REVISION, 1, true) ~= nil)
+    player:Refresh()
+    assert_equal("Remote policy", rulesViewer().source)
+  end)
+
+  it("publishes a shared draft and restores an earlier revision through preview-bound confirmation", function()
+    local dibs = load()
+    assert_true(dibs.Governance.AdoptInitial(nil, { reason = "Draft UI",
+      officerAuthorityRule = { kind = "CURRENT_ROSTER_RANK", maxRankIndex = 1 },
+      policyWriterRule = { kind = "CURRENT_ROSTER_RANK", maxRankIndex = 1 } }))
+    assert_true(dibs.OperationalPolicy.AdoptInitial(nil, { allowPublicPreDibs = true, preDibModes = {} }))
+    assert_true(dibs.OperationalPolicy.ChangeModules({ seasonalRoster = true }, nil, "Draft UI"))
+    local created = dibs.SeasonalRoster.CreateSeason({ name = "Draft UI", startAt = dibs.GetTimestamp() + 10000,
+      registrationStartAt = dibs.GetTimestamp() - 100, raidRules = "Original rules",
+      promotionPolicy = "Manual review" }, "draft-ui-create")
+    assert_true(created.ok, tostring(created.code))
+    local controls, view = capture(dibs), frame()
+    dibs.AceGUI.AddRichTextEditor = function() return { SetText = function() end } end
+    dibs.AceGUI.AddPlainTextEditor = function() return { SetText = function() end } end
+    dibs.AceGUI.AddRichTextViewer = function() return {} end
+    view.seasonalRosterPublishedSections = { sections = { rules = true } }
+    local function render()
+      dibs.OfficerUI.RenderSeasonPublishedPolicy({}, {}, view, dibs.SeasonalRoster.ListSeasons()[1])
+    end
+    render()
+    view.seasonalRosterPublishedRules = "Draft rules"
+    controls.buttons[dibs.L.SEASONAL_ROSTER_DRAFT_SAVE]()
+    assert_equal(dibs.L.SEASONAL_ROSTER_DRAFT_SAVED, view.seasonalRosterMessage)
+    assert_equal("Original rules", dibs.SeasonalRoster.ListSeasons()[1].raidRules)
+    render()
+    controls.buttons[dibs.L.SEASONAL_ROSTER_DRAFT_REVIEW_PUBLISH]()
+    assert_equal(dibs.L.SEASONAL_ROSTER_CODE_REASON_REQUIRED, view.seasonalRosterMessage)
+    controls.edits[dibs.L.SEASONAL_ROSTER_DRAFT_REASON]("Reviewed draft")
+    controls.buttons[dibs.L.SEASONAL_ROSTER_DRAFT_REVIEW_PUBLISH]()
+    assert_not_nil(view.seasonPolicyDraft.confirmation)
+    assert_equal("Original rules", dibs.SeasonalRoster.ListSeasons()[1].raidRules)
+    render()
+    controls.buttons[dibs.L.SEASONAL_ROSTER_DRAFT_CONFIRM_PUBLISH]()
+    assert_equal(dibs.L.SEASONAL_ROSTER_DRAFT_PUBLISHED, view.seasonalRosterMessage)
+    local season = dibs.SeasonalRoster.ListSeasons()[1]
+    assert_equal("Draft rules", season.raidRules)
+    assert_equal("PUBLISHED", dibs.SeasonalRoster.GetPolicyDraft(created.value).current.status)
+
+    view.seasonRevisionSelected, view.seasonRevisionSelectedSeasonId = 1, created.value
+    dibs.OfficerUI.RenderSeasonRevisionDetail({}, {}, view, season)
+    assert_nil(controls.buttons[dibs.L.SEASONAL_ROSTER_RESTORE_TIMING])
+    controls.edits[dibs.L.SEASONAL_ROSTER_RESTORE_REASON]("Back to original")
+    controls.buttons[dibs.L.SEASONAL_ROSTER_RESTORE_RULES]()
+    assert_not_nil(view.seasonRevisionRestore.confirmation)
+    assert_equal("Draft rules", dibs.SeasonalRoster.ListSeasons()[1].raidRules)
+    dibs.OfficerUI.RenderSeasonRevisionDetail({}, {}, view, season)
+    controls.buttons[dibs.L.SEASONAL_ROSTER_CONFIRM_RESTORE_RULES]()
+    assert_equal(dibs.L.SEASONAL_ROSTER_RESTORED, view.seasonalRosterMessage)
+    local restored = dibs.SeasonalRoster.ListSeasons()[1]
+    assert_equal("Original rules", restored.raidRules)
+    assert_equal(season.revision + 1, restored.revision)
+  end)
+
+  it("edits named catalog fields without dropping history or rebasing stale drafts", function()
+    local dibs = load()
+    local controls, view = capture(dibs), frame()
+    local names, descriptions, active, writes = {}, {}, {}, {}
+    dibs.AceGUI.AddEditBox = function(_, _, label, callback)
+      if label == dibs.L.SEASONAL_ROSTER_CATEGORY_NAME then names[#names + 1] = callback end
+      return { SetText = function() end }
+    end
+    dibs.AceGUI.AddMultilineEditBox = function(_, _, _, callback)
+      descriptions[#descriptions + 1] = callback
+      return { SetText = function() end }
+    end
+    dibs.AceGUI.AddCheckBox = function(_, _, _, _, callback)
+      active[#active + 1] = callback
+      return {}
+    end
+    dibs.SeasonalRoster.UpdateCategoryCatalog = function(id, entries, revision, reason)
+      writes[#writes + 1] = { id = id, entries = entries, revision = revision, reason = reason }
+      return { ok = false, code = "STALE_REVISION" }
+    end
+    local season = { seasonId = "S", revision = 2, categoryCatalog = {
+      { id = "MYTHIC", name = "Mythic", description = "Original", active = true, version = 3, order = 1 },
+      { id = "OLD", name = "Historical", description = "Retained", active = false, version = 1, order = 2 },
+    } }
+    view.seasonalRosterChangeReason = "Rename synthetic category"
+    dibs.OfficerUI.RenderSeasonCategoryCatalog({}, {}, view, season)
+    names[1]("Progression team")
+    descriptions[1]("A named explanation without pipe syntax")
+    active[2](false)
+    assert_equal("Mythic", season.categoryCatalog[1].name)
+    assert_equal(0, #writes)
+    local snapshot = view.seasonCategoryDrafts.S
+    season.revision = 3
+    dibs.OfficerUI.RenderSeasonCategoryCatalog({}, {}, view, season)
+    assert_equal(snapshot, view.seasonCategoryDrafts.S)
+    assert_equal("Progression team", snapshot.entries[1].name)
+    controls.buttons[dibs.L.SEASONAL_ROSTER_SAVE_STATUS_CATALOG]()
+    assert_equal("S", writes[1].id)
+    assert_equal(2, writes[1].revision)
+    assert_equal(2, #writes[1].entries)
+    assert_equal("MYTHIC", writes[1].entries[1].id)
+    assert_equal("OLD", writes[1].entries[2].id)
+    assert_false(writes[1].entries[2].active)
+    assert_equal("Retained", writes[1].entries[2].description)
+    assert_equal("Rename synthetic category", writes[1].reason)
+    assert_equal(snapshot, view.seasonCategoryDrafts.S)
+    assert_true(view.seasonalRosterMessage:find(dibs.L.SEASONAL_ROSTER_CODE_STALE_REVISION, 1, true) ~= nil)
+    controls.buttons[dibs.L.SEASONAL_ROSTER_RELOAD_CATALOG]()
+    assert_nil(view.seasonCategoryDrafts.S)
+  end)
+
+  it("keeps catalog drafts by season and blocks a saved callback after changing guild", function()
+    local dibs = load()
+    local controls, view = capture(dibs), frame()
+    local guild, writes = "guild-one", 0
+    dibs.GetGuildKey = function() return guild end
+    dibs.SeasonalRoster.UpdateCategoryCatalog = function() writes = writes + 1; return { ok = true } end
+    local season = { seasonId = "A", revision = 1,
+      categoryCatalog = { { id = "MYTHIC", name = "Mythic", active = true } } }
+    dibs.OfficerUI.RenderSeasonCategoryCatalog({}, {}, view, season)
+    controls.buttons[dibs.L.SEASONAL_ROSTER_ADD_CATEGORY]()
+    local state = view.seasonCategoryDrafts.A
+    assert_equal(2, #state.entries)
+    state.entries[2].id, state.entries[2].name = "CUSTOM", "Guild team"
+    local save = controls.buttons[dibs.L.SEASONAL_ROSTER_SAVE_STATUS_CATALOG]
+    dibs.OfficerUI.RenderSeasonCategoryCatalog({}, {}, view, { seasonId = "B", revision = 1, categoryCatalog = {} })
+    dibs.OfficerUI.RenderSeasonCategoryCatalog({}, {}, view, season)
+    assert_equal(state, view.seasonCategoryDrafts.A)
+    assert_equal("CUSTOM", state.entries[2].id)
+    guild = "guild-two"
+    save()
+    assert_equal(0, writes)
+    assert_equal(dibs.L.SEASONAL_ROSTER_CODE_GUILD_CONTEXT_CHANGED, view.seasonalRosterMessage)
+  end)
+
+  it("shows Operations dates and approved count without loading the roster or writing", function()
+    local dibs = load("frFR")
+    local controls, view = capture(dibs), frame()
+    local rows = {}
+    dibs.AceGUI.AddSummaryRow = function(_, _, label, value) rows[label] = value end
+    dibs.SeasonalRoster.GetOfficerEnrollments = function()
+      error("Operations must use the existing season summary, not load the roster")
+    end
+    local before = #dibs.Ledger.GetAllTransactions()
+    dibs.OfficerUI.RenderSeasonOverview({}, {}, view, { seasonId = "S", name = "Synthetic",
+      startAt = dibs.GetTimestamp(), registrationStartAt = dibs.GetTimestamp(),
+      enrollmentCount = 1, lifecycle = { registrationStatus = "OPEN" } })
+    assert_equal("1", rows[dibs.L.SEASONAL_ROSTER_APPROVED])
+    assert_equal(dibs.L.SEASONAL_ROSTER_NOT_SET, rows[dibs.L.SEASONAL_ROSTER_END_DATE])
+    assert_not_nil(rows[dibs.L.SEASONAL_ROSTER_START_DATE])
+    controls.buttons[dibs.L.UI_TAB_ROSTER]()
+    assert_equal("roster", view.seasonalRosterPage)
+    assert_equal(before, #dibs.Ledger.GetAllTransactions())
+  end)
+
   it("edits rank rows for the selected season without borrowing another season's drafts", function()
     local dibs = load("frFR")
     local controls, view = capture(dibs), frame()
@@ -338,7 +655,8 @@ describe("Seasonal roster completion UI", function()
     end
     dibs.SeasonalRoster.GetOwnEnrollments = function(id)
       return { { enrollmentId = "own-" .. id, character = "Character" .. id .. "-Realm", revision = id == "A" and 3 or 8,
-        primarySpec = id == "A" and "balance" or "restoration", roles = { id == "A" and "DAMAGER" or "HEALER" },
+        classFileName = "DRUID", primarySpec = id == "A" and "102" or "105",
+        roles = { id == "A" and "DAMAGER" or "HEALER" },
         categoryId = "RAIDER", requestedPath = "STANDARD", status = "ACTIVE" } }
     end
     dibs.SeasonalRoster.GetSeasonIdentityReview = function() return { revision = 0, relationships = {}, mainChanges = {} } end
@@ -354,12 +672,83 @@ describe("Seasonal roster completion UI", function()
     window.seasonalRosterPrimarySpec = "unsaved-A-edit"
     selectSeason("B")
     assert_equal("CharacterB-Realm", window.seasonalRosterCharacter)
-    assert_equal("restoration", window.seasonalRosterPrimarySpec)
+    assert_equal("105", window.seasonalRosterPrimarySpec)
     save()
     assert_equal("B", saved.id); assert_equal(8, saved.revision)
     assert_equal("CharacterB-Realm", saved.input.character)
     assert_equal("HEALER", saved.input.roles[1])
+    assert_equal("DRUID", saved.input.classFileName)
     assert_equal("own-B", saved.input.enrollmentId)
+  end)
+
+  it("separates player season tasks without submitting or losing enrollment drafts", function()
+    local dibs = load()
+    local identityRenders, rosterReads, writes = 0, 0, 0
+    local dropdowns, addDropdown = {}, dibs.AceGUI.AddDropdown
+    local messages, addLabel, unavailable = {}, dibs.AceGUI.AddLabel, false
+    local rosterEmptyText, addTable = nil, dibs.AceGUI.AddTable
+    dibs.AceGUI.AddLabel = function(shell, parent, text, ...)
+      messages[#messages + 1] = text
+      return addLabel(shell, parent, text, ...)
+    end
+    dibs.AceGUI.AddTable = function(shell, parent, columns, rows, height, actions, options)
+      rosterEmptyText = options and options.emptyText
+      return addTable(shell, parent, columns, rows, height, actions, options)
+    end
+    dibs.AceGUI.AddDropdown = function(shell, parent, label, values, callback, ...)
+      local control = addDropdown(shell, parent, label, values, callback, ...)
+      dropdowns[label] = control
+      return control
+    end
+    dibs.SeasonalRoster.ListSeasons = function()
+      return { { seasonId = "A", name = "Season A", revision = 1, categories = { "RAIDER" },
+        lifecycle = { registrationStatus = "OPEN" } } }
+    end
+    dibs.SeasonalRoster.GetOwnEnrollments = function() return {} end
+    dibs.SeasonalRoster.GetPublicRosterPage = function()
+      rosterReads = rosterReads + 1
+      if unavailable then return nil, "ROSTER_UNAVAILABLE" end
+      return { rows = {}, page = 1, pages = 1, total = 0, status = "CATCHING_UP" }
+    end
+    dibs.PlayerUI.RenderSeasonIdentity = function() identityRenders = identityRenders + 1 end
+    dibs.SeasonalRoster.UpsertOwnEnrollment = function() writes = writes + 1 end
+    local window = dibs.PlayerUI.CreateWindow()
+    window.SelectTab("seasonal-roster")
+    assert_equal("enrollment", window.seasonalRosterTabs.selected)
+    assert_not_nil(window.seasonalRosterCharacterInput)
+    assert_equal(0, identityRenders)
+    assert_equal(0, rosterReads)
+    window.seasonalRosterCharacterInput.callbacks.OnTextChanged(nil, nil, "Draft-Realm")
+    window.seasonalRosterTabs:SelectTab("characters")
+    assert_nil(window.seasonalRosterCharacterInput)
+    assert_equal(1, identityRenders)
+    assert_equal(0, rosterReads)
+    window.seasonalRosterTabs:SelectTab("roster")
+    assert_equal(1, rosterReads)
+    assert_equal(1, identityRenders)
+    local function hasMessage(expected)
+      for _, message in ipairs(messages) do
+        if type(message) == "string" and message:find(expected, 1, true) then return true end
+      end
+      return false
+    end
+    assert_true(hasMessage(dibs.L.SEASONAL_ROSTER_CATCHING_UP))
+    assert_equal(dibs.L.SEASONAL_ROSTER_EMPTY, rosterEmptyText)
+    local categoryFilter = dibs.L.SEASONAL_ROSTER_CATEGORY_FILTER or "Category filter"
+    dropdowns[categoryFilter].callbacks.OnValueChanged(nil, nil, "RAIDER")
+    dropdowns[dibs.L.SEASONAL_ROSTER_SORT].callbacks.OnValueChanged(nil, nil, "class")
+    window.seasonalRosterTabs:SelectTab("enrollment")
+    assert_equal("Draft-Realm", window.seasonalRosterCharacter)
+    assert_equal("A", window.seasonalRosterSeasonId)
+    assert_equal(0, writes)
+    window.seasonalRosterTabs:SelectTab("roster")
+    assert_equal("RAIDER", dropdowns[categoryFilter].value)
+    assert_equal("class", dropdowns[dibs.L.SEASONAL_ROSTER_SORT].value)
+    assert_equal(0, writes)
+    unavailable, messages = true, {}
+    window:Refresh()
+    assert_true(hasMessage("ROSTER_UNAVAILABLE"))
+    assert_equal(0, writes)
   end)
 
   it("renders a bounded officer review list inside the real shared window", function()
@@ -372,7 +761,7 @@ describe("Seasonal roster completion UI", function()
     end
     dibs.SeasonalRoster.ListSeasons = function()
       return { { seasonId = "officer-ui", revision = 2, name = "Reviewed season", registrationState = "CLOSED",
-        categories = { "RAIDER" }, lifecycle = { seasonStatus = "REVIEW", registrationStatus = "CLOSED" } } }
+        categories = { "MYTHIC" }, lifecycle = { seasonStatus = "REVIEW", registrationStatus = "CLOSED" } } }
     end
     dibs.SeasonalRoster.GetSeasonIdentityReview = function() return { revision = 2, relationships = {}, mainChanges = {} } end
     dibs.SeasonalRoster.GetOfficerEnrollments = function()
@@ -384,11 +773,146 @@ describe("Seasonal roster completion UI", function()
     dibs.SeasonalRoster.GetSeasonRevisionHistory = function() return {} end
     local window = dibs.OfficerUI.CreateWindow("seasonalRoster")
     window:ActivateRoute("seasonalRoster")
+    window.seasonalRosterTabs:SelectTab("roster")
     assert_equal(20, rowCount)
     assert_equal(3, widths[1].weight)
     assert_true(widths[1].minWidth > 0)
     assert_not_nil(window.seasonalRosterCorrectButton)
     assert_equal("seasonalRoster", window.activeTab)
+  end)
+
+  it("shows localized class and specialization names in the Officer roster and correction form", function()
+    local dibs = load()
+    local enrollment = { enrollmentId = "shaman-enrollment", character = "Player-Realm",
+      classFileName = "SHAMAN", categoryId = "MYTHIC", requestedPath = "CORE_PROGRESSION",
+      status = "PENDING_REVIEW", primarySpec = "264", secondarySpec = "262",
+      roles = { "HEALER", "DAMAGER" }, revision = 2 }
+    dibs.SeasonalRoster.ListSeasons = function()
+      return { { seasonId = "officer-class-ui", revision = 2, name = "Class UI",
+        registrationState = "CLOSED", categories = { "RAIDER" },
+        lifecycle = { seasonStatus = "REVIEW", registrationStatus = "CLOSED" } } }
+    end
+    dibs.SeasonalRoster.GetSeasonIdentityReview = function()
+      return { revision = 2, relationships = {}, mainChanges = {} }
+    end
+    dibs.SeasonalRoster.GetOfficerEnrollments = function() return { enrollment } end
+    dibs.SeasonalRoster.GetSeasonRevisionHistory = function() return {} end
+    local savedPatch
+    dibs.SeasonalRoster.AdminUpdateEnrollment = function(_, _, patch)
+      savedPatch = patch
+      return { ok = true }
+    end
+    local controls = capture(dibs)
+    local window = dibs.OfficerUI.CreateWindow("seasonalRoster")
+    window:ActivateRoute("seasonalRoster")
+    window.seasonalRosterTabs:SelectTab("roster")
+
+    local rosterTable
+    for _, captured in ipairs(controls.tables) do
+      if captured.columns[1] and captured.columns[1].title == dibs.L.SEASONAL_ROSTER_CHARACTER then
+        rosterTable = captured
+        break
+      end
+    end
+    assert_not_nil(rosterTable)
+    local classColumn
+    for index, column in ipairs(rosterTable.columns) do
+      if column.title == dibs.L.SEASONAL_ROSTER_CLASS then classColumn = index; break end
+    end
+    assert_not_nil(classColumn)
+    assert_equal("Shaman", rosterTable.rows[1][classColumn])
+    assert_equal(dibs.L.SEASONAL_ROSTER_PATH_CORE_MYTHIC, rosterTable.rows[1][3])
+    local pathControl = controls.dropdowns[dibs.L.SEASONAL_ROSTER_REQUESTED_PATH]
+    assert_not_nil(pathControl)
+    assert_equal(dibs.L.SEASONAL_ROSTER_PATH_CORE_MYTHIC, pathControl.values.CORE_PROGRESSION)
+    local enrollmentChoice = controls.dropdowns[dibs.L.SEASONAL_ROSTER_EDIT_ENROLLMENT].values[enrollment.enrollmentId]
+    assert_true(enrollmentChoice:find(dibs.L.SEASONAL_ROSTER_PATH_CORE_MYTHIC, 1, true) ~= nil)
+    assert_equal("Restoration", rosterTable.rows[1][5])
+    assert_equal("Elemental", rosterTable.rows[1][6])
+
+    local classControl = controls.dropdowns[dibs.L.SEASONAL_ROSTER_CLASS]
+    assert_not_nil(classControl)
+    assert_equal("Shaman", classControl.values.SHAMAN)
+    local primaryControl = controls.dropdowns[dibs.L.SEASONAL_ROSTER_PRIMARY_SPEC]
+    local secondaryControl = controls.dropdowns[dibs.L.SEASONAL_ROSTER_SECONDARY_SPEC]
+    assert_not_nil(primaryControl)
+    assert_not_nil(secondaryControl)
+    assert_equal("Restoration", primaryControl.values["264"])
+    assert_equal("Elemental", secondaryControl.values["262"])
+
+    controls.edits[dibs.L.SEASONAL_ROSTER_ADMIN_REASON]("Verified specialization")
+    controls.buttons[dibs.L.SEASONAL_ROSTER_SAVE_CORRECTION]()
+    assert_equal("SHAMAN", savedPatch.classFileName)
+    assert_equal("MYTHIC", savedPatch.categoryId)
+    assert_equal("CORE_PROGRESSION", savedPatch.requestedPath)
+    assert_equal("PENDING_REVIEW", savedPatch.status)
+    assert_equal("264", savedPatch.primarySpec)
+    assert_equal("262", savedPatch.secondarySpec)
+  end)
+
+  it("hides new Progression choices for Heroic while retaining a legacy request label", function()
+    local dibs = load()
+    local enrollment = { enrollmentId = "heroic-enrollment", character = "Player-Realm",
+      categoryId = "MYTHIC", requestedPath = "CORE_PROGRESSION", status = "PENDING_REVIEW",
+      primarySpec = "264", roles = { "HEALER" }, revision = 1 }
+    dibs.SeasonalRoster.ListSeasons = function()
+      return { { seasonId = "heroic-path-ui", revision = 1, name = "Heroic",
+        registrationState = "CLOSED", categories = { "MYTHIC", "HEROIC" },
+        lifecycle = { seasonStatus = "REVIEW", registrationStatus = "CLOSED" } } }
+    end
+    dibs.SeasonalRoster.GetSeasonIdentityReview = function()
+      return { revision = 1, relationships = {}, mainChanges = {} }
+    end
+    dibs.SeasonalRoster.GetOfficerEnrollments = function() return { enrollment } end
+    dibs.SeasonalRoster.GetSeasonRevisionHistory = function() return {} end
+    local controls = capture(dibs)
+    local window = dibs.OfficerUI.CreateWindow("seasonalRoster")
+    window:ActivateRoute("seasonalRoster")
+    window.seasonalRosterTabs:SelectTab("roster")
+
+    local pathControl = controls.dropdowns[dibs.L.SEASONAL_ROSTER_REQUESTED_PATH]
+    assert_not_nil(pathControl)
+    assert_equal(dibs.L.SEASONAL_ROSTER_PATH_CORE_MYTHIC, pathControl.values.CORE_PROGRESSION)
+    controls.dropdowns[dibs.L.SEASONAL_ROSTER_CATEGORY].callback("HEROIC")
+    pathControl = controls.dropdowns[dibs.L.SEASONAL_ROSTER_REQUESTED_PATH]
+    assert_nil(pathControl.values.CORE_PROGRESSION)
+    assert_equal("STANDARD", window.seasonalRosterEditRequestedPath)
+    assert_true(hasText(controls.labels, dibs.L.SEASONAL_ROSTER_HEROIC_PATH_RESET))
+
+    enrollment.categoryId, enrollment.requestedPath, enrollment.revision = "HEROIC", "CORE_PROGRESSION", 2
+    window:Refresh()
+    pathControl = controls.dropdowns[dibs.L.SEASONAL_ROSTER_REQUESTED_PATH]
+    assert_equal(dibs.L.SEASONAL_ROSTER_PATH_HEROIC_LEGACY, pathControl.values.CORE_PROGRESSION)
+  end)
+
+  it("separates officer season tasks while preserving selected season and unsaved reason", function()
+    local dibs = load()
+    local configRenders, identityRenders, rosterReads, writes = 0, 0, 0, 0
+    dibs.SeasonalRoster.ListSeasons = function()
+      return { { seasonId = "A", name = "Season A", revision = 2, registrationState = "CLOSED",
+        categories = { "RAIDER" }, lifecycle = { seasonStatus = "REVIEW", registrationStatus = "CLOSED" } } }
+    end
+    dibs.SeasonalRoster.GetSeasonRevisionHistory = function() return {} end
+    dibs.SeasonalRoster.GetOfficerEnrollments = function() rosterReads = rosterReads + 1; return {} end
+    dibs.SeasonalRoster.SetRegistrationState = function() writes = writes + 1 end
+    dibs.OfficerUI.RenderSeasonConfiguration = function() configRenders = configRenders + 1 end
+    dibs.OfficerUI.RenderSeasonIdentity = function() identityRenders = identityRenders + 1 end
+    local window = dibs.OfficerUI.CreateWindow("seasonalRoster")
+    assert_equal("operations", window.seasonalRosterTabs.selected)
+    assert_equal(0, configRenders)
+    assert_equal(0, identityRenders)
+    assert_equal(0, rosterReads)
+    window.seasonalRosterChangeReason = "Draft reason"
+    window.seasonalRosterTabs:SelectTab("configuration")
+    assert_equal(1, configRenders)
+    window.seasonalRosterTabs:SelectTab("identity")
+    assert_equal(1, identityRenders)
+    window.seasonalRosterTabs:SelectTab("roster")
+    assert_equal(1, rosterReads)
+    window.seasonalRosterTabs:SelectTab("history")
+    assert_equal("A", window.seasonalRosterSeasonId)
+    assert_equal("Draft reason", window.seasonalRosterChangeReason)
+    assert_equal(0, writes)
   end)
 
   it("localizes permissions, confirmation and stale revision recovery in both languages", function()
@@ -444,6 +968,28 @@ describe("Seasonal roster completion UI", function()
     assert_equal("approved", review.mainChanges[1].status)
     assert_equal(14 * 86400, review.mainChanges[1].probationEndsAt - review.mainChanges[1].effectiveAt)
     assert_not_nil(review.mainChanges[1].approverId)
+  end)
+
+  it("preserves suspension through the canonical seasonal review with reason and stale guards", function()
+    local dibs = load()
+    require("helpers.configured_addon").foundation(dibs)
+    local created = dibs.SeasonalRoster.CreateSeason({ name = "Suspension review",
+      startAt = dibs.GetTimestamp() + 100, registrationStartAt = dibs.GetTimestamp() }, "suspension-review")
+    assert_true(created.ok, tostring(created.code))
+    local season = dibs.SeasonalRoster.ListSeasons()[1]
+    local controls, view = capture(dibs), frame()
+    dibs.PlayerUI.RenderSeasonIdentity({}, {}, view, season)
+    controls.edits[dibs.L.SEASONAL_ROSTER_ALT_CHARACTER]("Player-Realm")
+    controls.buttons[dibs.L.SEASONAL_ROSTER_DECLARE_ALT]()
+    dibs.OfficerUI.RenderSeasonIdentity({}, {}, view, season)
+    local suspend = assert(controls.buttons[dibs.L.UI_IDENTITY_SUSPEND .. " — Player-Realm"])
+    suspend()
+    assert_equal("pending", dibs.SeasonalRoster.GetSeasonIdentityReview(season.seasonId).relationships[1].status)
+    controls.edits[dibs.L.SEASONAL_ROSTER_REVIEW_REASON]("Explicit suspension")
+    suspend()
+    assert_equal("suspended", dibs.SeasonalRoster.GetSeasonIdentityReview(season.seasonId).relationships[1].status)
+    suspend()
+    assert_equal(dibs.L.SEASONAL_ROSTER_CODE_STALE_REVISION, view.seasonalRosterMessage)
   end)
 
   it("edits draft dates through the real service without activating the season", function()
@@ -739,11 +1285,14 @@ describe("Seasonal roster completion UI", function()
     assert_equal(dibs.L.SEASONAL_ROSTER_SAVE_CATEGORIES_FIRST, window.seasonalRosterMessage)
     season.categories, season.raidDifficulties = { "HEROIC" }, { "HEROIC" }
     window.seasonConfig = nil
-    window:Refresh()
+    window.seasonalRosterTabs:SelectTab("configuration")
     controls.checks[dibs.L.SEASONAL_ROSTER_DIFFICULTY_NORMAL](true)
+    window.seasonalRosterTabs:SelectTab("operations")
     controls.buttons[dibs.L.SEASONAL_ROSTER_OPEN]()
     assert_equal(0, calls)
+    window.seasonalRosterTabs:SelectTab("configuration")
     controls.checks[dibs.L.SEASONAL_ROSTER_DIFFICULTY_NORMAL](false)
+    window.seasonalRosterTabs:SelectTab("operations")
     controls.buttons[dibs.L.SEASONAL_ROSTER_OPEN]()
     assert_equal(1, calls)
   end)
@@ -760,6 +1309,7 @@ describe("Seasonal roster completion UI", function()
     dibs.SeasonalRoster.GetOfficerEnrollments = function() return { enrollment } end
     local controls = capture(dibs)
     local window = dibs.OfficerUI.CreateWindow("seasonalRoster")
+    window.seasonalRosterTabs:SelectTab("configuration")
     assert_nil(window.seasonConfig)
     assert_nil(controls.checks[dibs.L.SEASONAL_ROSTER_DIFFICULTY_MYTHIC])
     assert_not_nil(controls.buttons[(dibs.L.SEASONAL_ROSTER_SHOW_SECTION or "Edit") .. " — "

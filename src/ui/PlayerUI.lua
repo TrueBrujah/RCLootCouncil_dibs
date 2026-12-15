@@ -26,6 +26,25 @@ local function calendarText(key, fallback)
   return type(value) == "string" and value ~= "" and value or fallback
 end
 
+local function getCharacterClassFile(character)
+  local identity = Dibs.Identity
+  local characterKey = identity and identity.CanonicalMemberKey and identity.CanonicalMemberKey(character)
+  local playerName = Dibs.GetPlayerName and Dibs.GetPlayerName()
+  local playerKey = identity and identity.CanonicalMemberKey and identity.CanonicalMemberKey(playerName)
+  if characterKey and characterKey == playerKey and type(UnitClass) == "function" then
+    local _, classFile = UnitClass("player")
+    if type(classFile) == "string" and classFile ~= "" then return string.upper(classFile) end
+  end
+  if identity and identity.ResolveRosterMember then
+    local member = identity.ResolveRosterMember(character)
+    if type(member) == "table" and member.status == "RESOLVED"
+      and type(member.classFileName) == "string" and member.classFileName ~= "" then
+      return string.upper(member.classFileName)
+    end
+  end
+  return nil
+end
+
 local function renderLegacyRaidSchedule(shell, parent, season)
   local ui, labels = Dibs.AceGUI, Dibs.L or {}
   ui.AddHeader(shell, parent, calendarText("SEASON_CALENDAR_LEGACY_TITLE", "Legacy raid nights (read only)"))
@@ -68,11 +87,118 @@ local function renderLegacyRaidSchedule(shell, parent, season)
   end
 end
 
+local function registrationDate(timestamp)
+  if timestamp == nil then return nil, "NOT_SET" end
+  if type(timestamp) ~= "number" or timestamp ~= timestamp or timestamp <= 0 or timestamp == math.huge
+    or type(date) ~= "function" then return nil, "INVALID" end
+  local ok, value = pcall(date, "%Y-%m-%d", timestamp)
+  if not ok or type(value) ~= "string" or not Dibs.RaidCalendar
+    or not Dibs.RaidCalendar.ValidateDate(value) then return nil, "INVALID" end
+  return value
+end
+
+-- Registration boundaries are derived from the selected season only: no calendar
+-- entity, write, grant or synchronization is involved, and nothing is invented.
+function Dibs.PlayerUI.OpenSeasonPage(frame, target, page, officer)
+  if frame.seasonalRosterSeasonId ~= target then
+    frame.seasonalRosterSeasonId = target
+    frame.seasonalRosterEnrollmentId, frame.seasonalRosterFormLoaded = nil, nil
+    frame.seasonalRosterNewCharacter, frame.seasonalRosterCharacter = nil, nil
+    frame.seasonalRosterPrimarySpec, frame.seasonalRosterSecondarySpec = nil, nil
+    frame.seasonalRosterClassFileName, frame.seasonalRosterClassCharacter = nil, nil
+    frame.seasonalRosterRequestedPath, frame.seasonalRosterCategory = nil, nil
+    frame.seasonalRosterRoles, frame.seasonalRosterMessage = {}, nil
+    frame.seasonalRosterPublicPage = 1
+    frame.seasonalRosterDraftLoadedSeasonId = nil
+    frame.seasonalRosterActivationPreview, frame.seasonalRosterReconciliationPreview = nil, nil
+    frame.seasonActivateConfirmed, frame.seasonReconcileConfirmed = false, false
+    frame.seasonalRosterCompleteConfirm, frame.seasonalRosterArchiveConfirm = nil, nil
+  end
+  frame.seasonalRosterPage = page
+  frame.seasonalRosterShowNewSeason = false
+  if officer then frame:ActivateRoute("seasonalRoster") else frame.SelectTab("seasonal-roster") end
+end
+
+local function renderRegistrationPanel(shell, parent, frame, season, officer)
+  local ui, labels = Dibs.AceGUI, Dibs.L or {}
+  ui.AddHeader(shell, parent, calendarText("SEASON_CALENDAR_REGISTRATION_TITLE", "Registration dates"))
+  local lifecycle = type(season.lifecycle) == "table" and season.lifecycle or {}
+  local status = lifecycle.registrationStatus or season.registrationState
+  local statusText = calendarText("SEASON_CALENDAR_UNKNOWN", "Unknown")
+  if type(status) == "string" and status ~= "" then
+    statusText = Dibs.OfficerUI and Dibs.OfficerUI.SeasonalText and Dibs.OfficerUI.SeasonalText(status) or status
+  end
+  ui.AddLabel(shell, parent, string.format(calendarText("SEASON_CALENDAR_REGISTRATION_STATUS",
+    "Registration status: %s"), tostring(statusText)), true)
+  local markers = {}
+  for _, boundary in ipairs({
+    { "START", season.registrationStartAt, "SEASON_CALENDAR_REGISTRATION_OPENS", "Registration opens: %s" },
+    { "END", season.registrationEndAt, "SEASON_CALENDAR_REGISTRATION_CLOSES", "Registration closes: %s" },
+  }) do
+    local value, failure = registrationDate(boundary[2])
+    local shown = value or (failure == "NOT_SET"
+      and calendarText("SEASON_CALENDAR_REGISTRATION_NOT_SET", "Not set")
+      or calendarText("SEASON_CALENDAR_REGISTRATION_INVALID", "Invalid date"))
+    ui.AddLabel(shell, parent, string.format(calendarText(boundary[3], boundary[4]), shown), true)
+    if value then markers[#markers + 1] = { kind = boundary[1], date = value } end
+  end
+  ui.AddLabel(shell, parent, calendarText("SEASON_CALENDAR_REGISTRATION_BASIS",
+    "Dates use this computer's local calendar day, without realm-time conversion."), true)
+  local target = season.seasonId
+  local route = officer and "seasonalRoster" or "seasonal-roster"
+  local available
+  if officer then
+    available = type(frame.ActivateRoute) == "function"
+  elseif type(frame.SelectTab) == "function" and Dibs.PlayerUI.GetNavigation then
+    for _, entry in ipairs(Dibs.PlayerUI.GetNavigation()) do
+      if entry.value == route then available = true; break end
+    end
+  end
+  local function openRegistration()
+    Dibs.PlayerUI.OpenSeasonPage(frame, target, officer and "operations" or "enrollment", officer)
+  end
+  if available then
+    ui.AddButton(shell, parent, officer and calendarText("SEASON_CALENDAR_OPEN_OFFICER_REGISTRATION",
+      "Manage this season's registration") or calendarText("SEASON_CALENDAR_OPEN_PLAYER_REGISTRATION",
+      "Open my registration"), openRegistration, 260)
+  end
+  return markers, available and openRegistration or nil
+end
+
 -- Shared presentation adapter: the calendar service remains the sole source of
 -- records and the protected command boundary remains the sole mutation path.
+local function renderSeasonTexts(shell, parent, season, frame)
+  local ui, labels = Dibs.AceGUI, Dibs.L or {}
+  local notice = frame and frame.seasonPolicyNotice
+  if type(notice) == "table" and notice.seasonId == season.seasonId
+    and type(notice.rulesRevision) == "number" then
+    local text = string.format(labels.SEASONAL_ROSTER_RULES_UPDATED
+      or "Published season rules updated to revision %d.", notice.rulesRevision)
+    if ui.AddLabel(shell, parent, text, true) then frame.seasonPolicyNotice = nil end
+  end
+  if type(ui.AddRichTextViewer) ~= "function" then return end
+  if season.description and season.description ~= "" then
+    ui.AddRichTextViewer(shell, parent,
+      labels.SEASONAL_ROSTER_DESCRIPTION or "Season description", season.description, 600, 100, 500)
+  end
+  if season.raidRules and season.raidRules ~= "" then
+    ui.AddRichTextViewer(shell, parent,
+      (labels.SEASONAL_ROSTER_RULES or "Season raid rules")
+        .. " (" .. string.format(labels.SEASONAL_ROSTER_PUBLISHED_REVISION or "Published revision %d",
+          season.rulesRevision or 1) .. ")",
+      season.raidRules, 600, 160, 8000)
+    ui.AddLabel(shell, parent, labels.SEASONAL_ROSTER_PLAYER_RULES_HELP, true)
+  end
+  if season.promotionPolicy and season.promotionPolicy ~= "" then
+    ui.AddRichTextViewer(shell, parent, labels.SEASONAL_ROSTER_CORE_POLICY or "Guild promotion criteria",
+      season.promotionPolicy, 600, 100, 4000)
+  end
+end
+
 function Dibs.PlayerUI.RenderSeasonCalendar(shell, parent, frame, editable)
   local ui, service, roster = Dibs.AceGUI, Dibs.SeasonCalendar, Dibs.SeasonalRoster
   local labels = Dibs.L or {}
+  local officerRoute = editable == true
   ui.AddHeading(shell, parent, calendarText("SEASON_CALENDAR_TITLE", "Season calendar"))
   if editable then
     ui.AddLabel(shell, parent, calendarText("SEASON_CALENDAR_WRITE_UNAVAILABLE",
@@ -86,10 +212,7 @@ function Dibs.PlayerUI.RenderSeasonCalendar(shell, parent, frame, editable)
   if not editable then localWarning() end
   ui.AddLabel(shell, parent, calendarText("SEASON_CALENDAR_NO_LEDGER",
     "This calendar does not change Dibs balances."), true)
-  if not roster or type(roster.ListSeasons) ~= "function" or not service
-    or type(service.GetChoices) ~= "function" or type(service.ProjectMonth) ~= "function"
-    or not Dibs.SeasonCalendarController or not Dibs.SeasonCalendarView then
-    if editable then localWarning() end
+  if not roster or type(roster.ListSeasons) ~= "function" then
     ui.AddLabel(shell, parent, calendarText("SEASON_CALENDAR_UNAVAILABLE", "Calendar unavailable."), true); return
   end
   local ok, seasons, reason = pcall(roster.ListSeasons)
@@ -119,6 +242,12 @@ function Dibs.PlayerUI.RenderSeasonCalendar(shell, parent, frame, editable)
   end, 300)
   ui.SetValue(dropdown, selected.seasonId)
   initializing = false
+  renderSeasonTexts(shell, parent, selected, frame)
+  local registrationMarkers, openRegistration = renderRegistrationPanel(shell, parent, frame, selected, officerRoute)
+  if not service or type(service.GetChoices) ~= "function" or type(service.ProjectMonth) ~= "function"
+    or not Dibs.SeasonCalendarController or not Dibs.SeasonCalendarView then
+    ui.AddLabel(shell, parent, calendarText("SEASON_CALENDAR_UNAVAILABLE", "Calendar unavailable."), true); return
+  end
   if type(Dibs.GetGuildKey) ~= "function" or type(Dibs.GetPlayerName) ~= "function" then
     renderLegacyRaidSchedule(shell, parent, selected)
     ui.AddLabel(shell, parent, calendarText("SEASON_CALENDAR_UNAVAILABLE", "Calendar unavailable."), true); return
@@ -373,7 +502,8 @@ function Dibs.PlayerUI.RenderSeasonCalendar(shell, parent, frame, editable)
     end)
   end
   local options = { groups = initial and initial.groups or {}, instances = initial and initial.instances or {},
-    getProjection = projection, getEventPage = eventPage, onRefresh = function() frame:Refresh() end }
+    getProjection = projection, getEventPage = eventPage, onRefresh = function() frame:Refresh() end,
+    registrationMarkers = registrationMarkers, onRegistrationDay = openRegistration }
   if not editable and type(service.ProjectMonthPage) == "function" then options.getProjectionPage = projectionPage end
   if editable then
     options.onCreateGroup = function(name) return submit("GROUP", nil, 0, { name = name }) end
@@ -1533,7 +1663,7 @@ function Dibs.PlayerUI.GetHistoryViewModel(playerName, historyFilters, ledgerId,
     page = currentPage,
     pageSize = paged and math.max(1, math.min(50, math.floor(tonumber(pageSize) or 20))) or nil,
     historyFilterError = historyFilterError,
-    empty = { history = #history == 0 and "No history yet." or nil },
+    empty = { history = #history == 0 and (helpText.PLAYER_HISTORY_EMPTY or "No history yet.") or nil },
   }
   if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
     Dibs.UIRenderStats.Record("Player data", "history-view-model", renderStartedAt)
@@ -1892,6 +2022,8 @@ local function renderReviewRequests(shell, parent, frame, summary, options)
   frame.disputeCategoryControl = Dibs.AceGUI.AddDropdown(shell, parent, strings.PLAYER_REPORT_TYPE or "Problem type", categories, function(value)
     frame.disputeCategory = value
   end, math.min(420, fieldWidth))
+  Dibs.AceGUI.AttachHelp(frame.disputeCategoryControl, strings.PLAYER_REPORT_TYPE or "Problem type",
+    strings.PLAYER_REPORT_TYPE_HELP)
   Dibs.AceGUI.SetValue(frame.disputeCategoryControl, frame.disputeCategory)
   frame.disputeTransactionControl = Dibs.AceGUI.AddDropdown(shell, parent,
     strings.PLAYER_REPORT_TRANSACTION or "Related ledger entry (optional)", transactionChoices, function(value)
@@ -1984,7 +2116,8 @@ local function renderReviewRequests(shell, parent, frame, summary, options)
   local requestTableStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin()
   Dibs.AceGUI.AddTable(shell, parent, {
     { title = "Date", width = 120, minWidth = 90, weight = 1, tooltip = helpText.UI_HELP_DATE },
-    { title = strings.PLAYER_REPORT_TYPE or "Problem type", width = 170, minWidth = 110, weight = 2 },
+    { title = strings.PLAYER_REPORT_TYPE or "Problem type", width = 170, minWidth = 110, weight = 2,
+      tooltip = strings.PLAYER_REPORT_TYPE_HELP },
     { title = "Status", width = 120, minWidth = 88, weight = 1, tooltip = helpText.UI_HELP_REQUEST_STATUS },
     { title = "Next step", width = 170, minWidth = 110, weight = 2, tooltip = helpText.UI_HELP_NEXT_STEP },
     { title = "Action", width = 80, minWidth = 70, action = true, tooltip = helpText.UI_HELP_ACTION },
@@ -2259,7 +2392,7 @@ local function createAceWindow()
     -- Views that create and size their own table-page root should be mounted
     -- directly in the host so an extra full-height group cannot distort their
     -- custom viewport anchors.
-    local ownsTablePage = self.playerTab == "vault" or self.playerTab == "preferences"
+    local ownsTablePage = self.playerTab == "history" or self.playerTab == "vault" or self.playerTab == "preferences"
       or self.playerTab == "diagnostics"
     local pageRoot = contentHost
     if not ownsTablePage then
@@ -2271,6 +2404,9 @@ local function createAceWindow()
       if pageRoot.SetLayout then pageRoot:SetLayout("List") end
     end
     self.playerPageHost = pageRoot
+    if self._dibsScrollMemoryRoute ~= self.playerTab then
+      self._dibsScrollMemory, self._dibsScrollMemoryRoute = nil, self.playerTab
+    end
     local tabs = pageRoot
     local layoutBatch = Dibs.AceGUI.BeginLayoutBatch and Dibs.AceGUI.BeginLayoutBatch(pageRoot) or nil
     local function finishLayoutBatch()
@@ -2301,14 +2437,18 @@ local function createAceWindow()
     end
     if self.playerTab == "season-calendar" then
       local page = Dibs.AceGUI.AddScrollableList(shell, tabs, 600) or tabs
+      Dibs.AceGUI.KeepScrollPosition(page, self, "season-calendar")
       Dibs.PlayerUI.RenderSeasonCalendar(shell, page, self, false)
       finishLayoutBatch()
       return
     end
     if self.playerTab == "seasonal-roster" then
       self.seasonalRosterSaveButton, self.seasonalRosterWithdrawButton = nil, nil
+      self.seasonalRosterCharacterInput, self.seasonalRosterPrimaryInput, self.seasonalRosterSecondaryInput = nil, nil, nil
+      self.seasonalRosterRequestedPathInput = nil
+      self.seasonalRosterTabs = nil
       local labels = Dibs.L or {}
-      local page = Dibs.AceGUI.AddScrollableList(shell, tabs, 600) or tabs
+      local page = tabs
       Dibs.AceGUI.AddHeading(shell, page, labels.SEASONAL_ROSTER_TITLE or "Seasonal Raid Roster",
         labels.SEASONAL_ROSTER_PLAYER_HELP or "Enroll your character for an open raid season.")
       local status = Dibs.OperationalPolicy and Dibs.OperationalPolicy.GetModuleStatus
@@ -2352,6 +2492,7 @@ local function createAceWindow()
           self.seasonalRosterEnrollmentId, self.seasonalRosterFormLoaded = nil, nil
           self.seasonalRosterNewCharacter, self.seasonalRosterCharacter = nil, nil
           self.seasonalRosterPrimarySpec, self.seasonalRosterSecondarySpec = nil, nil
+          self.seasonalRosterClassFileName, self.seasonalRosterClassCharacter = nil, nil
           self.seasonalRosterRequestedPath, self.seasonalRosterCategory = nil, nil
           self.seasonalRosterRoles, self.seasonalRosterMessage = {}, nil
           self.seasonalRosterPublicPage = 1
@@ -2381,16 +2522,55 @@ local function createAceWindow()
           .. " — " .. Dibs.OfficerUI.SeasonalText(lifecycle.registrationStatus)
       end
       Dibs.AceGUI.AddLabel(shell, page, registrationMessage, true)
-      if selectedSeason.raidRules and selectedSeason.raidRules ~= "" then
-        Dibs.AceGUI.AddHeader(shell, page, (labels.SEASONAL_ROSTER_RULES or "Season raid rules")
-          .. " (v" .. tostring(selectedSeason.rulesRevision or selectedSeason.revision or 1) .. ")")
-        Dibs.AceGUI.AddLabel(shell, page, selectedSeason.raidRules, true)
+      if self.seasonalRosterMessage and self.seasonalRosterMessage ~= "" then
+        self.seasonalRosterStatus = Dibs.AceGUI.AddLabel(shell, page, self.seasonalRosterMessage, true)
+      else
+        self.seasonalRosterStatus = nil
       end
-      if selectedSeason.promotionPolicy and selectedSeason.promotionPolicy ~= "" then
-        Dibs.AceGUI.AddHeader(shell, page, labels.SEASONAL_ROSTER_CORE_POLICY or "Guild promotion criteria")
-        Dibs.AceGUI.AddLabel(shell, page, selectedSeason.promotionPolicy, true)
+      local category = self.seasonalRosterPage
+      if category ~= "enrollment" and category ~= "characters" and category ~= "roster" then
+        category = "enrollment"
       end
-      Dibs.PlayerUI.RenderSeasonIdentity(shell, page, self, selectedSeason)
+      self.seasonalRosterPage = category
+      local categoryTabs = Dibs.AceGUI.AddTabs(shell, {
+        { text = labels.UI_TAB_ENROLLMENT or "Enrollment", value = "enrollment",
+          description = labels.UI_TAB_ENROLLMENT_HELP or "Review and manage your enrollment." },
+        { text = labels.UI_TAB_MY_CHARACTERS or "My Characters", value = "characters",
+          description = labels.UI_TAB_MY_CHARACTERS_HELP or "Review your character relationships." },
+        { text = labels.UI_TAB_GUILD_ROSTER or "Guild Roster", value = "roster",
+          description = labels.UI_TAB_GUILD_ROSTER_HELP or "Browse the public seasonal roster." },
+      }, function(value)
+        if value ~= self.seasonalRosterPage then
+          self.seasonalRosterPage = value
+          self:Refresh()
+        end
+      end, tabs, category)
+      if not categoryTabs then
+        Dibs.AceGUI.AddLabel(shell, tabs, labels.SEASONAL_ROSTER_UNAVAILABLE or "Seasonal roster unavailable.", true)
+        finishLayoutBatch()
+        return
+      end
+      self.seasonalRosterTabs = categoryTabs
+      page = Dibs.AceGUI.AddScrollableList(shell, categoryTabs, 600, 190) or categoryTabs
+      Dibs.AceGUI.KeepScrollPosition(page, self,
+        "seasonal-roster|" .. tostring(selectedSeason.seasonId) .. "|" .. category)
+      if category == "characters" then
+        Dibs.PlayerUI.RenderSeasonIdentity(shell, page, self, selectedSeason)
+        finishLayoutBatch()
+        return
+      end
+      local categories = {}
+      for _, entry in ipairs(selectedSeason.categories or {}) do categories[entry] = entry end
+      for _, entry in ipairs(selectedSeason.categoryCatalog or {}) do
+        if categories[entry.id] then categories[entry.id] = entry.name or entry.id end
+      end
+      local requestedPaths = {
+        STANDARD = categories.RAIDER or labels.SEASONAL_ROSTER_PATH_STANDARD or "Standard",
+        CORE_PROGRESSION = categories.CORE_RAIDER or labels.SEASONAL_ROSTER_PATH_CORE or "Progression",
+        CASUAL = labels.SEASONAL_ROSTER_PATH_CASUAL or "Casual",
+      }
+      if category == "enrollment" then
+      renderSeasonTexts(shell, page, selectedSeason, self)
       local ownEnrollments = Dibs.SeasonalRoster.GetOwnEnrollments(selectedSeason.seasonId) or {}
       local enrollmentValues = { __NEW__ = labels.SEASONAL_ROSTER_NEW_CHARACTER or "Add another character" }
       for _, ownEnrollment in ipairs(ownEnrollments) do
@@ -2419,17 +2599,13 @@ local function createAceWindow()
           self.seasonalRosterCharacter = nil
           self.seasonalRosterPrimarySpec = nil
           self.seasonalRosterSecondarySpec = nil
+          self.seasonalRosterClassFileName, self.seasonalRosterClassCharacter = nil, nil
           self.seasonalRosterCategory = nil
           self.seasonalRosterRequestedPath = nil
           self.seasonalRosterRoles = nil
           self:Refresh()
         end, 280)
       Dibs.AceGUI.SetValue(enrollmentSelector, enrollment and enrollment.enrollmentId or "__NEW__")
-      local categories = {}
-      for _, category in ipairs(selectedSeason.categories or {}) do categories[category] = category end
-      for _, category in ipairs(selectedSeason.categoryCatalog or {}) do
-        if categories[category.id] then categories[category.id] = category.name or category.id end
-      end
       local canEdit = lifecycle.registrationStatus == "OPEN" and lifecycle.readOnly ~= true
       self.seasonalRosterCharacter = self.seasonalRosterCharacter or (enrollment and enrollment.character)
         or (Dibs.GetPlayerName and Dibs.GetPlayerName() or "")
@@ -2437,6 +2613,18 @@ local function createAceWindow()
       self.seasonalRosterSecondarySpec = self.seasonalRosterSecondarySpec or (enrollment and enrollment.secondarySpec) or ""
       self.seasonalRosterCategory = self.seasonalRosterCategory or (enrollment and enrollment.categoryId)
         or (categories.RAIDER and "RAIDER") or (selectedSeason.categories or {})[1]
+      if self.seasonalRosterCategory == "HEROIC" then
+        requestedPaths.CORE_PROGRESSION = nil
+        if enrollment and enrollment.categoryId == "HEROIC"
+          and enrollment.requestedPath == "CORE_PROGRESSION" then
+          requestedPaths.CORE_PROGRESSION = labels.SEASONAL_ROSTER_PATH_HEROIC_LEGACY
+            or "Progression (existing request)"
+        end
+      end
+      if self.seasonalRosterCategory == "MYTHIC" then
+        requestedPaths.CORE_PROGRESSION = categories.CORE_RAIDER
+          or labels.SEASONAL_ROSTER_PATH_CORE_MYTHIC or "Core Raider (request)"
+      end
       self.seasonalRosterRequestedPath = self.seasonalRosterRequestedPath
         or (enrollment and enrollment.requestedPath) or "STANDARD"
       local selectedCategory
@@ -2453,8 +2641,79 @@ local function createAceWindow()
       end
       self.seasonalRosterFormLoaded = true
       local roleControls = {}
+      local classValues, classIds = Dibs.SeasonalRosterUI.GetClasses()
+      local detectedClassFile = getCharacterClassFile(self.seasonalRosterCharacter)
+      local classFileName = detectedClassFile
+      if not classFileName and self.seasonalRosterClassCharacter == self.seasonalRosterCharacter then
+        classFileName = self.seasonalRosterClassFileName
+      end
+      classFileName = classFileName or (enrollment and enrollment.classFileName)
+      if classFileName and not classIds[classFileName] then classFileName = nil end
+      self.seasonalRosterClassFileName = classFileName
+      self.seasonalRosterClassCharacter = self.seasonalRosterCharacter
+      local function reconcileClassChoices(selectedClassFile)
+        local classId = classIds[selectedClassFile]
+        local _, rolesBySpec = Dibs.SeasonalRosterUI.GetSpecializations(classId)
+        local available = {}
+        for _, role in pairs(rolesBySpec) do available[role] = true end
+        local changed = false
+        for role, checked in pairs(self.seasonalRosterRoles) do
+          if checked and not available[role] then
+            self.seasonalRosterRoles[role] = nil
+            changed = true
+          end
+        end
+        local choices = Dibs.SeasonalRosterUI.GetSpecializations(classId, self.seasonalRosterRoles)
+        if self.seasonalRosterPrimarySpec ~= "" and not choices[self.seasonalRosterPrimarySpec] then
+          self.seasonalRosterPrimarySpec = ""
+          changed = true
+        end
+        if self.seasonalRosterSecondarySpec ~= "" and not choices[self.seasonalRosterSecondarySpec] then
+          self.seasonalRosterSecondarySpec = ""
+          changed = true
+        end
+        if changed then
+          self.seasonalRosterMessage = labels.SEASONAL_ROSTER_SPEC_CHOICES_CHANGED
+            or "Role or class changes removed an incompatible specialization. Choose a compatible primary specialization."
+        end
+        return choices, available, changed
+      end
+      local primaryValues, availableRoles, choicesChanged = reconcileClassChoices(classFileName)
+      local classInput
+      if next(classValues) then
+        classInput = Dibs.AceGUI.AddDropdown(shell, page,
+          labels.SEASONAL_ROSTER_CLASS or "Class", classValues, function(value)
+            self.seasonalRosterClassFileName = value == "__NONE__" and nil or value
+            self.seasonalRosterClassCharacter = self.seasonalRosterCharacter
+            primaryValues, availableRoles, choicesChanged = reconcileClassChoices(value)
+            self:Refresh()
+          end, 280)
+        Dibs.AceGUI.SetValue(classInput, classFileName or "__NONE__")
+        if not canEdit or detectedClassFile then Dibs.AceGUI.SetDisabled(classInput, true) end
+        Dibs.AceGUI.AddLabel(shell, page,
+          labels.SEASONAL_ROSTER_CLASS_SELECT_HELP or "Select your class to see its specializations and roles.", true)
+      else
+        Dibs.AceGUI.AddLabel(shell, page,
+          labels.SEASONAL_ROSTER_CLASS_UNAVAILABLE or "WoW could not identify this character's class.", true)
+      end
+      if choicesChanged then
+        Dibs.AceGUI.AddLabel(shell, page, self.seasonalRosterMessage, true)
+      end
       self.seasonalRosterCharacterInput = Dibs.AceGUI.AddEditBox(shell, page,
-        labels.SEASONAL_ROSTER_CHARACTER or "Character (Name-Realm)", function(value) self.seasonalRosterCharacter = value or "" end, 280)
+        labels.SEASONAL_ROSTER_CHARACTER or "Character (Name-Realm)", function(value)
+          self.seasonalRosterCharacter = value or ""
+          local resolvedClassFile = getCharacterClassFile(self.seasonalRosterCharacter)
+          self.seasonalRosterClassFileName = resolvedClassFile
+          self.seasonalRosterClassCharacter = self.seasonalRosterCharacter
+          if classInput and resolvedClassFile and classIds[resolvedClassFile] then
+            Dibs.AceGUI.SetValue(classInput, resolvedClassFile)
+            Dibs.AceGUI.SetDisabled(classInput, not canEdit)
+          elseif classInput then
+            self.seasonalRosterClassFileName = nil
+            Dibs.AceGUI.SetValue(classInput, "__NONE__")
+            Dibs.AceGUI.SetDisabled(classInput, not canEdit)
+          end
+        end, 280)
       setControlText(self.seasonalRosterCharacterInput, self.seasonalRosterCharacter)
       local unifiedCategories = #(selectedSeason.categories or {}) > 1
         and #(selectedSeason.categories or {}) == #(selectedSeason.raidDifficulties or {})
@@ -2468,6 +2727,12 @@ local function createAceWindow()
       if canEdit and unifiedCategories then
         local categoryInput = Dibs.AceGUI.AddDropdown(shell, page,
           labels.SEASONAL_ROSTER_CATEGORY or "Raid category", categories, function(value)
+            if value == "HEROIC" and value ~= self.seasonalRosterCategory
+              and self.seasonalRosterRequestedPath == "CORE_PROGRESSION" then
+              self.seasonalRosterRequestedPath = "STANDARD"
+              self.seasonalRosterMessage = labels.SEASONAL_ROSTER_HEROIC_PATH_RESET
+                or "Progression is not offered for Heroic; the unsaved request was changed to the standard path."
+            end
             self.seasonalRosterCategory = value
             self:Refresh()
           end, 280)
@@ -2484,43 +2749,74 @@ local function createAceWindow()
           (labels.SEASONAL_ROSTER_CATEGORY_EXPLANATION or "Status explanation") .. ": "
             .. selectedCategory.description, true)
       end
-      local requestedPaths = {
-        STANDARD = categories.RAIDER or labels.SEASONAL_ROSTER_PATH_STANDARD or "Standard",
-        CORE_PROGRESSION = categories.CORE_RAIDER or labels.SEASONAL_ROSTER_PATH_CORE or "Progression",
-        CASUAL = labels.SEASONAL_ROSTER_PATH_CASUAL or "Casual",
-      }
       self.seasonalRosterRequestedPathInput = Dibs.AceGUI.AddDropdown(shell, page,
         labels.SEASONAL_ROSTER_REQUESTED_PATH or "Requested raid path", requestedPaths, function(value)
           self.seasonalRosterRequestedPath = value
+          self:Refresh()
         end, 320)
       Dibs.AceGUI.SetValue(self.seasonalRosterRequestedPathInput, self.seasonalRosterRequestedPath)
       Dibs.AceGUI.AddLabel(shell, page, labels.SEASONAL_ROSTER_PATH_HELP
         or "Your requested path is reviewed by the guild; it does not grant a seasonal status.", true)
-      self.seasonalRosterPrimaryInput = Dibs.AceGUI.AddEditBox(shell, page,
-        labels.SEASONAL_ROSTER_PRIMARY_SPEC or "Primary specialization ID", function(value) self.seasonalRosterPrimarySpec = value or "" end, 280)
-      setControlText(self.seasonalRosterPrimaryInput, self.seasonalRosterPrimarySpec)
-      self.seasonalRosterSecondaryInput = Dibs.AceGUI.AddEditBox(shell, page,
-        labels.SEASONAL_ROSTER_SECONDARY_SPEC or "Secondary specialization ID (optional)", function(value) self.seasonalRosterSecondarySpec = value or "" end, 280)
-      setControlText(self.seasonalRosterSecondaryInput, self.seasonalRosterSecondarySpec)
+      if self.seasonalRosterCategory == "MYTHIC" or self.seasonalRosterRequestedPath == "CORE_PROGRESSION" then
+        Dibs.AceGUI.AddLabel(shell, page, labels.SEASONAL_ROSTER_CORE_REQUEST_HELP
+          or "Core Raider is earned, not self-assigned. Only the GM or Officers approve promotion using this season's published criteria. Requesting this path does not promote you or change your Dibs.", true)
+        if not (selectedSeason.promotionPolicy or ""):match("%S") then
+          Dibs.AceGUI.AddLabel(shell, page, labels.SEASONAL_ROSTER_CORE_CRITERIA_MISSING
+            or "Promotion criteria have not been published. Ask a GM or Officer; no automatic attendance threshold is assumed.", true)
+        end
+      end
+      local primaryOptions = { __NONE__ = labels.SEASONAL_ROSTER_SELECT_PRIMARY_SPEC or "Select a primary specialization" }
+      local secondaryOptions = { __NONE__ = labels.SEASONAL_ROSTER_NO_SECONDARY_SPEC or "No secondary specialization" }
+      for id, name in pairs(primaryValues) do
+        primaryOptions[id], secondaryOptions[id] = name, name
+      end
+      self.seasonalRosterPrimaryInput = Dibs.AceGUI.AddDropdown(shell, page,
+        labels.SEASONAL_ROSTER_PRIMARY_SPEC or "Primary specialization", primaryOptions, function(value)
+          self.seasonalRosterPrimarySpec = value == "__NONE__" and "" or value
+        end, 280)
+      Dibs.AceGUI.SetValue(self.seasonalRosterPrimaryInput,
+        self.seasonalRosterPrimarySpec ~= "" and self.seasonalRosterPrimarySpec or "__NONE__")
+      self.seasonalRosterSecondaryInput = Dibs.AceGUI.AddDropdown(shell, page,
+        labels.SEASONAL_ROSTER_SECONDARY_SPEC or "Secondary specialization (optional)", secondaryOptions, function(value)
+          self.seasonalRosterSecondarySpec = value == "__NONE__" and "" or value
+        end, 280)
+      Dibs.AceGUI.SetValue(self.seasonalRosterSecondaryInput,
+        self.seasonalRosterSecondarySpec ~= "" and self.seasonalRosterSecondarySpec or "__NONE__")
       Dibs.AceGUI.AddLabel(shell, page, labels.SEASONAL_ROSTER_ROLES or "Available raid roles", true)
       for _, role in ipairs({ "TANK", "HEALER", "DAMAGER" }) do
-        roleControls[#roleControls + 1] = Dibs.AceGUI.AddCheckBox(shell, page, labels["SEASONAL_ROSTER_ROLE_" .. role] or role,
-          self.seasonalRosterRoles[role] == true, function(value)
-            self.seasonalRosterRoles[role] = value == true
-          end, 180)
+        if availableRoles[role] then
+          roleControls[#roleControls + 1] = Dibs.AceGUI.AddCheckBox(shell, page,
+            labels["SEASONAL_ROSTER_ROLE_" .. role] or role,
+            self.seasonalRosterRoles[role] == true, function(value)
+              self.seasonalRosterRoles[role] = value == true
+              primaryValues, availableRoles, choicesChanged = reconcileClassChoices(self.seasonalRosterClassFileName)
+              self:Refresh()
+            end, 180)
+        end
       end
-      self.seasonalRosterStatus = Dibs.AceGUI.AddLabel(shell, page, self.seasonalRosterMessage or "", true)
       if canEdit then
         Dibs.AceGUI.SetDisabled(self.seasonalRosterCharacterInput, false)
         Dibs.AceGUI.SetDisabled(self.seasonalRosterPrimaryInput, false)
         Dibs.AceGUI.SetDisabled(self.seasonalRosterSecondaryInput, false)
         self.seasonalRosterSaveButton = Dibs.AceGUI.AddButton(shell, page, labels.SEASONAL_ROSTER_SAVE_ENROLLMENT or "Save enrollment", function()
+          local currentClassFile = getCharacterClassFile(self.seasonalRosterCharacter)
+          if not currentClassFile and self.seasonalRosterClassCharacter == self.seasonalRosterCharacter then
+            currentClassFile = self.seasonalRosterClassFileName
+          end
+          local currentPrimaryValues = Dibs.SeasonalRosterUI.GetSpecializations(classIds[currentClassFile], self.seasonalRosterRoles or {})
+          if not currentClassFile or not currentPrimaryValues[self.seasonalRosterPrimarySpec] then
+            self.seasonalRosterMessage = labels.SEASONAL_ROSTER_PRIMARY_SPEC_REQUIRED
+              or "Choose a primary specialization compatible with the selected roles before saving."
+            self:Refresh()
+            return
+          end
           local roles = {}
           for role, checked in pairs(self.seasonalRosterRoles or {}) do if checked then roles[#roles + 1] = role end end
           table.sort(roles)
           local result = Dibs.SeasonalRoster.UpsertOwnEnrollment(selectedSeason.seasonId, {
             enrollmentId = enrollment and enrollment.enrollmentId or nil,
-            character = self.seasonalRosterCharacter, categoryId = self.seasonalRosterCategory,
+            character = self.seasonalRosterCharacter, classFileName = currentClassFile,
+            categoryId = self.seasonalRosterCategory,
             requestedPath = self.seasonalRosterRequestedPath,
             primarySpec = self.seasonalRosterPrimarySpec, secondarySpec = self.seasonalRosterSecondarySpec ~= ""
               and self.seasonalRosterSecondarySpec or nil, roles = roles,
@@ -2550,6 +2846,9 @@ local function createAceWindow()
         Dibs.AceGUI.SetDisabled(self.seasonalRosterSecondaryInput, true)
         for _, control in ipairs(roleControls) do Dibs.AceGUI.SetDisabled(control, true) end
       end
+      finishLayoutBatch()
+      return
+      end
       Dibs.AceGUI.AddHeader(shell, page, labels.SEASONAL_ROSTER_PUBLIC_TITLE or "Registered raid roster",
         labels.SEASONAL_ROSTER_PUBLIC_HELP or "This list shows active public enrollment choices only.")
       local searchInput = Dibs.AceGUI.AddEditBox(shell, page, labels.SEASONAL_ROSTER_SEARCH or "Search character",
@@ -2561,7 +2860,8 @@ local function createAceWindow()
         labels.SEASONAL_ROSTER_CATEGORY_FILTER or "Category filter", categoryFilters, function(value)
           self.seasonalRosterCategoryFilterDraft = value
         end, 250)
-      Dibs.AceGUI.SetValue(categoryFilter, self.seasonalRosterCategoryFilter or "ALL")
+      Dibs.AceGUI.SetValue(categoryFilter, self.seasonalRosterCategoryFilterDraft
+        or self.seasonalRosterCategoryFilter or "ALL")
       local sortOptions = {
         character = labels.SEASONAL_ROSTER_SORT_CHARACTER or "Character",
         category = labels.SEASONAL_ROSTER_SORT_CATEGORY or "Category",
@@ -2572,7 +2872,7 @@ local function createAceWindow()
         labels.SEASONAL_ROSTER_SORT or "Sort by", sortOptions, function(value)
           self.seasonalRosterSortDraft = value
         end, 180)
-      Dibs.AceGUI.SetValue(sortControl, sortBy)
+      Dibs.AceGUI.SetValue(sortControl, self.seasonalRosterSortDraft or sortBy)
       Dibs.AceGUI.AddButton(shell, page, labels.SEASONAL_ROSTER_APPLY_FILTERS or "Apply filters", function()
         self.seasonalRosterSearch = self.seasonalRosterSearchDraft or ""
         self.seasonalRosterCategoryFilter = self.seasonalRosterCategoryFilterDraft or self.seasonalRosterCategoryFilter or "ALL"
@@ -2597,27 +2897,31 @@ local function createAceWindow()
           Dibs.AceGUI.AddLabel(shell, page, labels.SEASONAL_ROSTER_SYNC_CURRENT
             or "Guild sync is current.", true)
         end
+        local classNames = Dibs.SeasonalRosterUI.GetClasses()
         local rows = {}
         for _, entry in ipairs(projection.rows) do
+          local classFileName = type(entry.classFileName) == "string" and string.upper(entry.classFileName) or nil
           rows[#rows + 1] = { entry.character, requestedPaths[entry.requestedPath] or entry.requestedPath,
             entry.categoryName or categories[entry.categoryId] or entry.categoryId, entry.primarySpec,
             entry.secondarySpec or "—", table.concat(entry.roles or {}, ", "),
-            entry.className or (labels.SEASONAL_ROSTER_UNKNOWN or "Unknown"),
+            classFileName and classNames[classFileName] or entry.className or (labels.SEASONAL_ROSTER_UNKNOWN or "Unknown"),
             entry.armorType or (labels.SEASONAL_ROSTER_UNKNOWN or "Unknown") }
         end
         Dibs.AceGUI.AddLabel(shell, page, string.format(labels.SEASONAL_ROSTER_RESULT_COUNT or "%d registered character(s)", projection.total), true)
-        local function countSummary(counts)
+        local function countSummary(counts, displayNames)
           local keys = {}
           for key in pairs(counts or {}) do keys[#keys + 1] = key end
           table.sort(keys)
           local values = {}
-          for _, key in ipairs(keys) do values[#values + 1] = key .. ": " .. tostring(counts[key]) end
+          for _, key in ipairs(keys) do
+            values[#values + 1] = (displayNames and displayNames[key] or key) .. ": " .. tostring(counts[key])
+          end
           return #values > 0 and table.concat(values, ", ") or "—"
         end
         Dibs.AceGUI.AddLabel(shell, page, (labels.SEASONAL_ROSTER_COMPOSITION or "Composition") .. ": "
           .. tostring(projection.uniquePlayers or 0) .. " | "
           .. (labels.SEASONAL_ROSTER_ROLES or "Roles") .. ": " .. countSummary(projection.roles) .. " | "
-          .. (labels.SEASONAL_ROSTER_CLASS or "Class") .. ": " .. countSummary(projection.classes) .. " | "
+          .. (labels.SEASONAL_ROSTER_CLASS or "Class") .. ": " .. countSummary(projection.classes, classNames) .. " | "
           .. (labels.SEASONAL_ROSTER_ARMOR or "Armor") .. ": " .. countSummary(projection.armor) .. " | "
           .. (labels.SEASONAL_ROSTER_CATEGORY or "Category") .. ": " .. countSummary(projection.categories), true)
         Dibs.AceGUI.AddLabel(shell, page, labels.SEASONAL_ROSTER_COMPOSITION_HELP or
@@ -2921,7 +3225,9 @@ local function createAceWindow()
         end
         if not inRaid and type(_G.UnitName) == "function" then
           for index = 1, 4 do
-            local name = trimText(_G.UnitName("party" .. index))
+            local unitName = _G.UnitName("party" .. index)
+            if type(_G.issecretvalue) == "function" and _G.issecretvalue(unitName) then return nil end
+            local name = trimText(unitName)
             if name ~= "" and playerKey(name) == member.key then return true end
           end
           if type(_G.GetNumSubgroupMembers) == "function" then return false end
@@ -3070,39 +3376,50 @@ local function createAceWindow()
         includeHistory = false, pagePreDibHistory = self.myDibsPastPage or 1,
         pageActivePreDibs = self.myDibsActivePage or 1,
         pageWonPreDibs = self.myDibsWonPage or 1,
-        includeEligibility = self.playerTab == "my-dibs" and self.eligibilityExpanded == true,
+        includeEligibility = self.playerTab == "my-dibs" and self.myDibsPage == "characters",
       })
     if self.playerTab == "history" then
-      Dibs.AceGUI.AddHeading(shell, tabs, helpText.PLAYER_NAV_HISTORY or "History", helpText.PLAYER_HISTORY_OPEN_HINT
+      local page = Dibs.AceGUI.AddTablePage(shell, tabs, {
+        footer = true, boundsFrame = tabs.content or tabs.frame,
+      })
+      if not page then finishLayoutBatch(); return end
+      self.historyTablePage = page
+      Dibs.AceGUI.AddHeading(shell, page.header, helpText.PLAYER_NAV_HISTORY or "History", helpText.PLAYER_HISTORY_OPEN_HINT
         or "Your Dibs activity for the current season. Click an entry to view details or report a problem.")
-      addActiveLedgerToolbar(tabs)
-      addHistoryFilterControls(shell, tabs, self, "historyFilters", "history", playerContentWidthHint())
-      if view.historyFilterError then Dibs.AceGUI.AddLabel(shell, tabs, view.historyFilterError, true) end
+      addActiveLedgerToolbar(page.header)
+      addHistoryFilterControls(shell, page.header, self, "historyFilters", "history", playerContentWidthHint())
+      if view.historyFilterError then Dibs.AceGUI.AddLabel(shell, page.header, view.historyFilterError, true) end
       local historyRows = {}
       for _, entry in ipairs(view.history or {}) do
         historyRows[#historyRows + 1] = { entry.date, entry.item, entry.action, entry.result, entry.balanceImpact, entry = entry }
       end
-      local visibleHistoryRows, historyPage, historyPages
+      local visibleHistoryRows, historyPage
       if view.paged then
         visibleHistoryRows = historyRows
         historyPage = view.page or 1
-        historyPages = math.max(1, math.ceil((tonumber(view.total) or 0) / historyPageSize))
         self.historyPage = historyPage
       else
-        visibleHistoryRows, historyPage, historyPages = playerPageSlice(self, "historyPage", historyRows, historyPageSize)
+        visibleHistoryRows, historyPage = playerPageSlice(self, "historyPage", historyRows, historyPageSize)
       end
       local function openHistoryDetail(row)
         if not row or not row.entry then return end
         self.historyDetail = row.entry
         self:Refresh()
       end
-      Dibs.AceGUI.AddTable(shell, tabs, {
-        { title = "Date", width = 145, minWidth = 100, weight = 1 },
-        { title = "Item", width = 220, minWidth = 140, weight = 2 },
-        { title = "Action", width = 130, minWidth = 95, weight = 1 },
-        { title = "Result", width = 190, minWidth = 120, weight = 2 },
-        { title = "Balance", width = 90, minWidth = 70, weight = 1 },
+      self.historyTable = Dibs.AceGUI.AddTable(shell, page.scroll, {
+        { title = helpText.PLAYER_HISTORY_DATE or "Date", width = 145, minWidth = 60, weight = 1,
+          wrap = true, tooltip = helpText.UI_HELP_DATE },
+        { title = helpText.PLAYER_HISTORY_ITEM or "Item", width = 220, minWidth = 70, weight = 2,
+          wrap = true, tooltip = helpText.UI_HELP_ITEM },
+        { title = helpText.PLAYER_HISTORY_ACTION or "Action", width = 130, minWidth = 50, weight = 1,
+          wrap = true, tooltip = helpText.PLAYER_HISTORY_ACTION_HELP },
+        { title = helpText.PLAYER_HISTORY_RESULT or "Result", width = 190, minWidth = 70, weight = 2,
+          wrap = true, tooltip = helpText.PLAYER_HISTORY_RESULT_HELP },
+        { title = helpText.PLAYER_HISTORY_BALANCE or "Balance impact", width = 90, minWidth = 42, weight = 1,
+          wrap = true, tooltip = helpText.PLAYER_HISTORY_BALANCE_HELP },
       }, visibleHistoryRows, 300, nil, {
+        noScrolling = true,
+        headerParent = page.columnHeader,
         onRowClick = openHistoryDetail,
         allowTableSort = false,
         flatBackground = true,
@@ -3113,6 +3430,7 @@ local function createAceWindow()
         hideScrollbarWhenFits = true,
         emptyText = view.historyFilterError or (hasActiveHistoryFilters(self.historyFilters)
           and helpText.HISTORY_FILTER_NO_RESULTS or view.empty.history),
+        cellTooltip = function(row, column) return tostring(row[column] or "") end,
         contextMenu = function(row)
           if not row.entry then return nil end
           return {
@@ -3123,16 +3441,27 @@ local function createAceWindow()
           }
         end,
       })
-      addPlayerPager(shell, tabs, self, "historyPage", historyPage, historyPages, "History %d / %d")
+      local pagination = Dibs.AceGUI.AddPaginationFooter(shell, page, {
+        showPageSize = false,
+        onPrevious = function() self.historyPage = math.max(1, self.historyPage - 1); self:Refresh() end,
+        onNext = function() self.historyPage = self.historyPage + 1; self:Refresh() end,
+      })
+      if pagination then
+        pagination.UpdateState(historyPage, view.paged and view.total or #historyRows, historyPageSize)
+      end
       if self.historyDetail then
         local detail = self.historyDetail
-        self.historyDetailTitle = Dibs.AceGUI.AddHeading(shell, tabs, "History details", detail.item)
-        Dibs.AceGUI.AddLabel(shell, tabs, "Item: " .. tostring(detail.item or "Unknown item"), true)
-        Dibs.AceGUI.AddLabel(shell, tabs, "Date: " .. tostring(detail.date or "Unknown"), true)
-        Dibs.AceGUI.AddLabel(shell, tabs, "Action: " .. tostring(detail.action or "Unknown"), true)
-        Dibs.AceGUI.AddLabel(shell, tabs, "Result: " .. tostring(detail.result or "Unknown"), true)
-        Dibs.AceGUI.AddLabel(shell, tabs, "Balance impact: " .. tostring(detail.balanceImpact or 0), true)
-        self.historyReportButton = Dibs.AceGUI.AddButton(shell, tabs,
+        self.historyDetailTitle = Dibs.AceGUI.AddHeading(shell, page.header, helpText.PLAYER_HISTORY_DETAILS or "History details", detail.item)
+        for _, field in ipairs({
+          { helpText.PLAYER_HISTORY_ITEM or "Item", detail.item },
+          { helpText.PLAYER_HISTORY_DATE or "Date", detail.date },
+          { helpText.PLAYER_HISTORY_ACTION or "Action", detail.action },
+          { helpText.PLAYER_HISTORY_RESULT or "Result", detail.result },
+          { helpText.PLAYER_HISTORY_BALANCE or "Balance impact", detail.balanceImpact or 0 },
+        }) do
+          Dibs.AceGUI.AddLabel(shell, page.header, field[1] .. ": " .. tostring(field[2] or "—"), true)
+        end
+        self.historyReportButton = Dibs.AceGUI.AddButton(shell, page.header,
           helpText.PLAYER_REPORT_FROM_HISTORY or "Report a problem with this entry", function()
             self.disputeTransactionId = tostring(detail.transactionId or "")
             self.selectedDisputeRequestId = nil
@@ -3143,7 +3472,7 @@ local function createAceWindow()
             self.historyReportButton = nil
             self.SelectTab("requests")
           end, 260)
-        self.historyDetailCloseButton = Dibs.AceGUI.AddButton(shell, tabs, "Close details", function()
+        self.historyDetailCloseButton = Dibs.AceGUI.AddButton(shell, page.header, helpText.PLAYER_REQUEST_CLOSE_DETAILS or "Close details", function()
           self.historyDetail = nil
           self.historyDetailTitle = nil
           self.historyDetailCloseButton = nil
@@ -3151,6 +3480,7 @@ local function createAceWindow()
           self:Refresh()
         end, 130)
       end
+      page.UpdateViewportHeight()
       finishLayoutBatch()
       return
     end
@@ -3222,6 +3552,72 @@ local function createAceWindow()
       end
     end
     Dibs.AceGUI.AddHeader(shell, tabs, view.status.label, view.status.explanation)
+    local seasonId = view.season and view.season.id
+    local sharedCharacters
+    for _, entry in ipairs(view.navigation or {}) do
+      if entry.value == "seasonal-roster" and Dibs.SeasonalRoster and Dibs.SeasonalRoster.GetSeasonLifecycle
+        and Dibs.OperationalPolicy and Dibs.OperationalPolicy.IsModuleEnabled("seasonalRoster") then
+        sharedCharacters = Dibs.SeasonalRoster.GetSeasonLifecycle(seasonId)
+        break
+      end
+    end
+    local category = self.myDibsPage
+    if category ~= "summary" and category ~= "predibs" and category ~= "characters" then
+      category = "summary"
+    end
+    if sharedCharacters and category == "characters" then category = "summary" end
+    self.myDibsPage = category
+    local categories = {
+      { text = helpText.UI_TAB_SUMMARY or "Summary", value = "summary",
+        description = helpText.UI_TAB_SUMMARY_HELP or "Review your season and Dib balance." },
+      { text = helpText.UI_TAB_PRE_DIBS or "Pre-Dibs", value = "predibs",
+        description = helpText.UI_TAB_PRE_DIBS_HELP or "Review your Pre-Dibs and their status." },
+    }
+    if not sharedCharacters then
+      categories[#categories + 1] = { text = helpText.UI_TAB_CHARACTERS or "Characters", value = "characters",
+        description = helpText.UI_TAB_CHARACTERS_HELP or "Review and manage your character information." }
+    end
+    local categoryTabs = Dibs.AceGUI.AddTabs(shell, categories, function(value)
+      if value ~= self.myDibsPage then
+        self.myDibsPage = value
+        self:Refresh()
+      end
+    end, tabs, category)
+    if not categoryTabs then
+      Dibs.AceGUI.AddLabel(shell, tabs, helpText.UI_TAB_UNAVAILABLE or "Categories unavailable.", true)
+      finishLayoutBatch()
+      return
+    end
+    self.myDibsTabs = categoryTabs
+    tabs = Dibs.AceGUI.AddScrollableList(shell, categoryTabs, 600, 320) or categoryTabs
+    if sharedCharacters then
+      Dibs.AceGUI.AddLabel(shell, tabs, helpText.UI_IDENTITY_SHARED_HELP, true)
+      Dibs.AceGUI.AddButton(shell, tabs, helpText.UI_OPEN_SEASON_CHARACTERS, function()
+        Dibs.PlayerUI.OpenSeasonPage(self, seasonId, "characters", false)
+      end, 260)
+    end
+    if category == "summary" then
+      Dibs.AceGUI.AddHeader(shell, tabs, helpText.UI_TAB_SUMMARY or "Summary")
+      Dibs.AceGUI.AddLabel(shell, tabs, view.status.explanation, true)
+      Dibs.AceGUI.AddSummaryRow(shell, tabs, helpText.SEASONAL_ROSTER_CHARACTER or "Character", view.player)
+      Dibs.AceGUI.AddLabel(shell, tabs, helpText.PLAYER_SUMMARY_SEASON_CONTEXT
+        or "This is the accounting season for the selected ledger. A raid season accepting registrations can be different; registration does not activate it.", true)
+      for _, entry in ipairs(view.navigation or {}) do
+        if entry.value == "seasonal-roster" or entry.value == "history" or entry.value == "requests" then
+          local route = entry.value
+          local caption = route == "seasonal-roster" and (helpText.SEASON_CALENDAR_OPEN_PLAYER_REGISTRATION or "Open my registration")
+            or route == "history" and (helpText.PLAYER_VIEW_HISTORY or "View History")
+            or (helpText.PLAYER_VIEW_REPORTS or "View Reports")
+          Dibs.AceGUI.AddButton(shell, tabs, caption, function()
+            if route == "seasonal-roster" then self.seasonalRosterPage = "enrollment" end
+            self.SelectTab(route)
+          end, 260)
+        end
+      end
+      finishLayoutBatch()
+      return
+    end
+    if category == "predibs" then
     local activeRows, activePage, activePages = {}, 1, 1
     if view.activePreDibPage then
       activePage, activePages = view.activePreDibPage.page, view.activePreDibPage.pages
@@ -3263,16 +3659,13 @@ local function createAceWindow()
       widthHint = playerContentWidthHint(), shrinkToFit = true, hideScrollbarWhenFits = true,
       scrollbarReserve = 26, emptyText = view.empty.activePreDibs })
     addPlayerPager(shell, tabs, self, "myDibsActivePage", activePage, activePages, "Active Pre-Dibs %d / %d")
-    if self.playerTab == "my-dibs" and Dibs.CharacterEligibility and Dibs.CharacterEligibility.GetSummary then
-      local toggle = Dibs.AceGUI.AddButton(shell, tabs, self.eligibilityExpanded
-        and (helpText.PLAYER_ELIGIBILITY_HIDE or "Hide Main / alts")
-        or (helpText.PLAYER_ELIGIBILITY_MANAGE or "Manage Main / alts"), function()
-          self.eligibilityExpanded = not self.eligibilityExpanded
-          self:Refresh()
-        end, 230)
-      Dibs.AceGUI.AddTooltip(toggle, helpText.PLAYER_ELIGIBILITY_TITLE or "Main / alt declarations",
-        helpText.PLAYER_ELIGIBILITY_HELP or "Declare your characters explicitly. An Officer must approve a link before it affects Dibs.")
-      local eligibility = self.eligibilityExpanded and view.eligibility
+    end
+    if category == "characters" and not view.eligibility then
+      Dibs.AceGUI.AddLabel(shell, tabs,
+        helpText.PLAYER_CHARACTERS_UNAVAILABLE or "Character information is unavailable.", true)
+    end
+    if category == "characters" and Dibs.CharacterEligibility and Dibs.CharacterEligibility.GetSummary then
+      local eligibility = view.eligibility
       if eligibility then
         local relationshipSection = Dibs.AceGUI.AddSection(shell, tabs,
           helpText.PLAYER_ELIGIBILITY_TITLE or "Main / alt declarations",
@@ -3304,6 +3697,10 @@ local function createAceWindow()
         end, 260)
         if self.eligibilityStatus then Dibs.AceGUI.AddLabel(shell, relationshipSection, self.eligibilityStatus, true) end
       end
+    end
+    if category == "characters" then
+      finishLayoutBatch()
+      return
     end
     local wonRows, wonPage, wonPages = {}, 1, 1
     for _, request in ipairs(view.wonPreDibs or {}) do
@@ -3376,13 +3773,18 @@ local function createAceWindow()
       "aceTabs", "contentHost", "playerPageHost", "preDibInput", "preDibButton", "preDibStatus", "preDibStatusText", "preDibValue", "devItemText",
       "devRequestButton", "devStatusText", "devStatus", "playerTab", "historyDetail", "historyMode", "historyPage",
       "guildDiagnosticsSection", "guildSyncStatusLabel", "historyDetailSection", "historyDetailCloseButton",
-      "historyQuery", "eligibilityCharacter", "eligibilityStatus", "eligibilityExpanded", "Refresh", "SelectTab", "dibsAceGUIShell", "_dibsUiShell",
+      "historyQuery", "eligibilityCharacter", "eligibilityStatus", "eligibilitySearch", "eligibilitySearchDraft",
+      "Refresh", "SelectTab", "dibsAceGUIShell", "_dibsUiShell",
       "developerModeToggle", "channelTestChannel", "channelTestTarget", "channelTestCustomChannelName", "channelTestStatus",
       "channelTestReceivedStatus",
       "channelTestSelector", "channelTestTargetInput", "channelTestCustomChannelInput", "channelTestRunButton",
       "channelTestScanButton", "channelTestRefreshButton", "channelTestAutoPingToggle", "channelTestMatrix",
       "channelTestMatrixRows", "channelTestMatrixPage", "channelTestPrevious", "channelTestPageLabel",
       "diagnosticsTablePage",
+      "historyTablePage", "historyTable", "historyReportButton", "historyDetailTitle",
+      "seasonalRosterTabs", "seasonalRosterPage", "seasonalRosterCharacterInput",
+      "seasonalRosterPrimaryInput", "seasonalRosterSecondaryInput", "seasonalRosterRequestedPathInput",
+      "myDibsTabs", "myDibsPage",
       "channelTestNext", "channelTestSummary", "channelTestAutoPingScheduled", "channelTestAutoPingGeneration",
       "channelTestAutoPingEnabled",
       "_dibsNavigationKey", "_dibsSetupAccessElapsed",
@@ -3403,7 +3805,7 @@ local function createAceWindow()
   end
   if not frame._dibsSetupAccessHookInstalled and type(frame.HookScript) == "function" then
     frame._dibsSetupAccessHookInstalled = true
-    -- The navigation projection is read-only and cheap. Poll only while this
+    -- The navigation projection skips actor/sync diagnostics. Poll only while this
     -- window is visible; a changed access signature refreshes the open page,
     -- while unchanged access leaves in-progress form controls untouched.
     frame:HookScript("OnUpdate", function(self, elapsed)
@@ -3446,6 +3848,35 @@ function Dibs.PlayerUI.RefreshDiagnostics()
     or not shell or shell._dibsActive ~= true or (frame.IsShown and not frame:IsShown()) then return false end
   frame:Refresh()
   return true
+end
+
+function Dibs.PlayerUI.RefreshPublishedSeasonRules(seasonId, rulesRevision)
+  if type(seasonId) ~= "string" or seasonId == ""
+    or type(rulesRevision) ~= "number" or rulesRevision < 1 then
+    return false, "INVALID_SEASON_POLICY_NOTICE"
+  end
+  local frame = _G.DibsPlayerFrame
+  local shell = frame and frame.dibsAceGUIShell
+  if not frame or type(frame.Refresh) ~= "function" or type(frame.IsShown) ~= "function"
+    or not frame:IsShown() or not shell or shell._dibsActive ~= true then return false end
+  local function isVisiblePolicyView()
+    if frame.playerTab == "season-calendar" then
+      return frame.calendarSeasonId == seasonId
+    end
+    return frame.playerTab == "seasonal-roster"
+      and frame.seasonalRosterSeasonId == seasonId
+      and (frame.seasonalRosterPage == nil or frame.seasonalRosterPage == "enrollment")
+  end
+  if not isVisiblePolicyView() then return false end
+  if not Dibs.AceGUI or type(Dibs.AceGUI.RequestRefresh) ~= "function" then
+    return false, "UI_REFRESH_UNAVAILABLE"
+  end
+  return Dibs.AceGUI.RequestRefresh("SEASON_POLICY_PUBLISHED", function()
+    if _G.DibsPlayerFrame ~= frame or not frame:IsShown() or shell._dibsActive ~= true
+      or not isVisiblePolicyView() then return end
+    frame.seasonPolicyNotice = { seasonId = seasonId, rulesRevision = rulesRevision }
+    frame:Refresh()
+  end)
 end
 
 function Dibs.PlayerUI.RefreshVaultCapture()

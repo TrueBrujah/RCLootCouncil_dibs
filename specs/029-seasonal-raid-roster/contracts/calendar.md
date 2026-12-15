@@ -93,6 +93,16 @@ fail closed with `CALENDAR_RESTORE_REFERENCES_CONFLICT` otherwise.
 
 ## Projection and interface
 
+Registration boundaries are derived from the selected seasonal roster's existing
+timestamps and lifecycle; they are not calendar entities and need no calendar
+write, grant or synchronization. Display their client-local civil date explicitly
+and preserve the actual registration status. Missing calendar session data remains
+missing rather than being presented as an empty or synchronized calendar.
+Selecting a boundary navigates to the matching season through the existing
+Player or Officer route and cannot change registration or ledger state.
+Absent or invalid timestamps are not invented. Preserve season-specific drafts
+and invalidate previews/confirmations when the selected season changes.
+
 Generate occurrences only for the visible month and its calendar-grid padding.
 An unbounded season must not create an unbounded recurrence. Show civil date,
 time basis, difficulty, group and instance; distinguish missing, stale and

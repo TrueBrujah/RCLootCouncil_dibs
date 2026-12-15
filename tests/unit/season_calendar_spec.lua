@@ -126,6 +126,53 @@ describe("Season calendar local operational subset", function()
     end
   end)
 
+  it("keeps all calendar entity and recurrence-scope writes fail-closed without fresh authority", function()
+    fixtureSeries()
+    local season = db.seasonCalendar.seasons["season-1"]
+    season.events.e1 = fixtureRecord("e1", { groupId = "g1", instanceId = "i1",
+      date = "2026-03-01", time = "20:30", timeBasis = "server", duration = 180, difficulty = "HEROIC" })
+    fixtureOccurrence("s1#2026-03-01", {
+      seriesId = "s1", seriesRevision = 1, originalDate = "2026-03-01", cancelled = false,
+      date = "2026-04-10", time = "21:00", timeBasis = "server", duration = 120, difficulty = "NORMAL" })
+    db.seasonalRoster.seasons["season-1"].enrollments.p = { enrollmentId = "p", seasonId = "season-1" }
+
+    local successor = weeklyRule()
+    successor.startDate = "2026-03-15"
+    local occurrenceEdit = operation("OCCURRENCE", "s1#2026-03-01", 1, "occurrence-edit", {
+      seriesId = "s1", seriesRevision = 1, originalDate = "2026-03-01", cancelled = true })
+    local seriesEdit = operation("SERIES", "s1", 1, "series-edit", weeklyRule())
+    seriesEdit.data.time = "22:15"
+    local operations = {
+      group("g2", "group-create"),
+      operation("INSTANCE", "i2", 0, "instance-create", { name = "Other raid" }),
+      operation("EVENT", "e2", 0, "event-create", { groupId = "g1", instanceId = "i1",
+        date = "2026-03-01", time = "20:30", timeBasis = "server", duration = 180, difficulty = "HEROIC" }),
+      operation("SERIES", "s2", 0, "series-create", weeklyRule()),
+      occurrenceEdit,
+      seriesEdit,
+      operation("SERIES_FUTURE", "s1", 1, "series-future-edit", {
+        cutDate = "2026-03-15", successorId = "s2", successor = successor }),
+      operation("EVENT_CANCEL", "e1", 1, "event-cancel", {}),
+      operation("ASSIGNMENT", "a1", 0, "assignment-create", {
+        groupId = "g1", enrollmentId = "p", active = true }),
+    }
+    local store, storeBefore = db.seasonCalendar, copy(db.seasonCalendar)
+    local rosterBefore, ledgerBefore = copy(db.seasonalRoster), copy(db.ledger)
+    local function same(a, b)
+      if type(a) ~= type(b) then return false end
+      if type(a) ~= "table" then return a == b end
+      for key, value in pairs(a) do if not same(value, b[key]) then return false end end
+      for key in pairs(b) do if a[key] == nil then return false end end
+      return true
+    end
+
+    for _, op in ipairs(operations) do reject("ROSTER_FRESHNESS_UNAVAILABLE", op) end
+    assert_true(db.seasonCalendar == store)
+    assert_true(same(store, storeBefore))
+    assert_true(same(db.seasonalRoster, rosterBefore))
+    assert_true(same(db.ledger, ledgerBefore))
+  end)
+
   it("denies writes even when roster, guild, persistence or feature availability is unknown", function()
     local op = group("g1", "op1")
     _G.GetNumGuildMembers = nil

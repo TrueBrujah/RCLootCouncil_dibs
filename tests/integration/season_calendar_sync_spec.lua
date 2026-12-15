@@ -6,7 +6,7 @@ local ENTITY = "SEASON_CALENDAR_OPERATION"
 local function realSerializer()
   local library = {}
   local environment = setmetatable({ LibStub = { NewLibrary = function() return library end } }, { __index = _G })
-  local path = "src\\libs\\AceSerializer-3.0\\AceSerializer-3.0.lua"
+  local path = "src/libs/AceSerializer-3.0/AceSerializer-3.0.lua"
   local chunk
   if setfenv then
     chunk = assert(loadfile(path))
@@ -25,8 +25,8 @@ local function loadClient(player, saved)
     playerName = player, guildLeader = player == GM,
     guildMembers = { GM, PLAYER, OFFICER }, guildRankIndices = { [1] = 0, [2] = 3, [3] = 1 },
   } }))
-  assert(loadfile("src\\modules\\RaidCalendar.lua"))()
-  assert(loadfile("src\\modules\\SeasonCalendar.lua"))()
+  assert(loadfile("src/modules/RaidCalendar.lua"))()
+  assert(loadfile("src/modules/SeasonCalendar.lua"))()
   dibs.Ace3.Serialize = encode
   dibs.Ace3.Deserialize = function(raw)
     local ok, value = serializer:Deserialize(raw)
@@ -223,6 +223,27 @@ describe("Season calendar bounded non-authoritative transport", function()
     assertBlocked(dibs, body, "after-reload")
     assert_equal(1, #dibs.Sync.GetSeasonCalendarTransportStatus().pending)
     assert_nil(dibs.GetDB().seasonCalendar)
+  end)
+
+  it("keeps a buffered operation blocked when the roster is invalidated before completion", function()
+    local dibs = prepare()
+    local body = payload(dibs)
+    local ok, _, raw = start(dibs, body, "roster-invalidated")
+    assert_true(ok)
+    assert_true(deliver(dibs, {
+      type = "TRANSFER_CHUNK", transferId = "roster-invalidated", chunkIndex = 1, chunk = raw,
+    }, GM))
+
+    dibs.Identity.OnRosterChanged()
+    assert_false(dibs.Identity.GetRosterState().fresh)
+
+    local accepted, reason = finish(dibs, body, "roster-invalidated")
+    assert_false(accepted)
+    assert_equal("ROSTER_FRESHNESS_UNAVAILABLE", reason)
+    assert_nil(dibs.GetDB().seasonCalendar)
+    local pending = dibs.Sync.GetSeasonCalendarTransportStatus().pending
+    assert_equal(1, #pending)
+    assert_equal("PENDING", pending[1].status)
   end)
 
   it("retains divergent operation IDs and same-revision branches without replacing data", function()

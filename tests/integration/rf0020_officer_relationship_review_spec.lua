@@ -57,6 +57,7 @@ local function captureOfficerEligibility(dibs, options)
   local frame = dibs.OfficerUI.CreateWindow()
   frame:Show()
   frame.SelectTab("eligibility")
+  frame.eligibilityTabs:SelectTab("identity")
   frame:Refresh()
 
   dibs.AceGUI.AddHeader = originalAddHeader

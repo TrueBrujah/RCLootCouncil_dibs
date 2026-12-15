@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Concept A · Interaction states — Dibs · Officer</title>
+<meta name="viewport" content="width=1280">
+<link rel="stylesheet" href="style.css">
+<style>
+  .page { gap: 10px; padding: 12px 16px; }
+  .legend { display: flex; align-items: center; gap: 18px; flex-wrap: nowrap; padding: 6px 0; border-top: 1px solid var(--border); font-size: 12px; color: var(--text2); }
+  .legend .lbl { color: var(--text2); }
+  table.sheet { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  .sheet th { height: 26px; text-align: left; padding: 0 8px; font-size: var(--fs-small); font-weight: 600; color: var(--text2); border-bottom: 1px solid var(--border-strong); white-space: nowrap; }
+  .sheet td { height: 61px; padding: 4px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  .sheet td:first-child { padding-left: 0; }
+  .sn { font-weight: 600; line-height: 17px; }
+  .sc { font-size: var(--fs-small); color: var(--text2); line-height: 14px; }
+  .c { display: flex; flex-direction: column; gap: 3px; align-items: flex-start; }
+  .why { font-size: 11px; color: var(--text2); line-height: 13px; white-space: nowrap; }
+  .sheet .btn { width: 112px; padding: 0 6px; }
+  .sheet .field { width: 134px; height: 26px; font-size: 12px; padding: 0 6px; }
+  .sheet .field .caret { margin-left: auto; }
+  .sheet .field i.g { font-style: normal; width: 12px; text-align: center; font-weight: 700; }
+  .mini { display: flex; align-items: center; justify-content: space-between; width: 156px; height: 26px; padding: 0 10px 0 6px; border-left: 2px solid transparent; border-bottom: 1px solid var(--border); font-size: 12px; background: var(--bg); }
+  .mini.is-hover { background: var(--surface); }
+  .mini.is-selected { background: var(--elev); border-left-color: var(--brass); font-weight: 600; }
+  .mini.is-disabled { color: var(--text3); }
+  .mini .n { font-weight: 600; }
+  .mini .g { font-style: normal; font-weight: 700; width: 12px; display: inline-block; }`n  .mini .g.gl, .nav .g.gl { width: 16px; margin-right: 2px; text-align: center; }
+  .navbox { width: 120px; background: var(--surface); border: 1px solid var(--border); }
+  .navbox .nav { height: 28px; font-size: 12.5px; }
+  .banner.mini-b { width: 100%; padding: 4px 8px; gap: 6px; font-size: 11.5px; line-height: 14px; min-height: 40px; align-items: center; }
+  .banner.mini-b .g { width: 10px; }
+  .chip-sel { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 6px 0 8px; border: 1px solid var(--brass); background: var(--elev); font-weight: 600; font-size: 12px; }
+  .chip-sel .x { color: var(--text2); font-weight: 400; }
+  .ph { color: var(--text3); }
+  .u { text-decoration: underline; text-underline-offset: 3px; }
+  .ring { outline: 2px solid var(--brass); outline-offset: 1px; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="proto-strip">
+    <span>Concept A · prototype (HTML/CSS is for concept evaluation only — not the addon technology)</span>
+    <nav aria-label="Prototype pages">
+      <a href="dashboard.html">Dashboard</a>
+      <a href="dibs-admin.html">DIBS Admin</a>
+      <a href="guild-rules.html">Guild Rules</a>
+      <a href="states.html" aria-current="page">States</a>
+      <a href="../index.html">All concepts ↗</a>
+    </nav>
+  </div>
+
+  <div class="win" role="application" aria-label="Interaction states sheet">
+    <header class="hdr">
+      <h1>Dibs · Officer</h1><span class="sep"></span>
+      <button class="ctx" type="button"><span class="k">Season</span> Season 1 <span class="caret">▾</span></button>
+      <button class="ctx" type="button"><span class="k">Ledger</span> Primary (Active) <span class="caret">▾</span></button>
+      <span class="spacer"></span>
+      <span class="gchip" title="Overall status: 1 blocking item and 1 warning need attention."><i class="g">!</i>Degraded</span>
+      <button class="close" type="button" aria-label="Close">✕</button>
+    </header>
+
+    <div class="main">
+      <div class="content">
+        <div class="page">
+          <div class="ph" style="display:flex;align-items:flex-end;justify-content:space-between;color:inherit">
+            <div><h2 class="title">Interaction states</h2><p class="sub">Every state carries a glyph and a label — colour only reinforces it. No animation, no shadows; elevation is reserved for menus and modals.</p></div>
+            <span class="meta">9 states × 7 components</span>
+          </div>
+          <div class="legend" aria-label="Glyph legend">
+            <span class="lbl">Glyphs</span>
+            <span class="st st-ok"><i class="g">✓</i>Ready</span>
+            <span class="st st-warn"><i class="g">!</i>Warning</span>
+            <span class="st st-bad"><i class="g">✕</i>Blocking</span>
+            <span class="st st-na"><i class="g">○</i>Unavailable</span>
+            <span class="st st-load"><i class="g gl">◌</i>Loading</span>
+            <span class="st st-pend"><i class="g">…</i>Pending</span>
+            <span class="st st-na"><i class="g">—</i>None / empty</span>
+            <span class="lbl">· Focus = 2px brass ring · Selection = brass bar + bold</span>
+          </div>
+
+          <table class="sheet">
+            <colgroup><col style="width:150px"><col style="width:132px"><col style="width:150px"><col style="width:150px"><col style="width:168px"><col style="width:136px"><col style="width:128px"><col></colgroup>
+            <thead><tr><th>State</th><th>Button</th><th>Input</th><th>Dropdown</th><th>Table row</th><th>Status chip</th><th>Nav item</th><th>Banner</th></tr></thead>
+            <tbody>
+              <tr>
+                <td><div class="sn">Default</div><div class="sc">Resting; label only</div></td>
+                <td><div class="c"><button class="btn" type="button">Grant…</button></div></td>
+                <td><div class="c"><span class="field"><input value="Seraphine" aria-label="Default input" size="10"></span></div></td>
+                <td><div class="c"><span class="field"><span class="k">Rank:</span> All <span class="caret">▾</span></span></div></td>
+                <td><div class="c"><div class="mini"><span>Seraphine</span><span class="n">2</span></div></div></td>
+                <td><div class="c"><span class="st st-pend"><i class="g">…</i>Pending</span></div></td>
+                <td><div class="c navbox"><a class="nav" href="#">Dibs <span class="cnt">27</span></a></div></td>
+                <td><div class="banner info mini-b"><i class="g gi">i</i><span>Season 1 is the active season.</span></div></td>
+              </tr>
+              <tr>
+                <td><div class="sn">Hover</div><div class="sc">Lifted surface + underline</div></td>
+                <td><div class="c"><button class="btn is-hover" type="button">Grant…</button></div></td>
+                <td><div class="c"><span class="field is-hover"><input value="Seraphine" aria-label="Hover input" size="10"></span></div></td>
+                <td><div class="c"><span class="field is-hover"><span class="k">Rank:</span> All <span class="caret">▾</span></span></div></td>
+                <td><div class="c"><div class="mini is-hover"><span class="u">Seraphine</span><span class="n">2</span></div></div></td>
+                <td><div class="c"><span class="st st-pend u"><i class="g">…</i>Pending</span><span class="why">Tooltip: “Waiting for sync”</span></div></td>
+                <td><div class="c navbox"><a class="nav is-hover" href="#">Dibs <span class="cnt">27</span></a></div></td>
+                <td><div class="banner info mini-b"><i class="g gi">i</i><span>Season 1 is active. <span class="u">Why?</span></span></div></td>
+              </tr>
+              <tr>
+                <td><div class="sn">Selected / focus</div><div class="sc">Brass bar or ring + bold</div></td>
+                <td><div class="c"><button class="btn is-selected ring" type="button" aria-pressed="true">● Grant…</button></div></td>
+                <td><div class="c"><span class="field is-selected">Seraphine<span style="margin-left:1px">▏</span></span></div></td>
+                <td><div class="c"><span class="field is-selected"><span class="k">Rank:</span> Veteran <span class="caret">▴</span></span></div></td>
+                <td><div class="c"><div class="mini is-selected"><span>▸ Seraphine</span><span class="n">2</span></div></div></td>
+                <td><div class="c"><span class="chip-sel"><i class="g" style="font-style:normal">●</i>Needs action <span class="x">✕</span></span></div></td>
+                <td><div class="c navbox"><a class="nav is-selected" href="#" aria-current="page">Dibs <span class="cnt">27</span></a></div></td>
+                <td><div class="banner info mini-b"><i class="g gi">i</i><span>Season 1 is active. <b class="ring" style="padding:0 3px;display:inline-block;margin-top:3px">Dismiss</b></span></div></td>
+              </tr>
+              <tr>
+                <td><div class="sn">Disabled</div><div class="sc">Dashed edge + ○ + visible reason</div></td>
+                <td><div class="c"><button class="btn is-disabled" type="button" disabled>○ Publish…</button><span class="why">Guild Master only</span></div></td>
+                <td><div class="c"><span class="field is-disabled"><i class="g">○</i>Locked</span><span class="why">Season is published</span></div></td>
+                <td><div class="c"><span class="field is-disabled"><i class="g">○</i>Rank: All <span class="caret">▾</span></span><span class="why">Needs a roster</span></div></td>
+                <td><div class="c"><div class="mini is-disabled"><span><i class="g">○</i>Ivar</span><span>0</span></div><span class="why">Rank disabled</span></div></td>
+                <td><div class="c"><span class="st st-na"><i class="g">○</i>Unavailable</span><span class="why">RC not loaded</span></div></td>
+                <td><div class="c navbox"><a class="nav is-disabled" href="#" tabindex="-1" aria-disabled="true">○ System</a></div></td>
+                <td><div class="banner na mini-b"><i class="g">○</i><span>Not available for your role.</span></div></td>
+              </tr>
+              <tr>
+                <td><div class="sn">Loading</div><div class="sc">◌ + “…ing” label, no spinner</div></td>
+                <td><div class="c"><button class="btn is-loading" type="button" aria-busy="true"><i class="g gl">◌</i> Granting…</button></div></td>
+                <td><div class="c"><span class="field is-loading"><i class="g gl">◌</i>Checking…</span></div></td>
+                <td><div class="c"><span class="field is-loading"><i class="g gl">◌</i>Loading ranks…</span></div></td>
+                <td><div class="c"><div class="mini"><span class="muted"><i class="g gl">◌</i>Loading roster…</span></div></div></td>
+                <td><div class="c"><span class="st st-load"><i class="g gl">◌</i>Checking</span></div></td>
+                <td><div class="c navbox"><a class="nav" href="#"><i class="g gl">◌</i> Requests</a></div></td>
+                <td><div class="banner load mini-b"><i class="g gl">◌</i><span>Running readiness check…</span></div></td>
+              </tr>
+              <tr>
+                <td><div class="sn">Error</div><div class="sc">✕ + what failed + how to retry</div></td>
+                <td><div class="c"><button class="btn is-error" type="button">✕ Retry grant</button></div></td>
+                <td><div class="c"><span class="field is-error"><i class="g" style="color:var(--danger)">✕</i>Seraphin</span><span class="why">No such member</span></div></td>
+                <td><div class="c"><span class="field is-error"><i class="g" style="color:var(--danger)">✕</i>Unavailable <span class="caret">▾</span></span></div></td>
+                <td><div class="c"><div class="mini"><span class="st st-bad"><i class="g">✕</i>Row failed</span><span class="u">Retry</span></div></div></td>
+                <td><div class="c"><span class="st st-bad"><i class="g">✕</i>Blocking</span></div></td>
+                <td><div class="c navbox"><a class="nav" href="#">✕ System</a></div></td>
+                <td><div class="banner bad mini-b"><i class="g">✕</i><span>Rank Rules are not published.</span></div></td>
+              </tr>
+              <tr>
+                <td><div class="sn">Warning</div><div class="sc">! + non-blocking explanation</div></td>
+                <td><div class="c"><button class="btn is-warning" type="button">! Grant anyway</button></div></td>
+                <td><div class="c"><span class="field is-warning"><i class="g" style="color:var(--warn)">!</i>2 Dibs</span><span class="why">More than Officer (1)</span></div></td>
+                <td><div class="c"><span class="field is-warning"><i class="g" style="color:var(--warn)">!</i>2 hidden <span class="caret">▾</span></span></div></td>
+                <td><div class="c"><div class="mini"><span><i class="g" style="color:var(--warn)">!</i>Brisa</span><span class="n">1 → 2</span></div></div></td>
+                <td><div class="c"><span class="st st-warn"><i class="g">!</i>Warning</span></div></td>
+                <td><div class="c navbox"><a class="nav" href="#">Rules <span class="cnt warn">!</span></a></div></td>
+                <td><div class="banner warn mini-b"><i class="g">!</i><span>Local draft — not published.</span></div></td>
+              </tr>
+              <tr>
+                <td><div class="sn">Success</div><div class="sc">✓ + confirmation text</div></td>
+                <td><div class="c"><button class="btn is-success" type="button">✓ Granted</button></div></td>
+                <td><div class="c"><span class="field is-success"><i class="g" style="color:var(--ok)">✓</i>Seraphine</span></div></td>
+                <td><div class="c"><span class="field is-success"><i class="g" style="color:var(--ok)">✓</i>Veteran <span class="caret">▾</span></span></div></td>
+                <td><div class="c"><div class="mini"><span><i class="g" style="color:var(--ok)">✓</i>Caldrith</span><span class="st st-ok">Aligned</span></div></div></td>
+                <td><div class="c"><span class="st st-ok"><i class="g">✓</i>Ready</span></div></td>
+                <td><div class="c navbox"><a class="nav" href="#">✓ Overview</a></div></td>
+                <td><div class="banner ok mini-b"><i class="g">✓</i><span>Draft saved on this computer.</span></div></td>
+              </tr>
+              <tr>
+                <td><div class="sn">Empty</div><div class="sc">— + what to do next</div></td>
+                <td><div class="c"><button class="btn is-disabled" type="button" disabled>— Nothing to do</button></div></td>
+                <td><div class="c"><span class="field"><input placeholder="Type a name…" aria-label="Empty input" size="10"></span></div></td>
+                <td><div class="c"><span class="field is-disabled"><i class="g">—</i>No ranks <span class="caret">▾</span></span></div></td>
+                <td><div class="c"><div class="mini"><span class="muted"><i class="g">—</i>No players match</span></div></div></td>
+                <td><div class="c"><span class="st st-na"><i class="g">—</i>None</span></div></td>
+                <td><div class="c navbox"><a class="nav" href="#">Requests <span class="cnt">0</span></a></div></td>
+                <td><div class="banner mini-b"><i class="g">—</i><span>Nothing needs attention.</span></div></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <footer class="ftr">
+          <div class="status"><span>Ledger <b>Primary</b></span><span class="dot">·</span><span>v0.8.10</span><span class="dot">·</span><span>Sync ready</span><span class="dot">·</span><span>Officer (Maelor)</span></div>
+          <button class="btn" type="button">Run readiness check</button>
+        </footer>
+      </div>
+    </div>
+  </div>
+
+  <div class="proto-note"><span>Disabled controls always show their reason; forced states here are static samples — live hover and focus work on the other pages. Brass (#d9a93f) and warning amber (#e8a838) are close, so Warning is always coded by “!” + label.</span></div>
+</div>
+</body>
+</html>

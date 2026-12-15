@@ -2,6 +2,183 @@
 
 Validation scenarios for implementation. Automated results below are limited to the named suites; they do not claim Retail validation. Keep tests on synthetic SavedVariables and preserve the user's current data.
 
+## Class-aware Player enrollment choices — 2026-12-06
+
+Automated coverage verifies WoW-backed role/spec choices for Priests and
+Shamans, omission of Tank for both classes, combining Healer and Damage choices,
+clearing only incompatible selections after a role change, blocking save until
+a compatible primary spec is selected, manual class selection when the class is
+unknown, persistence of that class token through enrollment sync, and localized
+class names in the public roster when a class was selected manually.
+
+**Automated validation (2026-12-06):** Fengari: **152 passed, 0 failed (9 files)**
+using `npx.cmd --yes --package=fengari-node-cli fengari tests\run.lua` with
+`DIBS_TEST_FILES` set to:
+
+```text
+tests\unit\seasonal_roster_enrollment_spec.lua;tests\unit\seasonal_roster_projection_spec.lua;tests\unit\seasonal_roster_activation_spec.lua;tests\unit\seasonal_roster_status_spec.lua;tests\integration\seasonal_roster_guild_language_spec.lua;tests\integration\seasonal_roster_sync_spec.lua;tests\integration\seasonal_roster_completion_ui_spec.lua;tests\integration\b11_player_ui_spec.lua;tests\integration\seasonal_roster_feature_gate_spec.lua
+```
+
+**Retail checks: NOT EXECUTED.** In a controlled test guild, verify:
+
+1. Priest Healer offers Holy/Discipline, Damage offers Shadow, and both roles
+   offer all three; Tank is absent.
+2. Shaman Healer offers Restoration, Damage offers Elemental/Enhancement, and
+   both roles offer all three; Tank is absent.
+3. Enter an off-guild character whose class is unknown; select a class and verify
+   the localized specialization list. Change roles and confirm incompatible
+   choices clear, the warning appears, and saving requires a compatible primary.
+4. Save and reopen the registration; verify the manual class and selected specs
+   remain. No ledger or approval state changes.
+
+## Officer class and specialization display — 2026-12-06
+
+The Officer enrollment roster displays localized class, specialization and
+requested-path names. A Mythic `CORE_PROGRESSION` request is shown as
+Core Raider (request); it does not change awarded status or guild rank. The
+correction form provides class and specialization selectors and preserves the
+requested-path identifier.
+
+**Automated validation (2026-12-06):** Fengari: **158 passed, 0 failed (10 files)**
+using `npx.cmd --yes --package=fengari-node-cli fengari tests\run.lua` with
+`DIBS_TEST_FILES` set to:
+
+```text
+tests\unit\seasonal_roster_enrollment_spec.lua;tests\unit\seasonal_roster_projection_spec.lua;tests\unit\seasonal_roster_activation_spec.lua;tests\unit\seasonal_roster_status_spec.lua;tests\integration\seasonal_roster_guild_language_spec.lua;tests\integration\seasonal_roster_sync_spec.lua;tests\integration\seasonal_roster_completion_ui_spec.lua;tests\integration\b11_player_ui_spec.lua;tests\integration\seasonal_roster_feature_gate_spec.lua;tests\integration\toc_load_spec.lua
+```
+
+Retail rendering and correction workflow: **NOT EXECUTED**.
+
+## Heroic request-path availability — 2026-12-06
+
+Player signup and Officer correction do not offer `CORE_PROGRESSION` for Heroic.
+If an unsaved Mythic Core request is changed to Heroic, the draft selects the
+standard path and displays a localized notice; only the normal explicit save
+can persist that choice. Existing Heroic `CORE_PROGRESSION` records remain
+visible as existing requests and are not rewritten.
+
+**Automated validation (2026-12-06):** Fengari: **54 passed, 0 failed (2 files)**
+(`seasonal_roster_guild_language_spec.lua` and
+`seasonal_roster_completion_ui_spec.lua`). Retail rendering remains
+**NOT EXECUTED**.
+
+The established seasonal regression selection also passes: **159 passed,
+0 failed (10 files)**. It includes the two focused UI suites plus enrollment,
+projection, activation, status, synchronization, Player UI, feature-gate and
+TOC-load coverage. Retail rendering remains **NOT EXECUTED**.
+
+## Revision history, restore and shared drafts — 2026-12-06
+
+Fengari: **171 passed, 0 failed (13 suites)** with the suite list below plus
+`tests\integration\toc_load_spec.lua`, and **43 passed** for
+`retail_navigation_spec.lua` and `officer_ui_independent_raid_button_spec.lua`.
+Coverage: revision detail and comparison, RULES/TIMING restore as revision N+1
+with reason, preview-bound confirmation and stale rejection, draft save/stale/
+discard/publish, OFFICER-only transport with sender/receiver role, capability and
+channel rejection, and the Officer UI draft-publish and restore flow.
+
+**Retail checks: NOT EXECUTED.** With two upgraded GM/Officer clients:
+
+1. Revision History: click a row; author, date, reason and differences appear;
+   restore rules/Core and, before activation, dates; Player UI shows the new
+   published revision only after confirmation.
+2. Save a shared draft (optionally with dates) on client A; client B receives it
+   on the officer channel, loads it, and a concurrent save reports a newer draft
+   while keeping local editors. Players and non-officers never receive it.
+3. Publish and discard drafts with a reason; a rules text near 8 KiB must fail
+   with a visible error and keep the draft local.
+4. Known limits: no automatic draft catch-up for offline officers; publishing a
+   draft with rules and dates applies rules then dates (a dates failure leaves
+   the rules revision published and is reported).
+
+## Pre-activation timing and published rules — 2026-12-06
+
+Fengari: **159 passed, 0 failed (12 suites)**, using
+`npx.cmd --yes --package=fengari-node-cli fengari tests\run.lua` with
+`DIBS_TEST_FILES` set to:
+
+```text
+tests\unit\seasonal_roster_status_spec.lua;tests\integration\seasonal_roster_sync_spec.lua;tests\integration\seasonal_roster_completion_ui_spec.lua;tests\integration\rich_text_dibs_integration_spec.lua;tests\integration\seasonal_roster_date_boundaries_spec.lua;tests\integration\seasonal_roster_schedule_editor_spec.lua;tests\integration\seasonal_roster_feature_gate_spec.lua;tests\integration\seasonal_roster_guild_language_spec.lua;tests\unit\seasonal_roster_lifecycle_spec.lua;tests\unit\seasonal_roster_activation_spec.lua;tests\integration\guided_setup_season_draft_ui_spec.lua;tests\integration\guided_setup_season_draft_spec.lua
+```
+
+Coverage includes read-only timing preview, reason and confirmation binding,
+time-dependent status invalidation, allowed/locked lifecycle states, original
+revision conflicts, stable operation replay, unchanged rules/enrollments/ledger,
+preserved per-night metadata, real-byte transfer and detail-fetch capability
+gates, tampered non-timing content and unauthorized/activated-parent rejection.
+Player rendering stays on published rules during local Officer edits, updates
+after publication, and stale publication retains the Officer draft. Publication
+precedes the rich-text editor. The Guided Setup folding regression now exercises
+the rich editor's actual EditBox event instead of the old multiline-widget callback.
+
+**Retail checks: NOT EXECUTED.** No installation or publication was performed.
+On controlled synthetic data, verify:
+
+1. In FR/EN, narrow/wide windows, Configuration exposes all four season and
+   registration date/hour controls in registration-open, review and ready states;
+   active/completed/archived timing stays locked.
+2. Edit weekday/start time, add/remove a night, and verify duration/time zone/
+   expected difficulty are retained. No per-night civil start/end date support
+   is enabled by this change.
+3. Enter a reason, review the resulting registration status, then explicitly
+   confirm. Changing input/reason or receiving a new revision must require review
+   again; stale inputs remain available until explicit reload.
+4. Expand rules and locate publication before the editor. Local typing/preview
+   must not update Player rules; explicit publication and receipt show the same
+   rich-text source and new published revision on both clients. Check ElvUI AceGUI
+   resizing and actual FontString typography separately.
+5. With two upgraded clients, confirm timing revision catch-up, unchanged
+   enrollments and ledger. An older client must retain its last valid state,
+   not accept unsupported timing or silently strip fields; upgrade it before
+   relying on subsequent revisions.
+
+## Automatic Player rules refresh after publication — 2026-12-06
+
+With two upgraded clients, leave the Player rules view open on one client and
+publish a changed season policy from a verified GM/Officer on the other. Verify
+the Player view refreshes after the valid revision is adopted, shows the new
+published text/revision and localized update notice without navigating or
+reopening, and keeps any in-progress enrollment fields. Repeat from the Season
+calendar rules view. Saving or receiving an Officer draft must not refresh or
+expose its text. A closed view must show the latest local revision when opened;
+an offline client catches up only on its next valid synchronization exchange.
+Retail two-client validation remains pending.
+
+**Automated check (2026-12-06):** focused Fengari selection
+(`seasonal_roster_sync_spec.lua`, `seasonal_roster_guild_language_spec.lua`,
+`b11_player_ui_spec.lua`, `season_calendar_routes_spec.lua`): **95 passed,
+0 failed across 4 files**. Six calendar-write scenarios remained blocked by
+`ROSTER_FRESHNESS_UNAVAILABLE`. Native Lua, live Retail rendering and two-client
+synchronization were not run in this follow-up; existing calendar-write gates
+remain unchanged.
+
+## Retail feedback follow-up — 2026-12-04
+
+Fengari selection: **168 passed, 0 failed (9 suites)** with `DIBS_TEST_FILES`:
+`tests\integration\guided_setup_resume_ui_spec.lua;tests\integration\seasonal_roster_guild_language_spec.lua;tests\integration\season_calendar_routes_spec.lua;tests\integration\seasonal_roster_completion_ui_spec.lua;tests\integration\b11_player_ui_spec.lua;tests\integration\retail_navigation_spec.lua;tests\integration\season_calendar_ui_spec.lua;tests\unit\seasonal_roster_status_spec.lua;tests\integration\seasonal_roster_feature_gate_spec.lua`.
+Command: `npx.cmd --yes --package=fengari-node-cli fengari tests\run.lua`.
+Native full suite: `lua tests\run.lua` with `DIBS_TEST_FILES` unset:
+**2405 passed, 0 failed (286 suites)**. Calendar write scenarios remain blocked
+by the existing freshness gate, not passed. Diff check passed.
+
+The user's pre-fix Retail screenshots reported non-navigating registration
+markers and the wrong Guided Setup rank destination. Re-run after installing
+the corrected source; no post-fix client result has been observed:
+
+1. Choose Mythic signup: Core Raider is a request, with GM/Officer authority and
+   published criteria (or a missing-criteria notice); no promotion or grant.
+2. Click both registration bounds as Player/Officer: same season, respectively
+   Enrollment/Operations, even after selecting another category.
+3. Keep accounting season 1 and select a different editable raid season:
+   Guided Setup rank correction opens its Configuration with rank rows expanded,
+   without changing the accounting season or ledger.
+4. Check Summary availability explanation and Operations dates/approved count.
+5. Edit published category names/descriptions/active flags through named fields;
+   preserve historical IDs, unsaved page/season drafts and original CAS revision.
+6. Insert list/numbered-list/URL text, preview, navigate away/back, and verify
+   publication requires its existing explicit action. URLs are copyable text.
+   True inline bold/italic WYSIWYG remains unsupported, not certified.
+
 ## Automated validation matrix
 
 1. **Lifecycle**: create draft, edit settings, open/close registration, ready, activate, complete, archive; invalid transitions fail without changing active season.
@@ -25,6 +202,44 @@ Validation scenarios for implementation. Automated results below are limited to 
     concurrent branches, incompatible capability and old season preservation.
     Verify no enrollment, lifecycle, policy or ledger mutation.
 
+### Calendar offline status — 2026-12-06
+
+Fengari, with `DIBS_TEST_FILES` set to:
+
+```text
+tests\unit\raid_calendar_spec.lua;tests\unit\season_calendar_spec.lua;tests\unit\season_calendar_legacy_spec.lua;tests\unit\season_calendar_grants_spec.lua;tests\integration\season_calendar_sync_spec.lua;tests\integration\season_calendar_migration_spec.lua;tests\integration\season_calendar_ui_spec.lua;tests\integration\season_calendar_editor_spec.lua;tests\integration\season_calendar_controller_spec.lua;tests\integration\season_calendar_assignments_spec.lua;tests\integration\season_calendar_routes_spec.lua;tests\performance\season_calendar_perf_spec.lua
+```
+
+using `npx.cmd --yes --package=fengari-node-cli fengari tests\run.lua`:
+**171 passed, 0 failed (12 files)**. **44 write-dependent scenarios were
+blocked** by `ROSTER_FRESHNESS_UNAVAILABLE`; these passes do not validate local
+calendar commits, edits, or remote application. `git diff --check` passed.
+
+The current fail-closed gate is intentional. The
+[GuildRoster API](https://warcraft.wiki.gg/wiki/API:C_GuildInfo.GuildRoster)
+may ignore a request made within ten seconds of the previous request, and
+[`GUILD_ROSTER_UPDATE`](https://warcraft.wiki.gg/wiki/Event:GUILD_ROSTER_UPDATE)
+can also result from unrelated guild-data changes. The API exposes no request
+identifier to prove that a particular event completed a particular refresh.
+Therefore an event observed after a request alone cannot satisfy the approved
+request-correlated freshness contract; calendar mutations remain disabled
+pending a verifiable Retail mechanism or an approved contract revision.
+Retail two-client checks remain NOT EXECUTED.
+
+**T081 verification (2026-12-06):** The 12-file Fengari run above also passed
+the historical schedule display case in `season_calendar_routes_spec.lua`: the
+weekly pattern is shown separately as read-only, no calendar occurrence is
+derived, and malformed schedule data is reported unavailable.
+
+On Lua 5.4.6, with `DIBS_TEST_FILES` set to
+`tests\performance\season_calendar_perf_spec.lua`,
+`DIBS_CALENDAR_MEASURE_HEAP=1`, and `DIBS_CALENDAR_PAGE_SERIES=9990`,
+`lua tests\run.lua` passed **3/3**. The synthetic 42-day page projected 59,939
+rows while retaining 137 reachable page tables; page/full projection took
+0.171/0.291 seconds. Heap deltas were 1,546.49/29,054.43 KiB transient and
+47.54/26,779.09 KiB retained for page/full projection respectively. These are
+offline synthetic measurements, not Retail CPU or heap guarantees.
+
 ## Suggested focused test commands
 
 Discover exact test names and the repository's PowerShell test convention during implementation. Run only focused suites first, for example service/lifecycle, permissions, CharacterEligibility, ledger, SyncV2, PlayerUI and OfficerUI tests. Record exact commands and observed results in this file; do not mark any test complete before running it.
@@ -47,7 +262,6 @@ to the uncommitted performance work).
 - Test with RCLootCouncil installed and absent; Dibs authorization and core season workflow must remain available.
 - Inspect the four direct season-form stages in FR/EN at narrow and wide Retail window sizes. Capture the updated creation/edit flow for the Officer guides; confirm Back/Next preserves input and only the final save writes a draft. Verify Guided Setup remains a single Configure stage without nested navigation.
 - Capture UI timings and responsiveness on representative roster sizes. These checks require actual Retail clients and cannot be inferred from Fengari/static code.
-
 - Exercise the calendar with a GM, an explicitly delegated non-officer and a
   normal member; verify scope, revocation, simultaneous sessions, narrow/wide
   layouts, offline catch-up and visible time basis. Do not use a production guild.
@@ -78,8 +292,6 @@ to the uncommitted performance work).
   `586ecb4` passed the full Fengari suite: **2,356 passed, 0 failed across
   286 files; the same 44 scenarios blocked**. These runs do not establish Retail
   behavior or delegated synchronization.
-- 2026-11-15 — Initial focused service/UI/sync/performance pass before adding the oversized-identity transport regression: **85 passed, 0 failed (13 files)** under both Fengari and native Lua 5.1.5. The cohort integration covered 30 and 60 approved participants plus 900 unrelated guild characters, canonical initial allocations, previous-season preservation, a canonical spend, active rank drift, append-only apply and replay. The Lua 5.1.5 run exposed a test assertion relying on Lua's multiple-return behavior from `next`; the assertion was changed to compare deterministic ledger content hashes.
-- 2026-11-15 — Focused 13-file selection after adding precommit size validation for each immutable Main/Alt identity entity: **86 passed, 0 failed** with Fengari and native Lua 5.1.5. The 8,193-byte identity injection is refused without publishing any guild-bucket change. The compact activation-manifest wire representation fits the unchanged 8,192-byte limit for 30 and 60 approved participants; a focused sync test confirms the receiver expands it before validating and adopting the canonical manifest. Final native Lua 5.1.5 projection cold/warm-all-pages timings (seconds) were 20: 0.000/0.000; 60: 0.001/0.000; 500: 0.006/0.001; 1,000: 0.013/0.004. Timing values are local offline measurements and do not represent Retail CPU or heap usage.
 - 2026-12-02 — After bounded paging, the staged 17-file calendar and backup
   selection passed **197/197** in Lua 5.4.6 and Fengari; **44 write-dependent
   scenarios remained blocked and were not executed**. The projection review
@@ -180,6 +392,8 @@ to the uncommitted performance work).
   recovery suites passed **51/51** under Fengari. An earlier attempt referenced
   a non-existent `seasonal_roster_migration_spec.lua` and failed to load; the
   rerun used the existing `persistence_recovery_spec.lua` instead.
+- 2026-11-15 — Initial focused service/UI/sync/performance pass before adding the oversized-identity transport regression: **85 passed, 0 failed (13 files)** under both Fengari and native Lua 5.1.5. The cohort integration covered 30 and 60 approved participants plus 900 unrelated guild characters, canonical initial allocations, previous-season preservation, a canonical spend, active rank drift, append-only apply and replay. The Lua 5.1.5 run exposed a test assertion relying on Lua's multiple-return behavior from `next`; the assertion was changed to compare deterministic ledger content hashes.
+- 2026-11-15 — Focused 13-file selection after adding precommit size validation for each immutable Main/Alt identity entity: **86 passed, 0 failed** with Fengari and native Lua 5.1.5. The 8,193-byte identity injection is refused without publishing any guild-bucket change. The compact activation-manifest wire representation fits the unchanged 8,192-byte limit for 30 and 60 approved participants; a focused sync test confirms the receiver expands it before validating and adopting the canonical manifest. Final native Lua 5.1.5 projection cold/warm-all-pages timings (seconds) were 20: 0.000/0.000; 60: 0.001/0.000; 500: 0.006/0.001; 1,000: 0.013/0.004. Timing values are local offline measurements and do not represent Retail CPU or heap usage.
 - 2026-11-15 — Activation transport and audit follow-up: SyncV2 suite **18 passed, 0 failed**; runtime audit **16 passed, 0 failed**; combined runtime/UI/EncounterJournal audit regressions **27 passed, 0 failed**. Coverage includes canonical author provenance, separate identity snapshot entity validation, manifest-first/last adoption, missing dependency retries, capability negotiation, wrong-guild/non-officer/module-disabled refusal, partial chunks and replay.
 - 2026-11-15 — Native Lua 5.1.5 compilation, using `tests/powershell/Test-DibsLua51Compilation.ps1 -LuacPath <verified luac51.exe>`: **108 source files passed**, including the final service, UI and SyncV2 sources. `git diff --check` reported no whitespace errors; only existing LF/CRLF normalization warnings were printed.
 - 2026-11-15 — UI validation on stable files: **15 dedicated seasonal completion/module-gate tests passed** (13 UI completion tests and 2 module-gate tests), plus **65 related PlayerUI/OfficerUI/FeatureRegistry/responsive regressions passed**. The UI additions cover lifecycle/config editing, disabled read-only history, owner-bound Main/Alt review with stale-revision refusal, balance correction confirmation, activation confirmation, and reconciliation preview/apply. Retail rendering remains unobserved.

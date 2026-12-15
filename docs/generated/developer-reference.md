@@ -15,7 +15,7 @@ Addon version: 0.9.1-dev.5
 **Francais:** Indique si le registre partage doit etre configure, si les donnees historiques doivent etre examinees, s'il faut une recuperation ou s'il est actif. Son initialisation exige l'autorite du maitre de guilde.
 
 Scope: `guild` | Audit: `false` | Reason required: `false`
-Source: [src/modules/Installation.lua:155](../../src/modules/Installation.lua#L155) - `Installation.GetStatus`
+Source: [src/modules/Installation.lua:354](../../src/modules/Installation.lua#L354) - `Installation.GetStatus`
 
 ## Dibs season
 
@@ -39,7 +39,7 @@ Source: [src/modules/Seasons.lua:196](../../src/modules/Seasons.lua#L196) - `cre
 **Francais:** Parcours du maitre de guilde pour la configuration de guilde : examinez les donnees Dibs existantes et activez le registre partage de cette guilde. Ouvrir cette page ne l'initialise pas.
 
 Scope: `guild` | Audit: `true` | Reason required: `false`
-Source: [src/modules/Installation.lua:463](../../src/modules/Installation.lua#L463) - `Installation.Initialize`
+Source: [src/modules/Installation.lua:489](../../src/modules/Installation.lua#L489) - `Installation.Initialize`
 
 ## Manual Dibs Adjustment
 
@@ -101,7 +101,7 @@ Source: [src/modules/Ledger.lua:1870](../../src/modules/Ledger.lua#L1870) - `Led
 **Francais:** Indique si une categorie de butin peut utiliser les Dibs selon la politique active, et pourquoi elle est bloquee ou a verifier.
 
 Scope: `guild-season` | Audit: `false` | Reason required: `false`
-Source: [src/ui/OfficerUI.lua:1584](../../src/ui/OfficerUI.lua#L1584) - `Dibs.OfficerUI.GetEligibilityProjection`
+Source: [src/ui/OfficerUI.lua:1583](../../src/ui/OfficerUI.lua#L1583) - `Dibs.OfficerUI.GetEligibilityProjection`
 
 ## Request audit timeline
 
@@ -149,7 +149,7 @@ Source: [src/modules/Readiness.lua:226](../../src/modules/Readiness.lua#L226) - 
 **Francais:** Indique si vos informations Dibs personnelles sont disponibles. Si certaines fonctions sont limitees ou indisponibles, reessayez plus tard ou contactez un officier; RCLootCouncil est optionnel et le mode Standalone peut rester disponible.
 
 Scope: `guild` | Audit: `false` | Reason required: `false`
-Source: [src/ui/PlayerUI.lua:1061](../../src/ui/PlayerUI.lua#L1061) - `Dibs.PlayerUI.GetStatusPresentation`
+Source: [src/ui/PlayerUI.lua:1045](../../src/ui/PlayerUI.lua#L1045) - `Dibs.PlayerUI.GetStatusPresentation`
 
 ## Announcement channels
 
@@ -259,7 +259,7 @@ Source: [src/ui/SetupAssistant.lua:277](../../src/ui/SetupAssistant.lua#L277) - 
 **Francais:** Examinez les entrees Dibs historiques detectees avant que le maitre de guilde initialise le registre partage. Laissez les preuves incertaines sans decision.
 
 Scope: `guild` | Audit: `false` | Reason required: `false`
-Source: [src/modules/Installation.lua:346](../../src/modules/Installation.lua#L346) - `Installation.GetReconciliationView`
+Source: [src/modules/Installation.lua:372](../../src/modules/Installation.lua#L372) - `Installation.GetReconciliationView`
 
 ## Coordinator
 
@@ -352,7 +352,7 @@ Source: [src/modules/RaidRelay.lua:105](../../src/modules/RaidRelay.lua#L105) - 
 **Reference technique:** Page Synchronisation : Reparer la synchronisation et Verifier de nouveau localement; Reparer le pair ou Resynchroniser la guilde (GM/Officier). Forcer la remise a zero efface seulement un indicateur local.
 
 Scope: `character-local` | Audit: `false` | Reason required: `false`
-Source: [src/modules/SyncV2.lua:4156](../../src/modules/SyncV2.lua#L4156) - `Sync.RequestResync`
+Source: [src/modules/SyncV2.lua:4148](../../src/modules/SyncV2.lua#L4148) - `Sync.RequestResync`
 
 ## Synchronization
 

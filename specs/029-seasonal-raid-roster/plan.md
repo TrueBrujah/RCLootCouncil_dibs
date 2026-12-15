@@ -36,6 +36,43 @@ do not infer fresh authority from a cached roster or an unsolicited event.
 
 ## Technical Context
 
+**Approved timing extension (2026-12-06)**: Reuse the revisioned configuration
+commit path for a timing-only `SEASON_TIMING_UPDATED` action, with preview-bound
+confirmation, existing `season.draft.edit` GM/Officer authority and no ledger or
+enrollment writes. Permit `REGISTRATION_OPEN`, `REVIEW`, `READY` only when activation
+has not been adopted. Validate timing fields at acceptance, preserve every other
+record field, and negotiate `seasonalTimingUpdate` in SyncV2. Reuse date pickers and
+the named weekly-night editor in Officer Configuration, retaining stale local
+input and explicit reload. Keep published policy editing separate and expose its
+publish action before the editor. Player labels identify the published rules
+revision rather than a widget version. Retail checks remain pending.
+
+**Retail feedback (2026-12-04)**: Reuse existing progression IDs and approval
+commands. Share the registration navigation callback between panel shortcut and
+month markers; notify the controller of the selected day before leaving the page.
+Rank setup uses explicit selected/current/unique editable season precedence, opens
+the existing rank disclosure (draft stage 3 when needed), and never changes the
+accounting season. Replace the published catalog's pipe-delimited editor with
+bounded row controls over a copied catalog, preserving IDs and the captured CAS
+revision. Reuse existing AddSummaryRow, date formatting and protected mutations.
+Text helpers insert plain list/URL text into the existing multiline control and
+offer an explicit selectable preview; no HTML, Markdown schema, new font or vendor
+dependency is introduced. True inline bold/italic remains unsupported.
+
+## Rich-text library integration addendum — 2026-12-04
+
+The separate user-approved feature 031 adds an independent RichText editor and
+viewer. Its first Dibs integration is limited to the already persisted season
+`description` and `raidRules` values, displayed/edited through the existing
+seasonal owner, revision token, authorization, and save/publish operations.
+This supersedes only the earlier 029 UI note that no rich-text library would be
+added; it does not change season storage, hashes, sync, permissions, or ledger
+behavior. Calendar event records currently have no description field and their
+write path remains fail-closed while roster freshness is unavailable. Event
+notes therefore require a later versioned calendar-operation contract and are
+not part of this initial integration. Markdown source plus preview is not
+described as WYSIWYG; unsupported inline styles remain explicit limitations.
+
 **Approved date validation (2026-11-16)**: Enforce FR-058 for creation, explicit
 draft saves and registration publication. Reuse the season-input validator in
 the shared form and Guided Setup, with an explicit strict chronology mode;
@@ -75,6 +112,28 @@ Guided Setup keeps its existing outer stages and the same field order without a
 nested stepper. Final save only creates or updates a draft; publication,
 registration opening and activation remain separate. No domain, authority,
 persistence or sync contracts change.
+
+**Approved player rules refresh (2026-12-06)**: After SyncV2 successfully adopts a
+verified `SEASON_POLICY_PUBLISHED` revision, refresh an already-open Player route
+that displays that season's rules and show a localized update notice without
+discarding in-progress enrollment fields. Defer the UI refresh through the shared
+AceGUI refresh queue so combat behavior is preserved. Do not refresh for drafts or
+other revision actions. Reuse existing digest/detail sync and validation; no new
+wire format, SavedVariables, authority, or ledger behavior is introduced. Closed
+views render current local state when next opened; offline catch-up remains bounded
+by the existing synchronization flow.
+
+**Approved class-aware enrollment choices (2026-12-06)**: Use Retail's class and
+specialization APIs rather than a hard-coded class/spec catalog. Detect the
+character's class from `UnitClass("player")` or the current guild roster; if
+neither identifies it, allow an explicit class choice. Show only combat roles
+available to that class and filter specializations by selected roles. Persist the
+optional WoW `classFileName` with the enrollment so a manually identified
+off-guild character remains understandable after refresh; older records without
+the field remain valid. Keep specialization IDs as the existing string fields,
+clear incompatible choices when roles change, and require a compatible primary
+specialization to save. No allocation, authority, ledger or season-policy rule
+changes.
 **Unified categories approval (2026-11-16)**: In new/draft forms, reuse the existing
 three difficulty checkboxes as the sole signup-category selector. Supply identical
 `categories` and `raidDifficulties` lists to existing create/update APIs; build the

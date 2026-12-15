@@ -5,7 +5,29 @@ SyncV2 carries bounded, guild-scoped seasonal state under the existing transfer 
 ## Entities
 
 - Implemented: season create/edit, registration-state, completion/archive, category-catalog and season-policy revisions; individual enrollment revisions; published immutable rank-allocation snapshots; `SEASON_IDENTITY` snapshots; and capability-negotiated `SEASON_ACTIVATION` manifests.
+- Implemented 2026-12-06: `SEASON_TIMING_UPDATED` is served and accepted only with
+  `seasonalTimingUpdate`. It preserves every non-timing field and requires the
+  actual GM/Officer author, parent revision/hash, strict chronology, a reason and
+  a non-activated `REGISTRATION_OPEN`/`REVIEW`/`READY` parent. Unsupported peers
+  fail closed; this does not add calendar-write or delegated authority.
+  Older clients cannot follow later revisions through this parent chain until
+  upgraded. Negotiation does not claim every guild client is online or upgraded;
+  unsupported recipients retain their last valid state rather than downgrade it.
 - Ledger events remain exclusively owned by the existing authoritative ledger entity path; roster payloads must not carry them.
+- Approved 2026-12-06: restored revisions reuse `SEASON_POLICY_PUBLISHED` and
+  `SEASON_TIMING_UPDATED` unchanged; no restore marker is added to the record,
+  so receivers apply their existing validation and hash rules.
+- Approved 2026-12-06: `SEASON_POLICY_DRAFT` carries one full shared-draft
+  snapshot per draft revision (`seasonId`, `draftRevision`, parent revision/hash,
+  `status` `OPEN`/`PUBLISHED`/`DISCARDED`, `content` with rules, Core criteria and
+  optional timing, reason, author, timestamp, `contentHash`). It is broadcast only
+  on the OFFICER channel, without per-peer targeting; only receivers that support
+  `seasonalPolicyDraft` accept it. Senders (verified at acceptance) and local
+  receivers must be GM/Officer and the module enabled. A higher draft
+  revision replaces the local snapshot; the same revision with a different hash
+  converges on the greater hash and keeps the other locally as a conflict; lower
+  revisions are stale. Drafts are never served in roster digests, detail fetches
+  or public projections, and the existing 8 KiB detail bound applies.
 
 ## Requirements
 

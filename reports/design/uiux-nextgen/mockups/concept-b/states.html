@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Concept B · Interaction states — Dibs</title>
+<meta name="viewport" content="width=1280">
+<link rel="stylesheet" href="style.css">
+<!-- Concept B prototype. Static sheet: every state is identifiable by glyph + label/shape, never colour alone. -->
+</head>
+<body>
+<div class="stage">
+
+  <div class="proto">
+    <span>Concept B · prototype (HTML/CSS is for concept evaluation only — not the addon technology)</span>
+    <nav aria-label="Prototype pages">
+      <a href="dashboard.html">Dashboard</a>
+      <a href="dibs-admin.html">DIBS Administration</a>
+      <a href="guild-rules.html">Guild Rules</a>
+      <a href="states.html" aria-current="page">States</a>
+      <span class="sep"></span>
+      <a href="../index.html">Index</a>
+    </nav>
+  </div>
+
+  <div class="window" role="application" aria-label="Dibs — interaction states">
+
+    <header class="topbar">
+      <div class="brand">
+        <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M9 1.5l6.5 3.75v7.5L9 16.5l-6.5-3.75v-7.5z" fill="none" stroke="#3fb8af" stroke-width="1.6"/><circle cx="9" cy="9" r="2.2" fill="#3fb8af"/></svg>
+        Dibs
+      </div>
+      <nav class="modes" aria-label="Modes">
+        <a class="mode" href="dashboard.html" aria-current="page"><span data-label="Prepare">Prepare</span><span class="badge" title="13 Inbox items">13</span></a>
+        <a class="mode" href="#" title="Run — not part of this prototype"><span data-label="Run">Run</span></a>
+        <a class="mode" href="dibs-admin.html"><span data-label="Review">Review</span></a>
+        <a class="mode" href="guild-rules.html"><span data-label="Govern">Govern</span></a>
+        <a class="mode" href="#" title="Maintain — not part of this prototype"><span data-label="Maintain">Maintain</span></a>
+      </nav>
+      <div class="ctxbar">
+        <button class="select" type="button" aria-label="Season and ledger">Season 1 · Primary (Active) <span class="caret">▾</span></button>
+        <a class="chip chip--bad chip--lg" href="dashboard.html" title="Open the blocking item"><span class="g">✕</span>1 blocking</a>
+        <button class="winclose" type="button" aria-label="Close"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 1.5l9 9M10.5 1.5l-9 9" stroke="currentColor" stroke-width="1.5" fill="none"/></svg></button>
+      </div>
+    </header>
+
+    <main class="sheet">
+      <div class="sheet-head">
+        <h1 class="h-title" style="margin:0">Interaction states</h1>
+        <div class="legend" aria-label="Glyph legend">
+          <span><span class="g t-ok">✓</span>Ready</span><span><span class="g t-warn">!</span>Warning</span><span><span class="g t-bad">✕</span>Blocking</span>
+          <span><span class="g">○</span>Unavailable</span><span><span class="g">◌</span>Loading</span><span><span class="g">◆</span>Needs a decision</span><span><span class="g t-accent">◉</span>Selected</span>
+        </div>
+      </div>
+
+      <div class="matrix" style="grid-template-rows:32px repeat(9,62px)">
+        <div class="ch"></div><div class="ch">Button</div><div class="ch">Input</div><div class="ch">Dropdown</div><div class="ch">List row</div><div class="ch">Status chip</div><div class="ch">Mode tab</div><div class="ch">Banner</div><div class="ch">Context panel</div>
+
+        <!-- Default -->
+        <div class="rh">Default</div>
+        <div><button class="btn s-btn" type="button">Confirm</button></div>
+        <div><div class="s-in">Seraphine</div></div>
+        <div><div class="s-in">Primary <span class="caret">▾</span></div></div>
+        <div><div class="s-row"><div class="l1"><span class="g"></span><span class="nm">Brisa</span><span class="b">1</span></div><div class="l2">Veteran</div></div></div>
+        <div><span class="chip"><span class="g">●</span>Draft</span></div>
+        <div><div class="s-tab def">Review</div></div>
+        <div><div class="s-ban inf"><b><span class="g">i</span>Info</b><span>Looter unverified</span></div></div>
+        <div><div class="s-ctx"><b><span class="g">◆</span>Rank Rules</b><span>What · Impact · Next step</span></div></div>
+
+        <!-- Hover -->
+        <div class="rh"><span class="g">▸</span>Hover</div>
+        <div><button class="btn s-btn is-hover" type="button">Confirm</button></div>
+        <div><div class="s-in hover">Seraphine</div><div class="sc">Raised border</div></div>
+        <div><div class="s-in hover">Primary <span class="caret">▾</span></div><div class="sc">Raised border</div></div>
+        <div><div class="s-row hover"><div class="l1"><span class="g">▸</span><span class="nm">Brisa</span><span class="b">1</span></div><div class="l2">Veteran</div></div></div>
+        <div><span class="chip is-hover"><span class="g">●</span>Draft</span></div>
+        <div><div class="s-tab hover">Review</div></div>
+        <div><div class="s-ban inf hover"><b><span class="g">i</span>Info</b><span>Looter unverified</span></div></div>
+        <div><div class="s-ctx hover"><b><span class="g">◆</span>Rank Rules</b><span>What · Impact · Next step</span></div></div>
+
+        <!-- Selected -->
+        <div class="rh"><span class="g t-accent">◉</span>Selected</div>
+        <div><button class="btn s-btn is-open" type="button" aria-expanded="true"><span class="g">◉</span>Grant…</button></div>
+        <div><div class="s-in sel">Seraphine<span class="caret-bar"></span></div><div class="sc">Focused · accent ring</div></div>
+        <div><div class="s-in sel">Primary <span class="caret">▴</span></div><div class="sc">Open</div></div>
+        <div><div class="s-row sel"><div class="l1"><span class="g">◉</span><span class="nm">Seraphine</span><span class="b">2</span></div><div class="l2" style="font-weight:400">Veteran</div></div></div>
+        <div><span class="chip is-sel"><span class="g">◉</span>Draft</span></div>
+        <div><div class="s-tab sel">Review</div></div>
+        <div><div class="s-ban inf sel"><b><span class="g">◉</span>Info</b><span>Shown in the panel</span></div></div>
+        <div><div class="s-ctx sel"><b><span class="g">◉</span>Rank Rules</b><span>Shown in the panel</span></div></div>
+
+        <!-- Disabled -->
+        <div class="rh"><span class="g">○</span>Disabled</div>
+        <div><span class="btn-wrap"><button class="btn s-btn" type="button" disabled><span class="g">○</span>Publish</button></span><div class="sc">Guild Master only</div></div>
+        <div><div class="s-in dis"><span class="g">○</span>Season 1</div><div class="sc">Read-only: adopted</div></div>
+        <div><div class="s-in dis"><span class="g">○</span>Primary <span class="caret">▾</span></div><div class="sc">Guild Master only</div></div>
+        <div><div class="s-row dis"><div class="l1"><span class="g">○</span><span class="nm">Ivar</span><span class="b">0</span></div><div class="l2">Rank disabled</div></div></div>
+        <div><span class="chip chip--off"><span class="g">○</span>Unavailable</span></div>
+        <div><div class="s-tab dis"><span class="g">○</span>Run</div><div class="sc">No raid group</div></div>
+        <div><div class="s-ban dis"><b><span class="g">○</span>Unavailable</b><span>Publish rules first</span></div></div>
+        <div><div class="s-ctx dis"><b><span class="g">○</span>Read-only</b><span>Guild Master only</span></div></div>
+
+        <!-- Loading -->
+        <div class="rh"><span class="g">◌</span>Loading</div>
+        <div><button class="btn s-btn is-loading" type="button" aria-busy="true"><span class="g">◌</span>Saving…</button></div>
+        <div><div class="s-in load"><span class="g">◌</span>Checking…</div></div>
+        <div><div class="s-in load"><span class="g">◌</span>Loading… <span class="caret">▾</span></div></div>
+        <div><div class="s-row"><div class="l1"><span class="g">◌</span><span class="nm">Loading…</span></div><div class="l2">Reading the ledger</div></div></div>
+        <div><span class="chip"><span class="g">◌</span>Checking</span></div>
+        <div><div class="s-tab def"><span class="g">◌</span>Review</div></div>
+        <div><div class="s-ban inf"><b><span class="g">◌</span>Checking</b><span>Readiness checks running</span></div></div>
+        <div><div class="s-ctx"><b><span class="g">◌</span>Loading</b><span>Reading Season 1</span></div></div>
+
+        <!-- Error -->
+        <div class="rh"><span class="g t-bad">✕</span>Error</div>
+        <div><button class="btn s-btn is-bad" type="button"><span class="g">✕</span>Retry</button><div class="sc t-bad">Save failed</div></div>
+        <div><div class="s-in err"><span class="ph">Reason</span></div><div class="sc t-bad">✕ Reason is required</div></div>
+        <div><div class="s-in err"><span class="g">✕</span>Unavailable <span class="caret">▾</span></div><div class="sc t-bad">Couldn't load ledgers</div></div>
+        <div><div class="s-row"><div class="l1"><span class="g t-bad">✕</span><span class="nm">Dunmar</span></div><div class="l2 t-bad">Read failed</div></div></div>
+        <div><span class="chip chip--bad"><span class="g">✕</span>Blocking</span></div>
+        <div><div class="s-tab def"><span class="g t-bad">✕</span>Prepare</div><div class="sc t-bad">1 blocking</div></div>
+        <div><div class="s-ban err"><b><span class="g">✕</span>Blocking</b><span>Rank Rules not published</span></div></div>
+        <div><div class="s-ctx"><b class="t-bad"><span class="g">✕</span>Couldn't load</b><span>Try again</span></div></div>
+
+        <!-- Warning -->
+        <div class="rh"><span class="g t-warn">!</span>Warning</div>
+        <div><button class="btn s-btn is-warn" type="button"><span class="g">!</span>Continue</button><div class="sc t-warn">Exceeds Officer 1</div></div>
+        <div><div class="s-in wrn">2</div><div class="sc t-warn">! Exceeds Officer 1</div></div>
+        <div><div class="s-in wrn"><span class="g">!</span>Alt Raid <span class="caret">▾</span></div><div class="sc t-warn">Proposed, not active</div></div>
+        <div><div class="s-row"><div class="l1"><span class="g t-warn">!</span><span class="nm">Aldwyn</span><span class="b">2</span></div><div class="l2 t-warn">Needs action</div></div></div>
+        <div><span class="chip chip--warn"><span class="g">!</span>Warning</span></div>
+        <div><div class="s-tab def"><span class="g t-warn">!</span>Govern</div><div class="sc t-warn">1 warning</div></div>
+        <div><div class="s-ban wrn"><b><span class="g">!</span>Warning</b><span>Loot Rules not adopted</span></div></div>
+        <div><div class="s-ctx"><b class="t-warn"><span class="g">!</span>Not adopted</b><span>Doesn't block the raid</span></div></div>
+
+        <!-- Success -->
+        <div class="rh"><span class="g t-ok">✓</span>Success</div>
+        <div><button class="btn s-btn is-ok" type="button"><span class="g">✓</span>Saved</button><div class="sc t-ok">Draft saved</div></div>
+        <div><div class="s-in ok">Seraphine</div><div class="sc t-ok">✓ Valid</div></div>
+        <div><div class="s-in ok"><span class="g">✓</span>Primary <span class="caret">▾</span></div><div class="sc t-ok">Active</div></div>
+        <div><div class="s-row"><div class="l1"><span class="g t-ok">✓</span><span class="nm">Caldrith</span><span class="b">1</span></div><div class="l2 t-ok">Aligned</div></div></div>
+        <div><span class="chip chip--ok"><span class="g">✓</span>Ready</span></div>
+        <div><div class="s-tab def"><span class="g t-ok">✓</span>Run</div><div class="sc t-ok">Ready</div></div>
+        <div><div class="s-ban ok"><b><span class="g">✓</span>Ready</b><span>Sync ready · 4 of 33 online</span></div></div>
+        <div><div class="s-ctx"><b class="t-ok"><span class="g">✓</span>Saved</b><span>Draft saved locally</span></div></div>
+
+        <!-- Empty -->
+        <div class="rh"><span class="g">—</span>Empty</div>
+        <div><button class="btn s-btn" type="button" disabled>— No actions</button><div class="sc">Nothing to do here</div></div>
+        <div><div class="s-in"><span class="ph">Enter a reason…</span></div><div class="sc">Empty · required</div></div>
+        <div><div class="s-in"><span class="ph">Select ledger…</span> <span class="caret">▾</span></div><div class="sc">Nothing selected</div></div>
+        <div><div class="s-row"><div class="l1"><span class="g">—</span><span class="nm">No players match</span></div><div class="l2">Clear the filters</div></div></div>
+        <div><span class="chip chip--off"><span class="g">—</span>None</span></div>
+        <div><div class="s-tab def">Run <span class="tag" style="margin-left:2px">0</span></div><div class="sc">Nothing queued</div></div>
+        <div><div class="s-ban dis"><b><span class="g">—</span>All clear</b><span>No messages</span></div></div>
+        <div><div class="s-ctx dis"><b><span class="g">—</span>Select an item</b><span>Details appear here</span></div></div>
+      </div>
+
+      <p class="sheet-foot">Hover = underline + raised border · Selected = accent bar/ring + bold + ◉ · Disabled = dashed shape + ○ + visible reason · Colour is never the only cue. Deliberate b12 deviation (Concept B): no permanent left navigation tree.</p>
+    </main>
+
+    <footer class="footer">
+      <span class="status">Maelor · Officer · Ledger Primary · v0.8.10</span>
+      <span class="vr"></span>
+      <span>Interaction states · static sheet</span>
+      <span class="spacer"></span>
+      <a class="btn btn--sm btn--outline" href="dashboard.html">Back to Dashboard</a>
+    </footer>
+  </div>
+</div>
+</body>
+</html>

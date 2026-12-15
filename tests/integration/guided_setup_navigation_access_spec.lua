@@ -22,6 +22,82 @@ local function configured(dibs)
 end
 
 describe("Guided Setup progressive navigation projection", function()
+  it("skips actor and synchronization diagnostics on repeated navigation reads while retaining full status checks", function()
+    local dibs = load()
+    local db = configured(dibs)
+    local reads = { compatibility = 0, backlog = 0, actor = 0 }
+    local compatibility, backlog, snapshot = dibs.Sync.CanEnforceV2, dibs.Sync.IsSyncBehind, dibs.Identity.CreateSnapshot
+    dibs.Sync.CanEnforceV2 = function(...)
+      reads.compatibility = reads.compatibility + 1
+      return compatibility(...)
+    end
+    dibs.Sync.IsSyncBehind = function(...)
+      reads.backlog = reads.backlog + 1
+      return backlog(...)
+    end
+    dibs.Identity.CreateSnapshot = function(...)
+      reads.actor = reads.actor + 1
+      return snapshot(...)
+    end
+    local status = dibs.Installation.GetStatus("Member-Realm", db)
+    assert_not_nil(status.actor)
+    assert_not_nil(status.compatibility)
+    assert_true(reads.compatibility > 0)
+    assert_true(reads.backlog > 0)
+    assert_true(reads.actor > 0)
+    reads.compatibility, reads.backlog, reads.actor = 0, 0, 0
+    for _ = 1, 3 do assert_true(dibs.Wizard.GetNavigationAccess("Member-Realm", db).routes.dibsAdmin) end
+    local navigationStatus = dibs.Installation.GetNavigationStatus("Member-Realm", db)
+    assert_nil(navigationStatus.actor)
+    assert_nil(navigationStatus.sync)
+    assert_nil(navigationStatus.compatibility)
+    assert_equal(0, reads.compatibility, "navigation must not negotiate writer compatibility")
+    assert_equal(0, reads.backlog, "navigation must not calculate sync diagnostics")
+    assert_equal(0, reads.actor, "navigation must not construct a diagnostic actor snapshot")
+  end)
+
+  it("matches full Installation navigation decisions across foundation, upgrade and authority states without caching", function()
+    for _, scenario in ipairs({ "fresh", "upgrade", "configured", "COORDINATOR_UNAVAILABLE",
+      "RECOVERY_PENDING", "HANDOFF_CLOSING", "LEGACY_LOCAL" }) do
+      local dibs = load()
+      if scenario == "upgrade" then
+        assert_not_nil(dibs.Ledger.Grant("Member-Realm", 1, "legacy navigation", "test"))
+      elseif scenario ~= "fresh" then
+        configured(dibs)
+      end
+      local db = dibs.GetDB()
+      local governanceSummary = dibs.Governance.GetInstallationSummary
+      if scenario ~= "fresh" and scenario ~= "upgrade" and scenario ~= "configured" then
+        dibs.Governance.GetInstallationSummary = function(...)
+          local result = governanceSummary(...)
+          result.authorityState = scenario
+          if scenario == "LEGACY_LOCAL" then result.protocolActive = false end
+          return result
+        end
+      end
+      local compact = assert_not_nil(dibs.Installation.GetNavigationStatus)
+      local function referenceAccess(actor)
+        dibs.Installation.GetNavigationStatus = dibs.Installation.GetStatus
+        local result = dibs.Wizard.GetNavigationAccess(actor, db)
+        dibs.Installation.GetNavigationStatus = compact
+        return result
+      end
+      for _, actor in ipairs({ "Tester-Realm", "Member-Realm" }) do
+        local expected = referenceAccess(actor)
+        local before = dibs.Sync.CalculateContentHash(db)
+        local actual = dibs.Wizard.GetNavigationAccess(actor, db)
+        assert_equal(dibs.Sync.CalculateContentHash(expected), dibs.Sync.CalculateContentHash(actual), scenario)
+        assert_equal(before, dibs.Sync.CalculateContentHash(db), "navigation must remain read-only")
+      end
+      if scenario == "configured" then
+        db.rankRules[db.currentSeasonId]["0"].allocation = 12
+        assert_false(dibs.Wizard.GetNavigationAccess(nil, db).dependencies.ranksPublished)
+        db.rankRules[db.currentSeasonId]["0"].allocation = 10
+        assert_true(dibs.Wizard.GetNavigationAccess(nil, db).dependencies.ranksPublished)
+      end
+    end
+  end)
+
   it("exposes only Guided Setup on a real new installation, ignoring bootstrap Season 1", function()
     local dibs = load()
     assert_not_nil(dibs.Seasons.GetCurrent())
@@ -172,10 +248,10 @@ describe("Guided Setup progressive navigation projection", function()
   it("does not hide configured Dibs when the coordinator is temporarily unavailable", function()
     local dibs = load()
     configured(dibs)
-    local original = dibs.Installation.GetStatus
-    dibs.Installation.GetStatus = function(...)
+    local original = dibs.Installation.GetNavigationStatus
+    dibs.Installation.GetNavigationStatus = function(...)
       local status = original(...)
-      status.state, status.coordinator.ready = "COORDINATOR_UNAVAILABLE", false
+      status.state = "COORDINATOR_UNAVAILABLE"
       status.technical.authorityState = "COORDINATOR_UNAVAILABLE"
       return status
     end
@@ -185,8 +261,8 @@ describe("Guided Setup progressive navigation projection", function()
   it("keeps configuration accessible while ledger recovery prevents operational pages", function()
     local dibs = load()
     configured(dibs)
-    local original = dibs.Installation.GetStatus
-    dibs.Installation.GetStatus = function(...)
+    local original = dibs.Installation.GetNavigationStatus
+    dibs.Installation.GetNavigationStatus = function(...)
       local status = original(...)
       status.state = "RECOVERY_REQUIRED"
       return status
@@ -200,9 +276,9 @@ describe("Guided Setup progressive navigation projection", function()
 
   it("uses an actor-scoped installation snapshot without exposing private details", function()
     local dibs = load()
-    local original = dibs.Installation.GetStatus
+    local original = dibs.Installation.GetNavigationStatus
     local observedActor, calls = nil, 0
-    dibs.Installation.GetStatus = function(actor, db)
+    dibs.Installation.GetNavigationStatus = function(actor, db)
       observedActor, calls = actor, calls + 1
       return original(actor, db)
     end

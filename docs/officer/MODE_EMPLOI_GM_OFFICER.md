@@ -88,8 +88,44 @@ Rules**. Enregistrez chaque valeur provisoire explicitement; un rang non
 configuré le reste tant qu'il n'est pas enregistré. Publiez séparément
 l'instantané des allocations de saison avant l'activation. Ces changements ne
 réécrivent pas les transactions existantes.
+Le correctif de rang dans Guided Setup privilégie la saison de raid éditable
+sélectionnée, puis la saison comptable éditable, puis l'unique saison éditable.
+Il ouvre Configuration et déplie les rangs (étape 3 des brouillons), sans activer
+la saison. En cas de choix multiples non résolus, sélectionnez la saison visée.
+Gestion de saison présente maintenant les dates et le nombre d'inscriptions
+approuvées avant les actions; le roster complet n'est chargé que dans Roster.
+Les catégories publiées se modifient dans des champs nommés, quatre par page :
+nom, explication et disponibilité. Les identifiants existants sont immuables.
+Les brouillons restent conservés par saison; enregistrez explicitement avec un
+motif et la révision initiale. Recharger abandonne un brouillon périmé.
+Les règlements proposent une source enrichie et un aperçu rendu; les critères
+restent en texte brut. Les URL n'ouvrent pas de navigateur. Ce n'est pas un vrai
+WYSIWYG : modifier la source ou prévisualiser ne publie rien. Dans Configuration,
+dépliez les règles : **Publier les règles de saison et les critères Core** apparaît
+avant l'éditeur. Renseignez le motif de modification; seuls les GM/officiers
+publient. Les joueurs voient la **révision publiée**, jamais votre brouillon local.
+Après réception d'une nouvelle publication, une vue joueur ouverte sur ces règles
+s'actualise et indique la révision; les clients hors ligne la récupèrent à leur
+prochaine synchronisation valide.
+Un conflit conserve vos saisies; **Recharger** les abandonne explicitement.
+
+Avant activation, Configuration propose aussi **Dates de saison et soirées de
+raid hebdomadaires** en inscriptions ouvertes, revue ou prêt. Modifiez dates,
+heures et jours, puis renseignez le motif. **Vérifier les dates et soirées de raid**
+affiche le statut des inscriptions résultant sans enregistrer; **Confirmer et
+enregistrer les dates et soirées** sauvegarde une nouvelle révision auditée.
+Une modification des saisies, du motif, de la révision ou du statut effectif
+impose un nouvel aperçu. Les saisons actives, terminées et archivées restent
+verrouillées. Inscriptions existantes, règles, allocations et ledger sont conservés.
+Les clients anciens ne suivent pas ces nouvelles révisions : mettez-les à jour.
 Les dates de début et de fin propres à chaque soirée ne sont pas encore
 disponibles; les dates de saison ne créent pas d'événements datés au calendrier.
+
+Dans le **Roster saisonnier**, les onglets **Gestion de saison**,
+**Configuration**, **Roster**, **Révision des identités** et **Historique des
+révisions** séparent les tâches. Changer d'onglet n'enregistre rien et conserve
+la saison sélectionnée et les saisies en cours dans la fenêtre ouverte. La
+création reste un formulaire distinct par étapes.
 
 Dans **Configurer**, les profils progression et standard peuvent aussi préparer
 un brouillon de saison de raid. Cochez **Préparer un brouillon de saison avec cette
@@ -106,7 +142,13 @@ de roster désactivé ne sera pas activé par ce parcours.
 Dans **Calendrier de saison**, choisissez une saison pour consulter les données
 locales. Chaque journée montre jusqu'à deux aperçus ; sélectionnez-la pour voir
 la liste complète paginée. Les horaires historiques restent séparés en lecture
-seule : ce ne sont pas des événements datés du calendrier.
+seule : ce ne sont pas des événements datés du calendrier. Le statut des
+inscriptions et leurs dates d'ouverture et de fermeture s'affichent séparément
+des séances (jour civil local de cet ordinateur, sans conversion vers l'heure du
+royaume) ; **Gérer les inscriptions de cette saison** ouvre cette saison dans le
+Roster saisonnier, onglet Gestion de saison, sans ouvrir les inscriptions ni
+créer d'événement. Cliquer une borne d'inscription dans la grille utilise ce
+même parcours, même sans données de séance.
 
 **Attention : les données restent sur ce client et ne sont pas synchronisées.**
 Les autres joueurs ne verront pas automatiquement ce calendrier. Les modifications
@@ -129,7 +171,7 @@ Ouvrez :
 /dibs officer
 ```
 
-Ouvrez **Guild Setup > Guided Setup** (Configuration guidee) :
+Ouvrez **Configuration de la guilde > Configuration guidee** :
 
 1. **Choisir** : Raid de progression, Butin standard ou Personnalise/avance.
 2. **Configurer** : lisez l'apercu avant **Appliquer cette configuration**.
@@ -147,10 +189,19 @@ reglage et ne contourne aucune confirmation. Hors raid, le check du Master
 Looter attend le contexte du raid voulu ; changer les roles de guilde ne le
 corrigera pas.
 
-Les pages avancees restent disponibles : **Guild Rules > Seasons / Rank Rules /
+Lorsqu'un espace saisonnier accessible et actif contient des saisons, **Saisons**
+devient l'unique entrée de configuration saisonnière. **Historique des révisions**
+donne accès aux **Saisons comptables historiques** et aux **Règles de rang
+historiques / avancées**, avec **Retour aux Saisons**. Les anciennes routes et
+entrées restent disponibles si l'espace est vide, désactivé ou inaccessible.
+**Saisons** et **Calendrier de saison** se trouvent sous **Règles de guilde**.
+**Configuration guidée**, **Vérifications de la guilde** et **Ledgers de guilde**
+restent sous **Configuration de la guilde**.
+
+Les pages avancees de guilde restent disponibles : **Règles de guilde >
 Loot Rules / Loot Eligibility / Pre-Dibs Settings / Announcements**,
-**Guild Setup > Guild Ledgers** (Ledgers de guilde), **System > Settings /
-Modules**, et **Integrations > RCLootCouncil**.
+**Configuration de la guilde > Ledgers de guilde**, **Système > Settings /
+Modules**, et **Intégrations > RCLootCouncil**.
 Le GM adopte/publie les regles et approuve l'activation du ledger canonique ;
 un brouillon local ne suffit pas. **Automatic Dibs** gere les complements
 d'allocation positifs avec raison et confirmation, jamais une reprise apres
@@ -160,7 +211,15 @@ L'icone Dibs a cote de la mini-carte est un raccourci vers la vue Joueur ou
 Officer appropriee. Elle n'accorde jamais de permission : les controles
 d'autorite habituels restent appliques.
 
-Dans **Announcements**, **Activer les annonces publiques** et **Activer les
+**Loot Eligibility** sépare les règles de butin et la révision des soldes. Pour
+une saison présente dans le roster, **Réviser les Main/Alt de cette saison**
+ouvre sa révision saisonnière, suspension comprise, sans deuxième formulaire.
+L'ancien onglet Main/Alt reste disponible pour une saison comptable sans
+équivalent dans le roster ou si le module/parcours est indisponible.
+Les permissions, raisons et confirmations restent requises.
+Dans **Announcements**, les onglets **Modèles**, **Canaux d'envoi** et **Aperçu**
+regroupent les tâches ; les envois de test restent explicites. Sous **Canaux
+d'envoi**, **Activer les annonces publiques** et **Activer les
 annonces d'officiers** desactivent ou reactivent chaque type d'annonce. La
 desactivation publie le canal None dans la politique ; la reactivation restaure
 le canal choisi precedemment (Guilde ou Officier par defaut).
@@ -182,11 +241,11 @@ Les commandes `admin add` et `admin remove` conservent l'historique de migration
 ### Installation et premier lancement
 
 1. Installez le ZIP dans `Interface/AddOns/` et activez l'addon.
-2. Faites `/reload`, puis ouvrez `/dibs officer` > **Guild Setup > Guided Setup**.
+2. Faites `/reload`, puis ouvrez `/dibs officer` > **Configuration de la guilde > Configuration guidee**.
 3. Choisissez un profil, examinez/appliquez les actions permises, puis verifiez.
-4. Ouvrez **Guild Setup > Guild Setup Checks** (Verifications de la guilde) pour
+4. Ouvrez **Configuration de la guilde > Verifications de la guilde** pour
    la configuration ponctuelle de la guilde et la synchronisation, puis
-   **Overview > Raid Readiness** et `/dibs readiness` avant chaque raid.
+   **Aperçu > Preparation au raid** et `/dibs readiness` avant chaque raid.
    L'absence de contexte de raid n'est pas un echec de configuration Standalone.
 5. Faites un dry-run avant le premier raid reel.
 
@@ -213,8 +272,8 @@ Dibs permet de maintenir plusieurs registres indépendants au sein de la même g
 
 - **Isolation des soldes** : chaque ledger possède son propre journal de transactions et ses soldes de joueurs (`guild-primary` est le ledger par défaut).
 - **Proposition par un officier** : tout officier vérifié peut proposer un nouveau ledger (`/dibs options` ou via `MultiLedger.ProposeLedger`).
-- **Approbation obligatoire par le GM** : un ledger proposé reste inactif jusqu'à ce que le Maître de Guilde le valide (`MultiLedger.ApproveLedger` ou dans **Guild Setup > Guild Ledgers**).
-- **Ledger actif de guilde** : dans **Guild Setup > Guild Ledgers**, le GM ou un officier choisit le ledger, clique sur **Activer pour la guilde...**, puis sur **Confirmer activation et sync de guilde**. La selection seule ne change rien; annuler conserve le ledger actif. La confirmation publie ce choix dans la politique operationnelle synchronisee et l'impose a tous les membres : Pre-Dibs, propositions d'attribution et reservations l'utilisent. Si l'envoi de sync echoue apres l'activation locale, un avertissement explicite propose de confirmer de nouveau pour reessayer. Un envoi reussi ne signifie pas que tous les membres l'ont deja recu. Les membres ne peuvent pas contourner ce choix. Tant qu'un membre n'a pas recu le ledger impose via le catalogue, la creation de Pre-Dibs et d'attributions est bloquee. Le ledger impose ne peut pas etre archive. La commande avancee `/dibs ledger set <id>` reste disponible.
+- **Approbation obligatoire par le GM** : un ledger proposé reste inactif jusqu'à ce que le Maître de Guilde le valide (`MultiLedger.ApproveLedger` ou dans **Configuration de la guilde > Ledgers de guilde**).
+- **Ledger actif de guilde** : dans **Configuration de la guilde > Ledgers de guilde**, le GM ou un officier choisit le ledger, clique sur **Activer pour la guilde...**, puis sur **Confirmer activation et sync de guilde**. La selection seule ne change rien; annuler conserve le ledger actif. La confirmation publie ce choix dans la politique operationnelle synchronisee et l'impose a tous les membres : Pre-Dibs, propositions d'attribution et reservations l'utilisent. Si l'envoi de sync echoue apres l'activation locale, un avertissement explicite propose de confirmer de nouveau pour reessayer. Un envoi reussi ne signifie pas que tous les membres l'ont deja recu. Les membres ne peuvent pas contourner ce choix. Tant qu'un membre n'a pas recu le ledger impose via le catalogue, la creation de Pre-Dibs et d'attributions est bloquee. Le ledger impose ne peut pas etre archive. La commande avancee `/dibs ledger set <id>` reste disponible.
 - **Consultation des autres ledgers** : tout le monde, GM/Officiers inclus, peut consulter un autre ledger approuve en lecture seule via le menu « Voir le ledger » (`/dibs`, Officier > Tableau de bord, Officier > Historique, ou `/dibs ledger view <id>`). L'envoi de Pre-Dib est desactive pendant cette consultation. Chaque fenetre affiche le ledger actif (marque « (Actif) »), la version et l'etat de sync dans sa barre de statut. Cliquez sur cette barre pour consulter un ledger (les autres sont marques « (Lecture seule) »). Ni le dashboard ni la barre de statut ne changent le ledger actif. Le bouton **Gerer les ledgers** du dashboard ouvre l'interface de confirmation.
 - **Version requise** : tous les membres doivent utiliser la 0.8.10 ou plus récente dès qu'un ledger actif de guilde est défini ; les anciens clients ne peuvent pas appliquer ce nouveau champ et leur chaîne de politique cesse de se mettre à jour.
 - **Catalogue synchronisé** : le catalogue des ledgers approuvés (`LEDGER_CATALOG`) est répliqué automatiquement entre tous les membres de la guilde.
@@ -270,13 +329,13 @@ Lancez :
 /dibs readiness
 ```
 
-La page **Guild Setup > Guild Setup Checks** (Verifications de la guilde) verifie
+La page **Configuration de la guilde > Verifications de la guilde** verifie
 une seule fois la configuration de la guilde : saison, politique, Rank Rules,
 autorite, installation, etat local, Loot Rules, types de butin, services locaux
 et etat de synchronisation. Elle ne demande pas de contexte de raid ; l'etape
 finale de Guided Setup utilise ces verifications.
 
-La page **Overview > Raid Readiness** indique, pour le raid courant :
+La page **Aperçu > Preparation au raid** indique, pour le raid courant :
 
 - un element **Configuration de la guilde** qui resume les verifications de la
   guilde ;
@@ -325,7 +384,11 @@ Le dry-run permet de tester un objet, un joueur, une reponse et un statut de fin
 
 ## 5. Gerer les saisons et les soldes
 
-Utilisez **Seasons** pour :
+Dans l'espace saisonnier, utilisez **Configuration** pour les règles et les
+allocations de rang, puis publiez explicitement. Les outils comptables
+historiques **Seasons** et **Rank Rules** sont accessibles depuis **Historique
+des révisions**, ou via leur navigation d'origine si l'espace est indisponible.
+L'ancienne page **Seasons** permet de :
 
 - creer une saison ;
 - activer la saison courante ;
@@ -377,8 +440,8 @@ nouveau solde et la raison; l'operation originale reste intacte.
 
 1. Le joueur cree une demande pour un objet eligible.
 2. Dibs verifie la saison, la difficulte, l'objet et le mode Pre-Dibs.
-3. La demande est visible dans **Requests > Pre-Dib Requests**.
-   **Guild Rules > Pre-Dibs Settings** configure la politique, pas les signalements.
+3. La demande est visible dans **Demandes > Pre-Dib Requests**.
+   **Règles de guilde > Pre-Dibs Settings** configure la politique, pas les signalements.
 4. Le joueur peut l'annuler s'il en est le proprietaire.
 5. Apres un gain eligible finalise, la demande peut etre accomplie.
 6. Un seul debit est ajoute au ledger, meme si le callback est rejoue.
@@ -401,10 +464,10 @@ _Capture Retail en attente : debit finalise et correction append-only liee —
 
 Avec RCLootCouncil installe :
 
-1. Utilisez **Guild Setup > Guided Setup** pour la configuration initiale, puis
-   **Guild Rules > Loot Rules** pour le brouillon des familles d'objets.
+1. Utilisez **Configuration de la guilde > Configuration guidee** pour la configuration initiale, puis
+   **Règles de guilde > Loot Rules** pour le brouillon des familles d'objets.
 2. Faites adopter/publier les regles par le GM. Le brouillon ne suffit pas.
-3. Verifiez les modeles et la projection dans **Integrations > RCLootCouncil**
+3. Verifiez les modeles et la projection dans **Intégrations > RCLootCouncil**
    apres une modification des ensembles de reponses.
 4. Lancez une session avec le Master Looter verifie.
 5. Controlez que la reponse DIB et la colonne de solde sont visibles.
@@ -417,9 +480,9 @@ Un gain normal, de test, incomplet, refuse, en attente ou duplique ne depense pa
 
 ## 9. Revoir l'historique et les litiges
 
-### Requests : signalements
+### Demandes : signalements
 
-Dans **Requests > Requests** (`/dibs review`, anciennement **Review Requests**) :
+Dans **Demandes > Requests** (`/dibs review`, anciennement **Review Requests**) :
 
 1. Filtrez par statut, joueur ou objet.
 2. Ouvrez les preuves associees.
@@ -653,7 +716,7 @@ _Capture Retail en attente : synchronisation et reconciliation historique —
 
 ## 12. Modules optionnels
 
-Le GM peut desactiver un module dans **System > Modules**.
+Le GM peut desactiver un module dans **Système > Modules**.
 
 - Les donnees conservees ne sont pas supprimees.
 - La navigation normale peut masquer le module.
@@ -663,7 +726,7 @@ Le GM peut desactiver un module dans **System > Modules**.
 
 ## 13. Depannage, diagnostics et release checks
 
-Dans **System > Diagnostics**, le centre de sante liste les references de
+Dans **Système > Diagnostics**, le centre de sante liste les references de
 saison invalides, les acquisitions Great Vault incompletes ou en double, les
 acquisitions a verifier et les conflits Vault. Les apercus ne modifient pas les
 donnees; les decisions Vault passent par la revue auditee existante.
@@ -720,7 +783,7 @@ confirmation. Le ledger conserve l'operation originale et sa correction.
 
 ### Que faire si un module est desactive ?
 
-Verifiez **System > Modules**. Les donnees sont conservees, les routes anciennes
+Verifiez **Système > Modules**. Les donnees sont conservees, les routes anciennes
 doivent echouer proprement, et la reactivation restaure l'acces.
 
 ### Que signifie une reconciliation ``manual review`` ?
@@ -747,7 +810,7 @@ erreur de validation ramène à l'étape concernée. L'enregistrement final cré
 met à jour uniquement le brouillon; il ne publie pas les règles, n'ouvre pas les
 inscriptions et n'active pas la saison.
 
-1. Activez le module dans **System > Modules**. Creez un brouillon avec le debut
+1. Activez le module dans **Système > Modules**. Creez un brouillon avec le debut
    de saison et d'inscription, puis revisez regles, statuts, criteres manuels
    Core et allocations par rang. Les dates facultatives peuvent etre effacees.
 2. Ouvrez les inscriptions et examinez les personnages, les declarations

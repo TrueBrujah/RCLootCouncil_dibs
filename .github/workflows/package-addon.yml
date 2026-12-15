@@ -7,6 +7,9 @@ on:
     paths:
       - 'src/**'
       - '.pkgmeta'
+      - 'tests/powershell/Test-DibsLua51Compilation.ps1'
+      - 'tests/powershell/Test-DibsLua51Compilation.Tests.ps1'
+      - '.github/workflows/package-addon.yml'
   workflow_dispatch:
   workflow_call:
 
@@ -23,6 +26,18 @@ jobs:
         uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
+
+      - name: Install native Lua 5.1 compiler
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends --yes lua5.1
+          luac5.1 -v
+
+      - name: Validate Lua 5.1 compilation and upvalue limits
+        shell: pwsh
+        run: ./tests/powershell/Test-DibsLua51Compilation.ps1
 
       - name: Read addon metadata
         id: metadata

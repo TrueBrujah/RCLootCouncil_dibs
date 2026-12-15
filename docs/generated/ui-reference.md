@@ -9,7 +9,7 @@ Category: `setup` | Module: `Installation` | Audience: developer, gm, officer
 
 **English:** Shows whether the shared guild ledger needs setup, historical review, or recovery, or is active. Initialization remains a Guild Master-authorized action.
 **Francais:** Indique si le registre partage doit etre configure, si les donnees historiques doivent etre examinees, s'il faut une recuperation ou s'il est actif. Son initialisation exige l'autorite du maitre de guilde.
-Source: `src/modules/Installation.lua:155` (`Installation.GetStatus`)
+Source: `src/modules/Installation.lua:354` (`Installation.GetStatus`)
 
 ## Dibs season (`guild.season`)
 
@@ -25,7 +25,7 @@ Category: `setup` | Module: `Installation` | Audience: developer, gm
 
 **English:** Guild Master workflow for Guild Configuration: review existing Dibs data and activate this guild's shared Dibs ledger. Opening this page does not initialize it.
 **Francais:** Parcours du maitre de guilde pour la configuration de guilde : examinez les donnees Dibs existantes et activez le registre partage de cette guilde. Ouvrir cette page ne l'initialise pas.
-Source: `src/modules/Installation.lua:463` (`Installation.Initialize`)
+Source: `src/modules/Installation.lua:489` (`Installation.Initialize`)
 
 ## Manual Dibs Adjustment (`ledger.adjust`)
 
@@ -65,7 +65,7 @@ Category: `governance` | Module: `OfficerUI` | Audience: gm, officer, player
 
 **English:** Shows whether a loot category may use Dibs under the active guild policy, and why a category is blocked or needs review.
 **Francais:** Indique si une categorie de butin peut utiliser les Dibs selon la politique active, et pourquoi elle est bloquee ou a verifier.
-Source: `src/ui/OfficerUI.lua:1584` (`Dibs.OfficerUI.GetEligibilityProjection`)
+Source: `src/ui/OfficerUI.lua:1583` (`Dibs.OfficerUI.GetEligibilityProjection`)
 
 ## Request audit timeline (`officer.audit.timeline`)
 
@@ -97,7 +97,7 @@ Category: `setup` | Module: `PlayerUI` | Audience: player
 
 **English:** Explains whether your personal Dibs information is available. If features are limited or unavailable, retry later or contact an Officer; RCLootCouncil is optional and Standalone mode can remain available.
 **Francais:** Indique si vos informations Dibs personnelles sont disponibles. Si certaines fonctions sont limitees ou indisponibles, reessayez plus tard ou contactez un officier; RCLootCouncil est optionnel et le mode Standalone peut rester disponible.
-Source: `src/ui/PlayerUI.lua:1061` (`Dibs.PlayerUI.GetStatusPresentation`)
+Source: `src/ui/PlayerUI.lua:1045` (`Dibs.PlayerUI.GetStatusPresentation`)
 
 ## Announcement channels (`predibs.announcement.channels`)
 
@@ -169,7 +169,7 @@ Category: `setup` | Module: `Installation` | Audience: developer, gm, officer
 
 **English:** Review detected historical Dibs entries before the Guild Master initializes the shared ledger. Keep uncertain evidence unresolved until it is understood.
 **Francais:** Examinez les entrees Dibs historiques detectees avant que le maitre de guilde initialise le registre partage. Laissez les preuves incertaines sans decision.
-Source: `src/modules/Installation.lua:346` (`Installation.GetReconciliationView`)
+Source: `src/modules/Installation.lua:372` (`Installation.GetReconciliationView`)
 
 ## Coordinator (`sync.coordinator`)
 
@@ -228,7 +228,7 @@ Category: `synchronization` | Module: `SyncV2` | Audience: gm, officer, player
 **English:** Rechecks every recorded reason, clears those already resolved, then requests the missing data from online peers. Keep an up-to-date Officer online while it runs.
 **Francais:** Reverifie chaque raison enregistree, efface celles deja resolues, puis demande les donnees manquantes aux pairs en ligne. Gardez un Officier a jour en ligne pendant l'operation.
 **Technical reference:** Synchronization page: Fix synchronization and Verify again locally; Repair peer or Resynchronize guild (GM/Officer). Force clear only resets a local indicator.
-Source: `src/modules/SyncV2.lua:4156` (`Sync.RequestResync`)
+Source: `src/modules/SyncV2.lua:4148` (`Sync.RequestResync`)
 
 ## Synchronization (`sync.status`)
 

@@ -316,10 +316,14 @@ local function executeLedgerOperation(actor, payload, decision)
     return rejectOperation("OPERATION_PROPOSAL_REQUIRED")
   end
   local proposal = Dibs.Governance.GetDisputeOperationProposal(proposalId)
-  if not proposal or proposal.status ~= "PENDING" or type(proposal.operation) ~= "table" then
+  if type(proposal) ~= "table" or proposal.schema ~= 1
+    or proposal.recordClass ~= "LEDGER_OPERATION_PROPOSAL"
+    or proposal.proposalId ~= proposalId or proposal.status ~= "PENDING"
+    or type(proposal.operation) ~= "table" then
     return rejectOperation("OPERATION_PROPOSAL_NOT_PENDING")
   end
   local operation = proposal.operation
+  if type(operation.actor) ~= "table" then return rejectOperation("INVALID_OPERATION") end
   if operation.guildKey ~= (Dibs.GetGuildKey and Dibs.GetGuildKey()) then
     return rejectOperation("GUILD_SCOPE_MISMATCH")
   end
@@ -331,16 +335,70 @@ local function executeLedgerOperation(actor, payload, decision)
   end
   local authority = Dibs.Governance.GetAuthorityState and Dibs.Governance.GetAuthorityState()
   if type(authority) ~= "table" or authority.state ~= "ACTIVE"
-    or type(authority.coordinator) ~= "table" or type(proposal.coordinator) ~= "table"
-    or proposal.ledgerEpoch ~= authority.ledgerEpoch
+    or type(authority.coordinator) ~= "table" then
+    return rejectOperation("COORDINATOR_UNAVAILABLE")
+  end
+  if type(proposal.coordinator) ~= "table" or proposal.ledgerEpoch ~= authority.ledgerEpoch
     or proposal.coordinator.memberKey ~= authority.coordinator.memberKey then
     return rejectOperation("STALE_AUTHORITY")
+  end
+  local db = Dibs.GetDB and Dibs.GetDB() or {}
+  local ledgers = type(db.ledgers) == "table" and db.ledgers or {}
+  local disputesState = type(db.disputes) == "table" and db.disputes or nil
+  local requests = disputesState and type(disputesState.requests) == "table" and disputesState.requests or nil
+  local request = requests and requests[operation.requestId]
+  if type(request) ~= "table" then return rejectOperation("REQUEST_NOT_FOUND") end
+  local statuses = Dibs.Disputes and Dibs.Disputes.STATUSES
+  if type(statuses) ~= "table" then return rejectOperation("DISPUTE_STATE_UNAVAILABLE") end
+  if request.status ~= statuses.OPEN and request.status ~= statuses.UNDER_REVIEW
+    and request.status ~= statuses.NEED_INFORMATION then
+    return rejectOperation("DISPUTE_NOT_CORRECTABLE")
+  end
+  if tonumber(request.revision) ~= tonumber(operation.requestRevision) then
+    Dibs.Governance.ResolveDisputeOperationProposal(proposalId, "STALE", "STALE_DISPUTE_REVISION")
+    return rejectOperation("STALE_DISPUTE_REVISION")
+  end
+  local currentCoordinator = Dibs.Identity and Dibs.Identity.CreateSnapshot
+    and Dibs.Identity.CreateSnapshot(Dibs.GetPlayerName and Dibs.GetPlayerName())
+  if not currentCoordinator or currentCoordinator.memberKey ~= authority.coordinator.memberKey then
+    return rejectOperation("CURRENT_COORDINATOR_REQUIRED")
   end
   if not Dibs.Ledger or type(Dibs.Ledger.CommitDisputeOperation) ~= "function" then
     return rejectOperation("CANONICAL_OPERATION_UNAVAILABLE")
   end
-  local db = Dibs.GetDB and Dibs.GetDB() or {}
-  for ledgerId, ledger in pairs(db.ledgers or {}) do
+  if type(Dibs.Ledger.ValidateDisputeOperation) ~= "function" then
+    return rejectOperation("CANONICAL_OPERATION_UNAVAILABLE")
+  end
+  local valid, validationReason = Dibs.Ledger.ValidateDisputeOperation(operation)
+  if not valid then
+    if validationReason == "STALE_DISPUTE_REVISION" then
+      Dibs.Governance.ResolveDisputeOperationProposal(proposalId, "STALE", validationReason)
+    end
+    return rejectOperation(validationReason or "INVALID_OPERATION")
+  end
+  local sourceLedgerId
+  if operation.originalTransactionId ~= false then
+    for ledgerId, ledger in pairs(ledgers) do
+      local approved = ledgerId == "guild-primary"
+        or (type(ledger) == "table" and ledger.status == "APPROVED"
+          and Dibs.Governance.IsLedgerApproved and Dibs.Governance.IsLedgerApproved(ledgerId) == true)
+      if approved and type(ledger) == "table" and type(ledger.transactions) == "table"
+        and ledger.transactions[operation.originalTransactionId] then
+        if sourceLedgerId and sourceLedgerId ~= ledgerId then
+          return rejectOperation("ORIGINAL_TRANSACTION_AMBIGUOUS")
+        end
+        sourceLedgerId = ledgerId
+      end
+    end
+    if sourceLedgerId and sourceLedgerId ~= operation.ledgerId then
+      return rejectOperation("ORIGINAL_TRANSACTION_MISMATCH")
+    end
+  end
+  local currentPermission = Dibs.Permissions.Evaluate("ledger.operation", actor)
+  if type(currentPermission) ~= "table" or currentPermission.allowed ~= true then
+    return rejectOperation(currentPermission and currentPermission.reasonCode or "PERMISSION_DENIED")
+  end
+  for ledgerId, ledger in pairs(ledgers) do
     for _, commit in pairs((ledger.canonical and ledger.canonical.commits) or {}) do
       local accepted = type(commit) == "table" and commit.recordClass == "LEDGER_OPERATION_COMMIT"
         and type(commit.operation) == "table" and commit.operation or nil

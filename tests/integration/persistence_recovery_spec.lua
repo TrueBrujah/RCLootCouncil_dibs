@@ -1,4 +1,6 @@
 local loader = require("helpers.load_addon")
+local canonicalClients = require("helpers.canonical_operation_clients")
+local disputeFixtures = require("helpers.dispute_fixtures")
 
 local function legacyGuild(version)
   return {
@@ -53,6 +55,18 @@ local function sameValue(first, second, seen)
     if first[key] == nil then return false end
   end
   return true
+end
+
+local function setPrivateUpvalue(fn, name, value)
+  for index = 1, 64 do
+    local upvalueName = debug.getupvalue(fn, index)
+    if upvalueName == nil then break end
+    if upvalueName == name then
+      debug.setupvalue(fn, index, value)
+      return
+    end
+  end
+  error("private test seam not found: " .. name, 2)
 end
 
 describe("SavedVariables validation and recovery", function()
@@ -320,6 +334,121 @@ describe("SavedVariables validation and recovery", function()
     assert_equal("OPERATION_STATES_REBUILT", dibs.canonicalOperationRecoveryStatus.reasonCode)
     assert_equal(nextSeq, dibs.Ledger.GetCanonicalState("guild-primary").nextSeq)
     assert_equal(rootHash, dibs.Ledger.GetCanonicalState("guild-primary").rootHash)
+  end)
+
+  it("routes startup recovery to a non-empty approved secondary operation journal", function()
+    local setupWorld = canonicalClients.new()
+    local setupCoordinator = setupWorld:Load("Coordinator-Realm")
+    local setupDibs = setupCoordinator.dibs
+    local proposal = setupDibs.MultiLedger.ProposeLedger(setupCoordinator.name, "Recovery secondary")
+    assert_true(proposal.ok, tostring(proposal.reasonCode))
+    local approval = setupDibs.MultiLedger.ApproveLedger(setupCoordinator.name, proposal.ledgerId)
+    assert_true(approval.ok, tostring(approval.reasonCode))
+    local secondaryLedgerId = proposal.ledgerId
+
+    assert_true(setupDibs.MultiLedger.SetActiveLedger(secondaryLedgerId))
+    local seasonId = setupDibs.GetCurrentSeasonId()
+    assert_not_nil(setupDibs.Ledger.Grant(setupCoordinator.name, 1, "Secondary recovery fixture allocation",
+      "test", seasonId, nil, secondaryLedgerId))
+    local original = assert(setupDibs.Ledger.AddTransaction(disputeFixtures.transaction(setupCoordinator.name,
+      seasonId, { transactionId = "recovery-secondary-original" }), secondaryLedgerId))
+    local request = assert(setupDibs.Disputes.CreateReport({
+      category = "wrong_item_player",
+      transactionRef = original.transactionId,
+      note = "Secondary-ledger startup recovery regression",
+    }))
+    assert_true(setupDibs.MultiLedger.SetActiveLedger("guild-primary"))
+
+    local world = canonicalClients.new()
+    local coordinator = world:Load("Coordinator-Realm", setupWorld:Snapshot(setupCoordinator))
+    local dibs = coordinator.dibs
+    world:ActivateV2()
+    local activeSeasonId = dibs.GetCurrentSeasonId()
+    assert(dibs.Ledger.RegisterSeasonAllocation(coordinator.name, activeSeasonId, 1, "Primary recovery fixture allocation"))
+    local primaryAward = dibs.Ledger.CommitDibUse({
+      actor = coordinator.name,
+      action = "ledger.use",
+      ledgerId = "guild-primary",
+    }, {
+      transactionId = "recovery-primary-canonical-award",
+      playerName = coordinator.name,
+      seasonId = activeSeasonId,
+      amount = 1,
+      reason = "Primary recovery fixture award",
+    })
+    assert_true(primaryAward and primaryAward.accepted, tostring(primaryAward and primaryAward.reasonCode))
+    world:TakePackets()
+    assert_true(dibs.MultiLedger.SetActiveLedger(secondaryLedgerId))
+    setPrivateUpvalue(dibs.Ledger.CommitDisputeOperation, "DISPUTE_OPERATION_WRITES_ENABLED", true)
+    dibs.CANONICAL_OPERATIONS_RELEASE_ENABLED = true
+
+    local resolution, resolutionReason = dibs.Disputes.Resolve(request.requestId, "correct_target", {
+      confirmed = true,
+      reason = "Secondary-ledger startup recovery regression",
+      playerName = world.names[2],
+      expectedRevision = request.revision,
+    })
+    assert_true(resolution and resolution.ok == true, tostring(resolutionReason))
+
+    assert_true(dibs.MultiLedger.SetActiveLedger("guild-primary"))
+    local primaryBefore = canonicalClients.DeepCopy(dibs.GetDB().ledgers["guild-primary"])
+    local secondary = dibs.GetDB().ledgers[secondaryLedgerId]
+    assert_equal("APPROVED", secondary.status)
+    local operationCommit
+    for _, commit in pairs(secondary.canonical.commits) do
+      if commit.recordClass == "LEDGER_OPERATION_COMMIT" then operationCommit = commit end
+    end
+    assert_not_nil(operationCommit, "the secondary ledger has no canonical operation commit")
+    local nextSeq, rootHash = secondary.canonical.nextSeq, secondary.canonical.rootHash
+    assert_true(nextSeq > 1, "the secondary canonical journal must be non-empty")
+
+    local saved = world:Snapshot(coordinator)
+    local savedGuild = saved.guilds[dibs.GetGuildKey()]
+    local damagedSecondary = savedGuild.ledgers[secondaryLedgerId]
+    for _, entry in ipairs(operationCommit.operation.signedEntries) do
+      damagedSecondary.transactions[entry.transactionId] = nil
+    end
+    damagedSecondary.playerStates = {}
+    damagedSecondary.canonical.transactionIndex = {}
+    savedGuild.disputes.operationStates = {}
+
+    local restarted = canonicalClients.new():Load("Coordinator-Realm", saved)
+    local recovered = restarted.dibs
+    local recoveredGuild = recovered.GetDB()
+    local recoveredSecondary = recoveredGuild.ledgers[secondaryLedgerId]
+    local startup = recovered.canonicalOperationRecoveryStatuses[secondaryLedgerId]
+
+    assert_true(startup and startup.rebuilt == true, tostring(startup and startup.reasonCode))
+    assert_equal("OPERATION_STATES_REBUILT", startup.reasonCode)
+    assert_equal(secondaryLedgerId, startup.ledgerId)
+    assert_equal(recovered.GetGuildKey(), startup.guildKey)
+    assert_equal("guild-primary", recovered.canonicalOperationRecoveryStatus.ledgerId)
+    assert_equal("APPROVED", recoveredSecondary.status)
+    local primaryAfter = recoveredGuild.ledgers["guild-primary"]
+    assert_true(canonicalClients.DeepEqual(primaryBefore, primaryAfter),
+      "startup changed primary canonical state (nextSeq " .. tostring(primaryBefore.canonical.nextSeq) .. " -> "
+        .. tostring(primaryAfter.canonical.nextSeq) .. ", rootHash " .. tostring(primaryBefore.canonical.rootHash)
+        .. " -> " .. tostring(primaryAfter.canonical.rootHash) .. ")")
+    local journalPositions = {}
+    for positionKey, commit in pairs(recoveredSecondary.canonical.commits) do
+      journalPositions[#journalPositions + 1] = positionKey .. "=" .. tostring(commit.recordClass)
+    end
+    table.sort(journalPositions)
+    assert_equal(nextSeq, recoveredSecondary.canonical.nextSeq,
+      "startup changed secondary canonical history (nextSeq " .. tostring(nextSeq) .. " -> "
+        .. tostring(recoveredSecondary.canonical.nextSeq) .. ", rootHash " .. tostring(rootHash) .. " -> "
+        .. tostring(recoveredSecondary.canonical.rootHash) .. "); journal: " .. table.concat(journalPositions, ", "))
+    assert_equal(rootHash, recoveredSecondary.canonical.rootHash)
+
+    local position = tostring(operationCommit.ledgerEpoch) .. ":" .. tostring(operationCommit.sequence)
+    local recoveredState = recoveredGuild.disputes.operationStates[operationCommit.operation.operationId]
+    assert_equal("ACCEPTED", recoveredState.status)
+    assert_equal(secondaryLedgerId, recoveredState.ledgerId)
+    for _, entry in ipairs(operationCommit.operation.signedEntries) do
+      local transaction = recoveredSecondary.transactions[entry.transactionId]
+      assert_not_nil(transaction, "startup did not rebuild a secondary operation projection")
+      assert_equal(position, recoveredSecondary.canonical.transactionIndex[entry.transactionId])
+    end
   end)
 
   it("does not commit a partial migration when the staged migration fails", function()

@@ -1118,6 +1118,16 @@ local function operationLedgerForTransaction(transaction)
   return found
 end
 
+local function proposedCorrectionResult(request, proposal)
+  return {
+    ok = true,
+    outcome = "PROPOSED",
+    proposalId = proposal.proposalId,
+    request = copy(request),
+    changedBalance = false,
+  }
+end
+
 local function submitCanonicalDisputeOperation(request, actor, reason, operationType, original, evidenceId, entries)
   if Dibs.CANONICAL_OPERATIONS_RELEASE_ENABLED ~= true or not Dibs.Ledger
     or type(Dibs.Ledger.CommitDisputeOperation) ~= "function"
@@ -1151,8 +1161,30 @@ local function submitCanonicalDisputeOperation(request, actor, reason, operation
     and probe.reasonCode ~= "UNSUPPORTED_OPERATION_VERSION") then
     return nil, type(probe) == "table" and probe.reasonCode or "OPERATION_READINESS_UNKNOWN"
   end
+  local authority = Dibs.Governance.GetAuthorityState and Dibs.Governance.GetAuthorityState()
+  local coordinator = authority and authority.state == "ACTIVE" and authority.coordinator
+  local localCoordinator = type(coordinator) == "table"
+    and coordinator.memberKey == actorSnapshot.memberKey
+  if not localCoordinator then
+    if not Dibs.Sync or type(Dibs.Sync.CanRelayDisputeOperationProposal) ~= "function"
+      or type(Dibs.Sync.RelayDisputeOperationProposal) ~= "function" then
+      return nil, "SYNC_UNAVAILABLE"
+    end
+    local relayReady, relayReason = Dibs.Sync.CanRelayDisputeOperationProposal()
+    if relayReady ~= true then return nil, relayReason or "PROPOSAL_RELAY_UNAVAILABLE" end
+  end
   local proposal, proposalReason = Dibs.Governance.CreateDisputeOperationProposal(operation)
   if not proposal then return nil, proposalReason or "OPERATION_PROPOSAL_REJECTED" end
+  if proposal.status ~= "PENDING" then
+    return nil, proposal.resolutionReason or proposal.status or proposalReason or "OPERATION_PROPOSAL_NOT_PENDING"
+  end
+  if not localCoordinator then
+    if (tonumber(proposal.relayAttempts) or 0) == 0 then
+      local sent, relayReason = Dibs.Sync.RelayDisputeOperationProposal(proposal)
+      if sent ~= true then return nil, relayReason or "PROPOSAL_RELAY_UNAVAILABLE" end
+    end
+    return proposedCorrectionResult(request, proposal), nil, proposal
+  end
   local result = Dibs.ProtectedActions.Execute("ledger.operation", actor, { proposalId = proposal.proposalId })
   local value = result and result.value
   if not result or result.ok ~= true or (type(value) == "table" and value.accepted == false) then
@@ -1184,7 +1216,8 @@ local function applyTargetCorrection(request, action, actor, options)
   if options.confirmed ~= true and options.confirmation ~= true then return nil, "CONFIRMATION_REQUIRED" end
   local reason = requireReason(options)
   if not reason then return nil, "REASON_REQUIRED" end
-  if not Dibs.Ledger.IsDisputeOperationTransportEnabled() then return nil, "FEATURE_DISABLED" end
+  if not Dibs.Ledger or type(Dibs.Ledger.IsDisputeOperationTransportEnabled) ~= "function"
+    or not Dibs.Ledger.IsDisputeOperationTransportEnabled() then return nil, "FEATURE_DISABLED" end
   local details, detailReason = targetCorrectionDetails(request, options)
   if not details then return nil, detailReason end
   if Dibs.CANONICAL_OPERATIONS_RELEASE_ENABLED ~= true
@@ -1195,8 +1228,10 @@ local function applyTargetCorrection(request, action, actor, options)
 
   local key = table.concat({
     request.requestId,
+    tostring(request.revision),
     tostring(details.evidence.evidenceId or "unknown"),
     action,
+    tostring(details.original and details.original.transactionId or "none"),
     tostring(details.targetPlayer or ""),
     tostring(details.targetItemID or ""),
     tostring(details.targetItem or ""),
@@ -1231,6 +1266,7 @@ local function applyTargetCorrection(request, action, actor, options)
   local commit, operationReason = submitCanonicalDisputeOperation(request, actor, reason, operationType,
     balanceTransfer and details.original or nil, details.evidence.evidenceId, entries)
   if not commit then return nil, operationReason end
+  if commit.outcome == "PROPOSED" then return commit end
   local committedOperation = commit.operation
   for _, entry in ipairs(committedOperation and committedOperation.signedEntries or {}) do
     transactionIds[#transactionIds + 1] = entry.transactionId
@@ -1294,11 +1330,15 @@ local function applyCorrection(request, action, actor, options)
   if options.confirmed ~= true and options.confirmation ~= true then return nil, "CONFIRMATION_REQUIRED" end
   local reason = requireReason(options)
   if not reason then return nil, "REASON_REQUIRED" end
-  if not Dibs.Ledger.IsDisputeOperationTransportEnabled() then return nil, "FEATURE_DISABLED" end
+  if not Dibs.Ledger or type(Dibs.Ledger.IsDisputeOperationTransportEnabled) ~= "function"
+    or not Dibs.Ledger.IsDisputeOperationTransportEnabled() then return nil, "FEATURE_DISABLED" end
   local details, detailReason = correctionDetails(request, action, options)
   if not details then return nil, detailReason end
   local evidence = details.evidence
-  local key = table.concat({ request.requestId, tostring(evidence.evidenceId or "unknown"), action, tostring(details.amount) }, "|")
+  local key = table.concat({
+    request.requestId, tostring(request.revision), tostring(evidence.evidenceId or "unknown"),
+    action, tostring(details.original and details.original.transactionId or "none"), tostring(details.amount),
+  }, "|")
   local state = ensureState()
   local existingId = state.corrections[key]
   if existingId then
@@ -1328,6 +1368,7 @@ local function applyCorrection(request, action, actor, options)
   local commit, operationReason = submitCanonicalDisputeOperation(request, actor, reason,
     "DISPUTE_BALANCE_CORRECTION", details.original, evidence.evidenceId, { entry })
   if not commit then return nil, operationReason end
+  if commit.outcome == "PROPOSED" then return commit end
   local transactionId = commit.operation and commit.operation.signedEntries[1]
     and commit.operation.signedEntries[1].transactionId
   local ledger = Dibs.GetDB().ledgers and Dibs.GetDB().ledgers[ledgerId]

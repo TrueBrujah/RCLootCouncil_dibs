@@ -1,6 +1,6 @@
 # RF-0012 Functional Requirement Traceability
 
-Every functional requirement FR-001 through FR-043 is mapped below to a concrete design decision, owning component, planned evidence, acceptance condition, and implementation lot. “Covered” means the plan has a test and measurable acceptance condition; it does not claim implementation or test completion.
+Every functional requirement FR-001 through FR-044 is mapped below to a concrete design decision, owning component, planned evidence, acceptance condition, and implementation lot. “Covered” means the plan has a test and measurable acceptance condition; it does not claim implementation or test completion.
 
 | ID | Architectural decision | Component(s) | Planned test/evidence | Measurable acceptance | Lot |
 |---|---|---|---|---|---|
@@ -47,6 +47,7 @@ Every functional requirement FR-001 through FR-043 is mapped below to a concrete
 | FR-041 | Separate automated evidence from Retail certification; runtime cannot infer release evidence | Release docs, QA evidence, release-controlled gate | Fengari results plus separate in-game multi-client record | Release evidence marks CI and Retail separately; feature remains disabled until owner records all gates | 9 |
 | FR-042 | All `libs` directories immutable; use existing schema-v2 audit guard without recapturing baseline | All work | `audit_guard.py verify` before/after every phase and final T044 audit; changed-path report | No `PROTÉGÉ` delta; expected `LUA` changes are limited to declared phase files; no baseline overwrite, auto-restore, or temporary manifest | All |
 | FR-043 | Proposal binds source dispute revision; stale/resolved/repeated revision rejects | Disputes, Governance, Ledger | Stale revision, already-resolved and two-proposal race tests | Exactly one balance-changing operation per request revision; reopened revision needs new operation ID | 5 |
+| FR-044 | Enforce native Lua 5.1 loadability and resource limits for every packaged source | SyncV2, Lua compiler guard, package/release CI | Compile all `src/**/*.lua`; synthetic over-60-upvalue regression; 45/50 threshold checks | Native Lua 5.1 compilation succeeds; warnings appear at 45/50, >60 and compile failures block CI | 10 |
 
 ## Success-criteria execution map
 
@@ -59,6 +60,7 @@ Every functional requirement FR-001 through FR-043 is mapped below to a concrete
 | SC-005 | T028–T030 | Every supplied historical category is classified and all pre/post source snapshots are identical |
 | SC-006 | T031–T035 | Repeated restore/import and legacy fixtures preserve transaction IDs and apply each canonical operation at most once |
 | SC-007 | T016, T030, T039, T041 | All user-visible result states are distinct; neither disk durability nor all-member receipt is claimed |
+| SC-008 | T051–T052 | Every distributed Lua file compiles with native Lua 5.1; the guard reports 45/50-upvalue warnings and rejects compile failures or counts above 60 |
 
 ## Coverage gaps and evidence limits
 

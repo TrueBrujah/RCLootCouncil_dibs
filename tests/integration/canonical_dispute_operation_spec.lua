@@ -355,6 +355,39 @@ describe("RF-0012 canonical dispute operation gate", function()
       "exact replay changed SavedVariables")
   end)
 
+  it("retries protected acceptance with the same proposal, operation, and entry IDs", function()
+    local world, coordinator, _, _, _, operation = canonicalTransferCase()
+    enableCanonicalCorrectionPath(coordinator, true)
+    local dibs = coordinator.dibs
+    local proposal = assert(dibs.Governance.CreateDisputeOperationProposal(operation))
+    local before = world:Snapshot(coordinator)
+
+    local rejected = runWithActionFailures(world, coordinator, { [1] = "pre-acceptance" }, function()
+      return dibs.ProtectedActions.Execute(
+        "ledger.operation", nil, { proposalId = proposal.proposalId })
+    end)
+    assert_false(rejected.ok)
+    assert_equal("INJECTED_TEST_FAILURE", rejected.reasonCode)
+    assert_true(clients.DeepEqual(before, world:Snapshot(coordinator)),
+      "pre-acceptance rejection changed persisted accounting or proposal state")
+
+    local retry, retryReason = dibs.Governance.CreateDisputeOperationProposal(operation)
+    assert_equal("IDEMPOTENT_PROPOSAL", retryReason)
+    assert_true(clients.DeepEqual(proposal, retry), "proposal retry changed its stable identities or payload")
+
+    local accepted = dibs.ProtectedActions.Execute(
+      "ledger.operation", nil, { proposalId = retry.proposalId })
+    assert_true(accepted.ok, tostring(accepted.reasonCode))
+    assert_equal(proposal.operation.operationId, accepted.value.operation.operationId)
+    assert_equal(proposal.proposalId, retry.proposalId)
+    for index, entry in ipairs(proposal.operation.signedEntries) do
+      assert_equal(entry.transactionId, accepted.value.operation.signedEntries[index].transactionId)
+    end
+    assert_equal(1, operationCommitCount(primaryLedger(coordinator)),
+      "retry created more than one canonical operation")
+    assertTransferProjected(coordinator, proposal.operation, accepted.value)
+  end)
+
   it("uses real readiness for coordinator acceptance and a non-coordinator receiver", function()
     local world, coordinator, _, _, _, operation = canonicalTransferCase()
     local player = world:Load(world.names[2], world:Snapshot(coordinator))
@@ -462,6 +495,126 @@ describe("RF-0012 canonical dispute operation gate", function()
     assert_true(accepted.accepted, tostring(accepted.reasonCode))
     assert_equal(nextSeq, accepted.value.sequence)
     assert_equal(rootHash, accepted.value.previousHash)
+  end)
+
+  it("fails closed at startup when an operation projection has no journal owner", function()
+    local world, coordinator, _, request, _, operation = canonicalTransferCase()
+    enableCanonicalCorrectionPath(coordinator, true)
+    local ledger = primaryLedger(coordinator)
+    local canonicalBeforeOperation = clients.DeepCopy(ledger.canonical)
+    local accepted = coordinator.dibs.Ledger.CommitDisputeOperation(
+      { actor = coordinator.name }, operation)
+    assert_true(accepted.accepted, tostring(accepted.reasonCode))
+    local operationStates = coordinator.dibs.Disputes.ReconstructOperationStates("guild-primary")
+    assert_true(operationStates.rebuilt, tostring(operationStates.reasonCode))
+
+    -- Simulate an ambiguous persisted snapshot: the operation rows and their
+    -- dispute projection remain, but the canonical journal still has its exact
+    -- pre-operation contents. Recovery must not reinterpret these rows as
+    -- attributable legacy transactions or open the writer gate.
+    ledger.canonical = canonicalBeforeOperation
+    local orphanedSnapshot = world:Snapshot(coordinator)
+    local expected = {
+      canonical = clients.DeepCopy(ledger.canonical),
+      transactions = clients.DeepCopy(ledger.transactions),
+      playerStates = clients.DeepCopy(ledger.playerStates),
+      awardTransactions = clients.DeepCopy(ledger.awardTransactions),
+      evidenceTransactions = clients.DeepCopy(ledger.evidenceTransactions),
+      operationStates = clients.DeepCopy(coordinator.dibs.GetDB().disputes.operationStates),
+    }
+    local restartedWorld = clients.new()
+    local restarted = restartedWorld:Load(world.names[1], orphanedSnapshot)
+    local recovered = restarted.dibs
+    local function assertRecoveryEvidenceUnchanged(message)
+      local recoveredLedger = primaryLedger(restarted)
+      assert_true(clients.DeepEqual(expected.canonical, recoveredLedger.canonical), message .. ": canonical journal")
+      assert_true(clients.DeepEqual(expected.transactions, recoveredLedger.transactions), message .. ": transactions")
+      assert_true(clients.DeepEqual(expected.playerStates, recoveredLedger.playerStates), message .. ": balances")
+      assert_true(clients.DeepEqual(expected.awardTransactions, recoveredLedger.awardTransactions), message .. ": award index")
+      assert_true(clients.DeepEqual(expected.evidenceTransactions, recoveredLedger.evidenceTransactions), message .. ": evidence index")
+      assert_true(clients.DeepEqual(expected.operationStates, recovered.GetDB().disputes.operationStates),
+        message .. ": dispute operation states")
+    end
+
+    local classification = recovered.Ledger.ClassifyCanonicalRecovery("guild-primary")
+    assert_equal("UNRECOVERABLE", classification.classification)
+    assert_equal("CANONICAL_OPERATION_PROJECTION_UNBACKED", classification.reasonCode)
+    assert_false(recovered.canonicalOperationRecoveryStatus.rebuilt)
+    assert_equal("CANONICAL_OPERATION_PROJECTION_UNBACKED",
+      recovered.canonicalOperationRecoveryStatus.reasonCode)
+    assertRecoveryEvidenceUnchanged("startup changed ambiguous operation history")
+
+    local rebuild = recovered.Ledger.RebuildLedgerProjections("guild-primary")
+    assert_false(rebuild.rebuilt)
+    assert_equal("CANONICAL_OPERATION_PROJECTION_UNBACKED", rebuild.reasonCode)
+    assertRecoveryEvidenceUnchanged("explicit rebuild reinterpreted orphaned operation rows")
+
+    enableCanonicalCorrectionPath(restarted, true)
+    local blocked = restarted.dibs.Ledger.CommitDisputeOperation(
+      { actor = restarted.name }, operation)
+    assert_false(blocked.accepted)
+    assert_equal("CANONICAL_RECOVERY_UNAVAILABLE", blocked.reasonCode)
+    assertRecoveryEvidenceUnchanged("writer changed ambiguous operation history")
+  end)
+
+  it("fails closed when an orphaned operation projection has lost its operation ID", function()
+    local world, coordinator, _, _, _, operation = canonicalTransferCase()
+    enableCanonicalCorrectionPath(coordinator, true)
+    local ledger = primaryLedger(coordinator)
+    local canonicalBeforeOperation = clients.DeepCopy(ledger.canonical)
+    local accepted = coordinator.dibs.Ledger.CommitDisputeOperation(
+      { actor = coordinator.name }, operation)
+    assert_true(accepted.accepted, tostring(accepted.reasonCode))
+    local transactionId = operation.signedEntries[1].transactionId
+    local transaction = ledger.transactions[transactionId]
+    assert_equal("dispute-operation", transaction.source)
+    assert_not_nil(transaction.entryIndex)
+    transaction.operationId = nil
+    ledger.canonical = canonicalBeforeOperation
+
+    local snapshot = world:Snapshot(coordinator)
+    local expected = {
+      canonical = clients.DeepCopy(ledger.canonical),
+      transactions = clients.DeepCopy(ledger.transactions),
+      playerStates = clients.DeepCopy(ledger.playerStates),
+      awardTransactions = clients.DeepCopy(ledger.awardTransactions),
+      evidenceTransactions = clients.DeepCopy(ledger.evidenceTransactions),
+      operationStates = clients.DeepCopy(coordinator.dibs.GetDB().disputes.operationStates),
+    }
+    local restartedWorld = clients.new()
+    local restarted = restartedWorld:Load(world.names[1], snapshot)
+    local recovered = restarted.dibs
+    local recoveredLedger = primaryLedger(restarted)
+
+    local classification = recovered.Ledger.ClassifyCanonicalRecovery("guild-primary")
+    assert_equal("UNRECOVERABLE", classification.classification)
+    assert_equal("CANONICAL_OPERATION_PROJECTION_UNBACKED", classification.reasonCode)
+    assert_false(recovered.canonicalOperationRecoveryStatus.rebuilt)
+    assert_equal("CANONICAL_OPERATION_PROJECTION_UNBACKED",
+      recovered.canonicalOperationRecoveryStatus.reasonCode)
+    assert_true(clients.DeepEqual(expected.canonical, recoveredLedger.canonical))
+    assert_true(clients.DeepEqual(expected.transactions, recoveredLedger.transactions))
+    assert_true(clients.DeepEqual(expected.playerStates, recoveredLedger.playerStates))
+    assert_true(clients.DeepEqual(expected.awardTransactions, recoveredLedger.awardTransactions))
+    assert_true(clients.DeepEqual(expected.evidenceTransactions, recoveredLedger.evidenceTransactions))
+    assert_true(clients.DeepEqual(expected.operationStates, recovered.GetDB().disputes.operationStates))
+
+    local rebuild = recovered.Ledger.RebuildLedgerProjections("guild-primary")
+    assert_false(rebuild.rebuilt)
+    assert_equal("CANONICAL_OPERATION_PROJECTION_UNBACKED", rebuild.reasonCode)
+    assert_true(clients.DeepEqual(expected.transactions, recoveredLedger.transactions))
+    assert_true(clients.DeepEqual(expected.playerStates, recoveredLedger.playerStates))
+    assert_true(clients.DeepEqual(expected.operationStates, recovered.GetDB().disputes.operationStates))
+
+    enableCanonicalCorrectionPath(restarted, true)
+    local blocked = recovered.Ledger.CommitDisputeOperation(
+      { actor = restarted.name }, operation)
+    assert_false(blocked.accepted)
+    assert_equal("CANONICAL_RECOVERY_UNAVAILABLE", blocked.reasonCode)
+    assert_true(clients.DeepEqual(expected.canonical, recoveredLedger.canonical))
+    assert_true(clients.DeepEqual(expected.transactions, recoveredLedger.transactions))
+    assert_true(clients.DeepEqual(expected.playerStates, recoveredLedger.playerStates))
+    assert_true(clients.DeepEqual(expected.operationStates, recovered.GetDB().disputes.operationStates))
   end)
 
   it("rejects an invalid second leg and pre-acceptance faults without mutation", function()

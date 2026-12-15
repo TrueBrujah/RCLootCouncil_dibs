@@ -40,3 +40,8 @@
 - La décision du 2026-11-06 est intégrée : AotC correspond à Raider; les statuts saisonniers et leurs explications sont modifiables et versionnés; ils sont réévalués à chaque saison sans modifier automatiquement les rangs WoW.
 - La révision du 2026-11-07 unifie l’identité logique de saison, sépare voie Core demandée et promotion accordée, et exige une activation explicite protégée par un manifeste.
 - Cette checklist valide la planification seulement. Les tâches d’implémentation sont à faire; aucun comportement de production n’est déclaré implémenté ou testé par cette révision.
+- Révision 2026-12-06 : l'extension approuvée borne les modifications de dates
+  et soirées à la préactivation, exige motif/aperçu/confirmation, conserve les
+  données non temporelles et distingue brouillon local et révision publiée.
+  Aucune clarification métier supplémentaire n'est requise; la validation
+  du rendu et de la synchronisation en client Retail reste séparée.

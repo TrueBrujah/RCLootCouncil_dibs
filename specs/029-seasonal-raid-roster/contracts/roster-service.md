@@ -49,6 +49,22 @@ the canonical ledger protocol.
 
 - `CreateSeason(input, operationId, actor)` is implemented: it creates one canonical ID in SeasonalRoster and an inactive Dibs season draft. Start and registration-open timestamps are required. Optional `raidDifficulties` is a unique list drawn from `NORMAL`, `HEROIC` and `MYTHIC`; the compatible domain field remains separate from signup categories. The approved new/draft UI (029 FR-056–057) now submits identical selected `NORMAL`/`HEROIC`/`MYTHIC` lists for both fields and a matching catalog; published legacy seasons and their registrations are not migrated. Current season and ledger remain unchanged.
 - `UpdateDraft(seasonId, patch, expectedRevision, operationId, reason, actor)` is implemented for draft name, description, raid-rule text (up to 8,000 characters), dates, schedule, `raidDifficulties`, category catalog and the versioned no-rank allocation policy. A schedule entry may optionally include `difficulty` (`NORMAL`, `HEROIC` or `MYTHIC`); omission remains valid for legacy and unspecified nights. It creates an immutable audited revision, rejects forbidden fields and stale revisions, and does not change the active season or ledger. `ListSeasons()` includes current public raid rules, difficulties and allocation policy; historical values remain in immutable revisions.
+- Implemented timing extension (2026-12-06): `PreviewSeasonTiming(seasonId, patch,
+  expectedRevision, reason, actor)` returns `{ok=true, value={confirmation,
+  registrationStatus}}` without writing. The token binds guild, author, exact
+  patch, normalized reason, parent revision/hash, and current/resulting effective
+  registration status. Changed dependencies require a fresh preview; operation
+  fingerprints omit time-dependent status so receipts remain idempotent.
+  `UpdateSeasonTiming(seasonId,
+  patch, expectedRevision, operationId, reason, actor, confirmation)` requires that
+  token and produces `SEASON_TIMING_UPDATED`. Only `startAt`, `endAt`,
+  `registrationStartAt`, `registrationEndAt`, `raidSchedule` are accepted; `false`
+  clears either optional end. Authority is `season.draft.edit`; the allowed
+  persisted states are `REGISTRATION_OPEN`, `REVIEW`, `READY`, with no adopted
+  activation. Existing date validation and bounded schedules apply. Stale,
+  incompatible, unconfirmed and out-of-state writes leave all data intact.
+  Successful writes return `{ok=true, value=seasonId, revision}`. Non-timing
+  fields and prior revisions are retained verbatim.
 - `UpdateCategoryCatalog(...)` publishes a new immutable catalog revision; historic catalog revisions remain addressable.
 - `SetRegistrationState(...)` is implemented for opening and closing registration. Opening is date-gated and audited; closing transitions to review. Closing does not complete or archive the season.
 - `CompleteSeason(seasonId, expectedRevision, operationId, reason, actor)` explicitly completes an eligible season and records an immutable revision. `ArchiveSeason(...)` is a separate audited transition after the seven-day grace period. Closing registration alone neither completes nor archives a season.
@@ -61,7 +77,7 @@ the canonical ledger protocol.
 
 ## Enrollment and review
 
-- `UpsertOwnEnrollment(actor, seasonId, expectedRevision, enrollment)` is allowed only during registration, validates inputs, preserves an audit revision, and does not alter Dibs.
+- `UpsertOwnEnrollment(actor, seasonId, expectedRevision, enrollment)` is allowed only during registration, validates inputs, preserves an audit revision, and does not alter Dibs. The optional `classFileName` records the WoW class token when detected or selected manually; older enrollments without it remain valid.
 - `WithdrawOwnEnrollment(...)` retains historical record and removes it from active counts.
 - `AdminUpdateEnrollment(...)` allows verified GM/Officer correction/removal with expected revision and reasoned audit. It is implemented.
 - `GetPublicRosterPage(seasonId, options)` returns an allowlisted deterministic page and matching composition totals (roles, categories, classes, armor, unique linked people); page size is clamped to 50.
@@ -95,6 +111,31 @@ the canonical ledger protocol.
 - Archive records a new immutable lifecycle revision only after completion and the seven-day grace period. It never deletes history or makes a draft current.
 
 These signatures define the completed service contract. Automated coverage and its limits are recorded in the feature validation quickstart.
+
+## Revision history, restore and shared drafts — 2026-12-06
+
+All operations require `season.draft.edit` (GM/Officer) and fail closed otherwise.
+
+- `GetSeasonRevisionDetail(seasonId, revision)` returns the revision's rules,
+  Core criteria, timing, lifecycle, action, reason, author and timestamp, plus a
+  `changes` map (`raidRules`, `promotionPolicy`, `timing`) against the current revision.
+- `PreviewSeasonRevisionRestore(seasonId, sourceRevision, scope, expectedRevision, reason, actor)`
+  with `scope` `RULES` or `TIMING` returns `{ confirmation, changes }`. `RULES` is
+  refused for completed/archived seasons and when nothing differs; `TIMING` is
+  refused after activation (`SEASON_READ_ONLY`) and when nothing differs.
+- `RestoreSeasonRevision(seasonId, sourceRevision, scope, expectedRevision, operationId, reason, actor, confirmation)`
+  requires the unchanged preview token and creates one new revision through
+  `PublishSeasonPolicy` (`RULES`) or the existing draft/timing edit (`TIMING`).
+- `GetPolicyDraft(seasonId)`, `GetPolicyDraftHistory(seasonId)`,
+  `SavePolicyDraft(seasonId, content, expectedDraftRevision, actor)`,
+  `DiscardPolicyDraft(seasonId, expectedDraftRevision, reason, actor)`,
+  `PreviewPolicyDraftPublish(seasonId, expectedDraftRevision, expectedRevision, reason, actor)` and
+  `PublishPolicyDraft(seasonId, expectedDraftRevision, expectedRevision, operationId, reason, actor, confirmation)`
+  manage the shared draft. A stale `expectedDraftRevision` returns `DRAFT_STALE`
+  without changing data. Publishing applies the rules and timing changes in that
+  order through the same paths as restore, then closes the draft; a failure in
+  the second step is reported with the first committed revision and the draft
+  stays open. `ApplyPolicyDraftSyncPayload(payload, sender)` adopts received drafts.
 
 Representative failures include `MODULE_DISABLED`, `GUILD_ADMIN_REQUIRED`, `PERMISSION_DENIED`, `SEASON_NOT_FOUND`, `INVALID_TRANSITION`, `REGISTRATION_CLOSED`, `REGISTRATION_NOT_OPEN`, `STALE_REVISION`, `OPERATION_CONFLICT`, `SEASON_READ_ONLY`, `CONFIRMATION_REQUIRED`, `ACTIVATION_MANIFEST_TOO_LARGE`, `SEASON_IDENTITY_TOO_LARGE`, `STALE_RECONCILIATION_PREVIEW`, and canonical coordinator/ledger readiness errors.
 

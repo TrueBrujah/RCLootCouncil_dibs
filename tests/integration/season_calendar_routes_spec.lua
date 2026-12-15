@@ -2,8 +2,10 @@ local loader = require("helpers.load_addon")
 local wow = require("helpers.wow_api")
 local writeDependentIt = require("helpers.calendar_write_test")
 
-local function scene(editable)
-  local _, dibs = loader.load({ withAce3 = true })
+local function scene(editable, loadOptions)
+  loadOptions = loadOptions or {}
+  loadOptions.withAce3 = true
+  local _, dibs = loader.load(loadOptions)
   local db = dibs.GetDB()
   db.seasonalRoster = { seasons = {
     s1 = { currentRevision = 1, revisions = { ["1"] = {} } },
@@ -42,6 +44,27 @@ local function scene(editable)
 end
 
 describe("Local season calendar routes", function()
+  it("shows the selected season description, published rules, and Core criteria as rich text", function()
+    local dibs, _, frame = scene(false)
+    dibs.SeasonalRoster.ListSeasons = function() return {
+      { seasonId = "s1", name = "One", description = "Season *intro*", raidRules = "**Rules**",
+        rulesRevision = 3, promotionPolicy = "__Core__ review" },
+    } end
+    local viewers = {}
+    dibs.AceGUI.AddRichTextViewer = function(_, _, label, source, width, height, maxLength)
+      viewers[#viewers + 1] = { label = label, source = source, height = height, maxLength = maxLength }
+      return {}
+    end
+    frame:Refresh()
+    assert_equal(3, #viewers)
+    assert_equal("Season *intro*", viewers[1].source)
+    assert_equal("**Rules**", viewers[2].source)
+    assert_true(viewers[2].label:find(string.format(dibs.L.SEASONAL_ROSTER_PUBLISHED_REVISION, 3), 1, true) ~= nil)
+    assert_equal("__Core__ review", viewers[3].source)
+    assert_equal(dibs.L.SEASONAL_ROSTER_CORE_POLICY, viewers[3].label)
+    assert_equal(4000, viewers[3].maxLength)
+  end)
+
   it("dispatches the Player and Officer navigation routes to the shared adapter", function()
     local dibs = scene(false)
     dibs.Wizard.GetNavigationAccess = function()
@@ -443,5 +466,158 @@ describe("Local season calendar routes", function()
     assert_equal(3, state.events[eventId].revision)
     assert_true(state.events[eventId].cancelled)
     assert_equal(eventId, db.seasonCalendar.audit[#db.seasonCalendar.audit].entityId)
+  end)
+
+  describe("registration boundaries", function()
+    local function noon(day) return os.time({ year = 2026, month = 9, day = day, hour = 12 }) end
+    -- The shared WoW double ignores timestamps; use real formatting only for explicit timestamps.
+    local function withRealDate(body)
+      local original = _G.date
+      _G.date = function(format, timestamp)
+        if timestamp == nil then return original(format) end
+        return os.date(format, timestamp)
+      end
+      local ok, failure = pcall(body)
+      _G.date = original
+      if not ok then error(failure, 0) end
+    end
+    local function useSeasons(dibs, seasons) dibs.SeasonalRoster.ListSeasons = function() return seasons end end
+    local function labels(root, out)
+      out = out or {}
+      for _, child in ipairs(root.children or {}) do
+        if child.kind == "Label" then out[#out + 1] = tostring(child.text or child.label) end
+        labels(child, out)
+      end
+      return out
+    end
+    local function has(root, wanted)
+      for _, value in ipairs(labels(root)) do if value == wanted then return true end end
+    end
+    local function buttonCaptions(root, out)
+      out = out or {}
+      for _, child in ipairs(root.children or {}) do
+        if child.kind == "Button" then out[#out + 1] = tostring(child.text or child.label) end
+        buttonCaptions(child, out)
+      end
+      return out
+    end
+    local function anyCaption(root, fragment)
+      for _, value in ipairs(buttonCaptions(root)) do if value:find(fragment, 1, true) then return true end end
+    end
+
+    it("shows dates, real status and time basis without calendar data, and marks the month grid", function()
+      local dibs, db, frame, _, _, _, parent = scene(false)
+      useSeasons(dibs, { { seasonId = "s1", name = "One", registrationStartAt = noon(10),
+        registrationEndAt = noon(20), lifecycle = { registrationStatus = "SCHEDULED" } } })
+      withRealDate(function() frame:Refresh() end)
+      assert_true(has(parent, "Registration opens: 2026-09-10"), table.concat(labels(parent), " | "))
+      assert_true(has(parent, "Registration closes: 2026-09-20"))
+      assert_true(has(parent, "Registration status: " .. dibs.OfficerUI.SeasonalText("SCHEDULED")))
+      assert_true(has(parent, dibs.L.SEASON_CALENDAR_REGISTRATION_BASIS))
+      assert_true(has(parent, "Calendar data missing."))
+      assert_true(anyCaption(parent, "Reg. opens"))
+      assert_true(anyCaption(parent, "Reg. closes"))
+      assert_nil(db.seasonCalendar)
+    end)
+
+    it("shows unset and invalid boundaries instead of inventing dates", function()
+      local dibs, _, frame, _, _, _, parent = scene(false)
+      useSeasons(dibs, { { seasonId = "s1", name = "One", registrationStartAt = -5 } })
+      frame:Refresh()
+      assert_true(has(parent, "Registration opens: Invalid date"))
+      assert_true(has(parent, "Registration closes: Not set"))
+      assert_nil(anyCaption(parent, "Reg. opens"))
+      assert_nil(anyCaption(parent, "Reg. closes"))
+      assert_true(has(parent, "Registration status: Unknown"))
+    end)
+
+    it("localizes the registration section in French", function()
+      local dibs, _, frame, _, _, _, parent = scene(false, { wow = { locale = "frFR" } })
+      useSeasons(dibs, { { seasonId = "s1", name = "Un", registrationStartAt = noon(10) } })
+      withRealDate(function() frame:Refresh() end)
+      assert_true(has(parent, "Ouverture des inscriptions : 2026-09-10"))
+      assert_true(has(parent, "Fermeture des inscriptions : Non définie"))
+      assert_true(anyCaption(parent, "Insc. ouvre"))
+    end)
+
+    it("opens the Player registration for the selected season without writes and keeps drafts", function()
+      local dibs, db, frame, _, click, _, parent = scene(false)
+      local seasons = { { seasonId = "s1", name = "One", registrationStartAt = noon(10) },
+        { seasonId = "s2", name = "Two", registrationStartAt = noon(12) } }
+      useSeasons(dibs, seasons)
+      dibs.PlayerUI.GetNavigation = function() return { { value = "seasonal-roster" } } end
+      local opened
+      function frame.SelectTab(tab) opened = tab end
+      frame.calendarSeasonId = "s2"
+      frame.seasonalRosterMessage = "unsaved"
+      frame.seasonalRosterPage = "characters"
+      frame:Refresh()
+      local before = #dibs.Ledger.GetAllTransactions()
+      click("Open my registration")
+      assert_equal("seasonal-roster", opened)
+      assert_equal("s2", frame.seasonalRosterSeasonId)
+      assert_equal("enrollment", frame.seasonalRosterPage)
+      assert_nil(frame.seasonalRosterMessage)
+      assert_nil(db.seasonCalendar)
+      assert_equal(before, #dibs.Ledger.GetAllTransactions())
+      frame.seasonalRosterMessage = "kept"
+      click("Open my registration")
+      assert_equal("kept", frame.seasonalRosterMessage)
+      assert_true(#labels(parent) > 0)
+    end)
+
+    it("opens Officer management only through the existing route and hides the shortcut otherwise", function()
+      local dibs, _, frame, find, click = scene(true)
+      useSeasons(dibs, { { seasonId = "s1", name = "One", registrationStartAt = noon(10) } })
+      frame:Refresh()
+      assert_nil(find("Button", "Manage this season's registration"))
+      local opened
+      function frame:ActivateRoute(route) opened = route end
+      frame.seasonalRosterActivationPreview = { stale = true }
+      frame.seasonalRosterPage = "configuration"
+      frame:Refresh()
+      click("Manage this season's registration")
+      assert_equal("seasonalRoster", opened)
+      assert_equal("s1", frame.seasonalRosterSeasonId)
+      assert_equal("operations", frame.seasonalRosterPage)
+      assert_nil(frame.seasonalRosterActivationPreview)
+    end)
+
+    it("opens registration directly from either marked day without calendar data or writes", function()
+      for _, officer in ipairs({ false, true }) do
+        local dibs, db, frame, _, click, _, parent = scene(officer)
+        useSeasons(dibs, { { seasonId = "s2", name = "Two", registrationStartAt = noon(10),
+          registrationEndAt = noon(20), lifecycle = { registrationStatus = "OPEN" } } })
+        dibs.PlayerUI.GetNavigation = function() return { { value = "seasonal-roster" } } end
+        local opened
+        function frame.SelectTab(route) opened = route end
+        function frame:ActivateRoute(route) opened = route end
+        withRealDate(function() frame:Refresh() end)
+        local before = #dibs.Ledger.GetAllTransactions()
+        for _, fragment in ipairs({ "Reg. opens", "Reg. closes" }) do
+          local caption
+          for _, value in ipairs(buttonCaptions(parent)) do
+            if value:find(fragment, 1, true) then caption = value; break end
+          end
+          assert_not_nil(caption)
+          frame.seasonalRosterPage = "characters"
+          click(caption)
+          assert_equal(officer and "seasonalRoster" or "seasonal-roster", opened)
+          assert_equal(officer and "operations" or "enrollment", frame.seasonalRosterPage)
+          assert_equal("s2", frame.seasonalRosterSeasonId)
+        end
+        assert_nil(db.seasonCalendar)
+        assert_equal(before, #dibs.Ledger.GetAllTransactions())
+      end
+    end)
+
+    it("hides the Player shortcut when the roster route is unavailable", function()
+      local dibs, _, frame, find = scene(false)
+      useSeasons(dibs, { { seasonId = "s1", name = "One", registrationStartAt = noon(10) } })
+      dibs.PlayerUI.GetNavigation = function() return { { value = "setup-status" } } end
+      function frame.SelectTab() error("must not navigate") end
+      frame:Refresh()
+      assert_nil(find("Button", "Open my registration"))
+    end)
   end)
 end)

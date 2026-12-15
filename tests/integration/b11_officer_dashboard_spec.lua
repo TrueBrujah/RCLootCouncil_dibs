@@ -699,6 +699,7 @@ describe("B11d Officer dashboard", function()
     dibs.UIRenderStats.SetEnabled(true)
     frame:ActivateRoute("diagnostics")
     frame:ActivateRoute("eligibility")
+    frame.eligibilityTabs:SelectTab("identity")
     dibs.UIRenderStats.SetEnabled(false)
     _G.debugprofilestop = originalDebugProfileStop
 
@@ -1028,6 +1029,7 @@ describe("B11d Officer dashboard", function()
     end
 
     frame:ActivateRoute("eligibility")
+    frame.eligibilityTabs:SelectTab("identity")
     frame.selectedSeasonId = nil
     frame:ActivateRoute("eligibility")
 

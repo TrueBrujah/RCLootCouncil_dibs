@@ -99,10 +99,10 @@ describe("RF-0019 Player eligibility surface and integration badge", function()
     frame.SelectTab("my-dibs")
     frame:Refresh()
 
-    assert_equal(0, summaryCalls, "collapsed identity must not load the full eligibility summary")
-    assert_nil(seen["Declare alt"], "declaration controls should be collapsed initially")
-    assert_not_nil(seen["Manage Main / alts"], "identity controls need a visible entry point")
-    seen["Manage Main / alts"]()
+    assert_equal(0, summaryCalls, "summary must not load the full eligibility projection")
+    assert_nil(seen["Declare alt"], "declaration controls should not be shown in summary")
+    assert_not_nil(frame.myDibsTabs, "identity controls need a visible entry point")
+    frame.myDibsTabs:SelectTab("characters")
     assert_true(summaryCalls > 0)
     assert_true(seen["Main / alt declarations"] == true,
       "the reachable Player window has no Main / alt declarations section")
@@ -110,12 +110,12 @@ describe("RF-0019 Player eligibility surface and integration badge", function()
     assert_not_nil(seen["Request main change"], "the expanded window has no Request main change control")
     frame.eligibilityCharacter = "Alt-Realm"
     local expandedSummaryCalls = summaryCalls
-    seen["Hide Main / alts"]()
+    frame.myDibsTabs:SelectTab("summary")
     frame:Refresh()
-    assert_equal(expandedSummaryCalls, summaryCalls, "closing identity must stop full projections")
-    assert_equal("Alt-Realm", frame.eligibilityCharacter, "collapsing must preserve the selected character")
+    assert_equal(expandedSummaryCalls, summaryCalls, "leaving identity must stop full projections")
+    assert_equal("Alt-Realm", frame.eligibilityCharacter, "switching categories must preserve the selected character")
     assert_equal(0, #dibs.CharacterEligibility.GetRelationshipStatus("Player-Realm"),
-      "opening and closing identity must not declare a relationship")
+      "switching categories must not declare a relationship")
   end)
 
   it("keeps active probation visible without expanding identity and hides inactive probation", function()
@@ -138,7 +138,7 @@ describe("RF-0019 Player eligibility surface and integration badge", function()
     frame:Refresh()
     assert_true(not hasLabel("Main-change probation"), "inactive probation should not clutter the summary")
   end)
-  it("puts the balance and active requests before identity controls", function()
+  it("keeps the balance visible while requests and identity have separate categories", function()
     local _, dibs = setup()
     local events = {}
     local originalTable, originalButton, originalHeader = dibs.AceGUI.AddTable,
@@ -152,13 +152,15 @@ describe("RF-0019 Player eligibility surface and integration badge", function()
       return originalHeader(shell, parent, title, ...)
     end
     dibs.AceGUI.AddButton = function(shell, parent, title, ...)
-      if title == "Manage Main / alts" then events[#events + 1] = "identity" end
+      if title == "Declare alt" then events[#events + 1] = "identity" end
       return originalButton(shell, parent, title, ...)
     end
-    dibs.PlayerUI.Show()
+    local frame = dibs.PlayerUI.Show()
     assert_equal("balance", events[1])
-    assert_equal("active", events[2])
-    assert_equal("identity", events[3])
+    frame.myDibsTabs:SelectTab("predibs")
+    assert_equal("active", events[#events])
+    frame.myDibsTabs:SelectTab("characters")
+    assert_equal("identity", events[#events])
   end)
 
   it("localizes the identity disclosure and submitted feedback in French", function()
@@ -180,9 +182,7 @@ describe("RF-0019 Player eligibility surface and integration badge", function()
     local frame = dibs.PlayerUI.Show()
     assert_true(headings["Mes Dibs"] == true)
     assert_equal("Mes Dibs", dibs.PlayerUI.GetNavigation()[1].text)
-    assert_not_nil(buttons["Gérer mon Main et mes alts"])
-    buttons["Gérer mon Main et mes alts"]()
-    assert_not_nil(buttons["Masquer Main et alts"])
+    frame.myDibsTabs:SelectTab("characters")
     assert_not_nil(buttons["Demander un changement de Main"])
     buttons["Déclarer un alt"]()
     local feedbackShown = false
@@ -248,8 +248,8 @@ describe("RF-0019 Player eligibility surface and integration badge", function()
     frame.SelectTab("my-dibs")
     frame:Refresh()
 
-    assert_not_nil(buttons["Manage Main / alts"], "no identity entry point was rendered")
-    buttons["Manage Main / alts"]()
+    assert_not_nil(frame.myDibsTabs, "no identity entry point was rendered")
+    frame.myDibsTabs:SelectTab("characters")
     assert_not_nil(buttons["Declare alt"], "no Declare alt control was rendered")
     buttons["Declare alt"]()
 
@@ -295,8 +295,7 @@ describe("RF-0019 Player eligibility surface and integration badge", function()
     frame:Show()
     frame.SelectTab("my-dibs")
     frame:Refresh()
-    assert_not_nil(buttons["Manage Main / alts"])
-    buttons["Manage Main / alts"]()
+    frame.myDibsTabs:SelectTab("characters")
     assert_true(dropdowns["Online characters"]
       and dropdowns["Online characters"].values["OnlineAlt-Realm"] ~= nil,
       "the online character should appear in the online section")

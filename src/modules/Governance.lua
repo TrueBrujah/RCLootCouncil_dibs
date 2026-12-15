@@ -126,6 +126,72 @@ local function persistedProposalCount(authority)
   return count
 end
 
+local function normalizeDisputeOperationIntent(intent)
+  if type(intent) ~= "table" or type(intent.signedEntries) ~= "table"
+    or type(intent.requestRevision) ~= "number" or intent.requestRevision ~= intent.requestRevision
+    or intent.requestRevision == math.huge or intent.requestRevision == -math.huge
+    or intent.requestRevision ~= math.floor(intent.requestRevision) or intent.requestRevision < 1
+    or type(intent.actor) ~= "table" or type(intent.actor.memberKey) ~= "string"
+    or intent.actor.memberKey == "" then
+    return nil, "INVALID_OPERATION"
+  end
+  local normalized = copy(intent)
+  normalized.operationId, normalized.payloadHash, normalized.timestamp = nil, nil, nil
+  normalized.actor = { memberKey = intent.actor.memberKey }
+  local count, maximum = 0, 0
+  for index, entry in pairs(normalized.signedEntries) do
+    if type(index) ~= "number" or index ~= index or index == math.huge or index == -math.huge
+      or index ~= math.floor(index) or index < 1 or type(entry) ~= "table" then
+      return nil, "INVALID_OPERATION"
+    end
+    count = count + 1
+    if index > maximum then maximum = index end
+    entry.operationId, entry.transactionId, entry.entryIndex = nil, nil, nil
+  end
+  if count ~= maximum then return nil, "INVALID_OPERATION" end
+  return normalized
+end
+
+local function disputeOperationProposalContent(proposal)
+  return {
+    schema = proposal.schema,
+    recordClass = proposal.recordClass,
+    proposalId = proposal.proposalId,
+    intentHash = proposal.intentHash,
+    intentContent = proposal.intentContent,
+    operation = proposal.operation,
+    ledgerEpoch = proposal.ledgerEpoch,
+    coordinator = proposal.coordinator,
+    createdAt = proposal.createdAt,
+  }
+end
+
+local function sameDisputeOperationProposal(first, second)
+  return type(first) == "table" and type(second) == "table"
+    and canonicalText(disputeOperationProposalContent(first))
+      == canonicalText(disputeOperationProposalContent(second))
+end
+
+local function disputeProposalIdCollision(authority, proposalId)
+  return authority.proposals[proposalId] ~= nil
+    or authority.disputeOperationProposals[proposalId] ~= nil
+end
+
+local function disputeOperationIdentityCollision(authority, operation)
+  for _, proposal in pairs(authority.disputeOperationProposals) do
+    local existing = type(proposal) == "table" and proposal.operation
+    if type(existing) == "table" then
+      if existing.operationId == operation.operationId then return "OPERATION_ID_CONFLICT" end
+      for _, entry in ipairs(operation.signedEntries or {}) do
+        for _, storedEntry in ipairs(existing.signedEntries or {}) do
+          if entry.transactionId == storedEntry.transactionId then return "TRANSACTION_ID_CONFLICT" end
+        end
+      end
+    end
+  end
+  return nil
+end
+
 local function defaultState()
   return {
     schema = SCHEMA,
@@ -864,31 +930,45 @@ function Governance.CreateDisputeOperationProposal(intent)
   if not rosterMember or rosterMember.status ~= "RESOLVED" or (rosterMember.role ~= "gm" and rosterMember.role ~= "officer") then
     return nil, "PROPOSER_NOT_AUTHORIZED"
   end
-  if type(intent.requestId) ~= "string" or intent.requestId == "" or type(intent.requestRevision) ~= "number" then
-    return nil, "INVALID_OPERATION"
+  local currentProposer = Dibs.Identity and Dibs.Identity.CreateSnapshot
+    and Dibs.Identity.CreateSnapshot(Dibs.GetPlayerName and Dibs.GetPlayerName())
+  local permission = Dibs.Permissions and Dibs.Permissions.Evaluate
+    and Dibs.Permissions.Evaluate("ledger.operation", proposer.displayName)
+  if not currentProposer or currentProposer.memberKey ~= proposer.memberKey
+    or not permission or permission.allowed ~= true then
+    return nil, "PROPOSER_NOT_AUTHORIZED"
   end
+  if type(intent.requestId) ~= "string" or intent.requestId == "" then return nil, "INVALID_OPERATION" end
   local authority = authorityState(ensureState())
   local operationProposals = authority.disputeOperationProposals
-  local intentContent = copy(intent)
-  intentContent.operationId, intentContent.payloadHash = nil, nil
-  -- The timestamp is captured on first creation and belongs to the stable
-  -- operation. A retry may arrive later, but must reuse that stored snapshot.
-  intentContent.timestamp = nil
-  for _, entry in ipairs(intentContent.signedEntries) do
-    entry.operationId, entry.transactionId, entry.entryIndex = nil, nil, nil
-  end
+  local intentContent, intentReason = normalizeDisputeOperationIntent(intent)
+  if not intentContent then return nil, intentReason end
   local intentHash = authorityHash("DISPUTE_OPERATION_INTENT", intentContent)
   for _, existing in pairs(operationProposals) do
-    if type(existing) == "table" and existing.operation.requestId == intent.requestId
-      and existing.operation.requestRevision == intent.requestRevision then
-      if existing.intentHash == intentHash and canonicalText(existing.intentContent) == canonicalText(intentContent) then
+    local existingOperation = type(existing) == "table" and existing.operation
+    if type(existingOperation) == "table" and existingOperation.requestId == intent.requestId
+      and existingOperation.requestRevision == intent.requestRevision then
+      local existingContent = normalizeDisputeOperationIntent(existing.intentContent)
+      if existingContent and canonicalText(existingContent) == canonicalText(intentContent) then
+        if existing.status ~= "PENDING" then
+          if existing.status == "STALE" and existing.resolutionReason == "STALE_AUTHORITY" then
+            return nil, "STALE_AUTHORITY"
+          end
+          return copy(existing), existing.status
+        end
         if existing.ledgerEpoch ~= authority.ledgerEpoch or type(existing.coordinator) ~= "table"
           or type(authority.coordinator) ~= "table"
-          or existing.coordinator.memberKey ~= authority.coordinator.memberKey then return nil, "STALE_AUTHORITY" end
+          or existing.coordinator.memberKey ~= authority.coordinator.memberKey then
+          return nil, "STALE_AUTHORITY"
+        end
         return copy(existing), "IDEMPOTENT_PROPOSAL"
       end
       if existing.status == "COMMITTED" then return nil, "DISPUTE_REVISION_ALREADY_CORRECTED" end
     end
+  end
+  if authority.state ~= "ACTIVE" or type(authority.coordinator) ~= "table"
+    or not isInteger(authority.ledgerEpoch) or authority.ledgerEpoch < 1 then
+    return nil, "COORDINATOR_UNAVAILABLE"
   end
   if persistedProposalCount(authority) >= MAX_PROPOSALS then return nil, "PROPOSAL_LIMIT_EXCEEDED" end
   if type(Dibs.Ledger) ~= "table" or type(Dibs.Ledger.BuildDisputeOperation) ~= "function" then
@@ -908,8 +988,18 @@ function Governance.CreateDisputeOperationProposal(intent)
   end
   local built, buildReason = Dibs.Ledger.BuildDisputeOperation(operation)
   if not built then return nil, buildReason or "INVALID_OPERATION" end
+  if type(Dibs.Ledger.CheckDisputeOperationReplay) ~= "function" then
+    return nil, "CANONICAL_OPERATION_UNAVAILABLE"
+  end
+  local replay, replayReason = Dibs.Ledger.CheckDisputeOperationReplay(built)
+  if type(replay) ~= "table" or replay.status ~= "NEW" then
+    return nil, replay and replay.reasonCode or replayReason or "OPERATION_ID_CONFLICT"
+  end
+  local identityConflict = disputeOperationIdentityCollision(authority, built)
+  if identityConflict then return nil, identityConflict end
   local proposalId = Dibs.NewId and Dibs.NewId("ledger-operation-proposal")
     or ("ledger-operation-proposal-" .. tostring(time()) .. "-" .. tostring(math.random(100000, 999999)))
+  if disputeProposalIdCollision(authority, proposalId) then return nil, "PROPOSAL_ID_CONFLICT" end
   local proposal = {
     schema = 1, recordClass = "LEDGER_OPERATION_PROPOSAL", proposalId = proposalId,
     intentHash = intentHash, intentContent = intentContent, operation = copy(built),
@@ -934,13 +1024,145 @@ function Governance.GetDisputeOperationProposals()
   return values
 end
 
-function Governance.NoteDisputeOperationRelayAttempt(proposalId)
+function Governance.IsSameDisputeOperationProposal(first, second)
+  return sameDisputeOperationProposal(first, second)
+end
+
+function Governance.CanRelayDisputeOperationProposal(proposalId)
   local proposal = authorityState(ensureState()).disputeOperationProposals[proposalId]
-  if not proposal or proposal.status ~= "PENDING" then return nil, "PROPOSAL_NOT_PENDING" end
-  if proposal.relayAttempts >= MAX_RELAY_ATTEMPT_COUNT then return nil, "RELAY_ATTEMPT_LIMIT_EXCEEDED" end
+  if not proposal or proposal.status ~= "PENDING" then return false, "PROPOSAL_NOT_PENDING" end
+  local attempts = proposal.relayAttempts
+  if not isInteger(attempts) or attempts < 0 then return false, "RELAY_ATTEMPT_STATE_INVALID" end
+  if attempts >= MAX_RELAY_ATTEMPT_COUNT then return false, "RELAY_ATTEMPT_LIMIT_EXCEEDED" end
+  return true
+end
+
+function Governance.ReceiveDisputeOperationProposal(proposal, sender, senderMemberKey)
+  if type(proposal) ~= "table" or proposal.schema ~= 1
+    or proposal.recordClass ~= "LEDGER_OPERATION_PROPOSAL"
+    or type(proposal.proposalId) ~= "string" or proposal.proposalId == ""
+    or #proposal.proposalId > 160 or proposal.status ~= "PENDING"
+    or type(proposal.intentHash) ~= "string" or type(proposal.intentContent) ~= "table"
+    or type(proposal.operation) ~= "table" or type(proposal.coordinator) ~= "table"
+    or type(proposal.coordinator.memberKey) ~= "string"
+    or type(proposal.coordinator.displayName) ~= "string"
+    or not isInteger(proposal.ledgerEpoch) or proposal.ledgerEpoch < 1
+    or type(proposal.createdAt) ~= "number" or proposal.createdAt ~= proposal.createdAt
+    or proposal.createdAt == math.huge or proposal.createdAt == -math.huge then
+    return false, "INVALID_OPERATION_PROPOSAL"
+  end
+  local blocked, sandboxReason = rejectSandbox()
+  if blocked then return false, sandboxReason end
+  local ledger = Dibs.Ledger
+  if not ledger or type(ledger.IsDisputeOperationTransportEnabled) ~= "function"
+    or ledger.IsDisputeOperationTransportEnabled() ~= true then
+    return false, "CANONICAL_DISPUTE_OPERATIONS_DISABLED"
+  end
+
+  local identity = Dibs.Identity
+  local actualSender = identity and identity.ResolveRosterMember and identity.ResolveRosterMember(sender)
+  local senderSnapshot = sender and snapshot(sender)
+  local permissionRole = senderSnapshot and Dibs.Permissions and Dibs.Permissions.GetGuildRole
+    and Dibs.Permissions.GetGuildRole(senderSnapshot.displayName)
+  if not actualSender or actualSender.status ~= "RESOLVED"
+    or (actualSender.role ~= "gm" and actualSender.role ~= "officer")
+    or permissionRole ~= actualSender.role
+    or not senderSnapshot or senderSnapshot.memberKey ~= actualSender.memberKey
+    or (senderMemberKey ~= nil and senderMemberKey ~= actualSender.memberKey)
+    or type(proposal.operation.actor) ~= "table"
+    or proposal.operation.actor.memberKey ~= actualSender.memberKey
+    or proposal.operation.actor.displayName ~= senderSnapshot.displayName then
+    return false, "PROPOSER_NOT_AUTHORIZED"
+  end
+
+  local authority = authorityState(ensureState())
+  local localMember = identity and identity.CreateSnapshot
+    and identity.CreateSnapshot(Dibs.GetPlayerName and Dibs.GetPlayerName())
+  local coordinator = authority.coordinator
+  local verifiedCoordinator = type(coordinator) == "table" and identity and identity.ResolveRosterMember
+    and identity.ResolveRosterMember(coordinator.displayName)
+  if authority.state ~= "ACTIVE" or not localMember or not coordinator
+    or coordinator.memberKey ~= localMember.memberKey
+    or not verifiedCoordinator or verifiedCoordinator.status ~= "RESOLVED"
+    or verifiedCoordinator.memberKey ~= coordinator.memberKey then
+    return false, "CURRENT_COORDINATOR_REQUIRED"
+  end
+  if actualSender.memberKey == coordinator.memberKey
+    or proposal.coordinator.memberKey ~= coordinator.memberKey
+    or proposal.coordinator.displayName ~= coordinator.displayName
+    or proposal.ledgerEpoch ~= authority.ledgerEpoch then
+    return false, "STALE_AUTHORITY"
+  end
+
+  local operation = proposal.operation
+  if operation.guildKey ~= (Dibs.GetGuildKey and Dibs.GetGuildKey())
+    or type(operation.ledgerId) ~= "string" or operation.ledgerId == ""
+    or not (Governance.IsLedgerApproved and Governance.IsLedgerApproved(operation.ledgerId)) then
+    return false, "LEDGER_SCOPE_MISMATCH"
+  end
+  local normalizedOperation, operationReason = normalizeDisputeOperationIntent(operation)
+  local normalizedIntent, intentReason = normalizeDisputeOperationIntent(proposal.intentContent)
+  if not normalizedOperation or not normalizedIntent
+    or canonicalText(normalizedOperation) ~= canonicalText(normalizedIntent)
+    or proposal.intentHash ~= authorityHash("DISPUTE_OPERATION_INTENT", normalizedIntent) then
+    return false, operationReason or intentReason or "OPERATION_INTENT_HASH_MISMATCH"
+  end
+  local operationProposals = authority.disputeOperationProposals
+  local existing = operationProposals[proposal.proposalId]
+  if existing then
+    if sameDisputeOperationProposal(existing, proposal) then return true, "DUPLICATE" end
+    return false, "PROPOSAL_ID_CONFLICT"
+  end
+  local valid, validationReason = false, "CANONICAL_OPERATION_UNAVAILABLE"
+  if ledger.ValidateDisputeOperation then valid, validationReason = ledger.ValidateDisputeOperation(operation) end
+  if valid ~= true then return false, validationReason or "INVALID_OPERATION" end
+  local replay, replayReason = nil, "CANONICAL_OPERATION_UNAVAILABLE"
+  if ledger.CheckDisputeOperationReplay then replay, replayReason = ledger.CheckDisputeOperationReplay(operation) end
+  if type(replay) ~= "table" or replay.status ~= "NEW" then
+    return false, replay and replay.reasonCode or replayReason or "OPERATION_ID_CONFLICT"
+  end
+
+  if disputeProposalIdCollision(authority, proposal.proposalId) then return false, "PROPOSAL_ID_CONFLICT" end
+  local identityConflict = disputeOperationIdentityCollision(authority, operation)
+  if identityConflict then return false, identityConflict end
+  if persistedProposalCount(authority) >= MAX_PROPOSALS then return false, "PROPOSAL_LIMIT_EXCEEDED" end
+
+  local stored = copy(proposal)
+  stored.relayAttempts = 0
+  stored.relayAttemptAt = nil
+  stored.relayStatus = nil
+  stored.relayContentHash = nil
+  stored.relayAcknowledgedAt = nil
+  operationProposals[proposal.proposalId] = stored
+  return true, "RECEIVED"
+end
+
+function Governance.NoteDisputeOperationRelayAttempt(proposalId, contentHash)
+  local proposal = authorityState(ensureState()).disputeOperationProposals[proposalId]
+  local allowed, allowReason = Governance.CanRelayDisputeOperationProposal(proposalId)
+  if not allowed then return nil, allowReason end
+  if contentHash ~= nil and (type(contentHash) ~= "string" or contentHash == "") then
+    return nil, "INVALID_PROPOSAL_CONTENT_HASH"
+  end
   proposal.relayAttempts = proposal.relayAttempts + 1
   proposal.relayAttemptAt = (Dibs.GetTimestamp and Dibs.GetTimestamp()) or time()
+  proposal.relayStatus = "SENT"
+  if contentHash ~= nil then proposal.relayContentHash = contentHash end
   return proposal.relayAttempts
+end
+
+function Governance.RecordDisputeOperationProposalRelayAck(proposalId, result, contentHash)
+  if result ~= "RECEIVED" and result ~= "DUPLICATE" and result ~= "REJECTED"
+    and result ~= "STALE" and result ~= "INCOMPATIBLE" then
+    return false, "INVALID_PROPOSAL_ACK_RESULT"
+  end
+  if type(contentHash) ~= "string" or contentHash == "" then return false, "INVALID_PROPOSAL_CONTENT_HASH" end
+  local proposal = authorityState(ensureState()).disputeOperationProposals[proposalId]
+  if not proposal or proposal.status ~= "PENDING" then return false, "PROPOSAL_NOT_PENDING" end
+  if proposal.relayContentHash ~= contentHash then return false, "PROPOSAL_ACK_CONTENT_MISMATCH" end
+  proposal.relayStatus = result
+  proposal.relayAcknowledgedAt = (Dibs.GetTimestamp and Dibs.GetTimestamp()) or time()
+  return true, "PROPOSAL_ACK_APPLIED"
 end
 
 function Governance.ResolveDisputeOperationProposal(proposalId, status, reasonCode, commit)
