@@ -167,15 +167,29 @@ local function normalizeLegacyPlayerKey(playerName) return string.lower(trim(tos
 
 -- The activation snapshot fixes one accounting owner for each seasonal
 -- person. Main changes select a character; they never move old transactions.
+-- Indexes are keyed by the activationIdentities table reference: roster writes
+-- persist through staged store copies, so any adopted identity change produces
+-- a new table and misses this cache. Weak keys release superseded indexes.
+local activationIdentityIndexes = setmetatable({}, { __mode = "k" })
+
+local function activationIdentityIndex(identities)
+  local index = activationIdentityIndexes[identities]
+  if index then return index end
+  index = {}
+  for _, snapshot in pairs(identities) do
+    for _, key in ipairs(snapshot.memberKeys or {}) do
+      if index[key] == nil then index[key] = snapshot.mainCharacterKey end
+    end
+  end
+  activationIdentityIndexes[identities] = index
+  return index
+end
+
 local function seasonalAccountingKey(memberKey, seasonId)
   local db = Dibs.GetDB()
   local season = db.seasonalRoster and db.seasonalRoster.seasons[seasonId]
-  if season and season.activationAdopted then
-    for _, snapshot in pairs(season.activationIdentities or {}) do
-      for _, key in ipairs(snapshot.memberKeys or {}) do
-        if key == memberKey then return snapshot.mainCharacterKey end
-      end
-    end
+  if season and season.activationAdopted and type(season.activationIdentities) == "table" then
+    return activationIdentityIndex(season.activationIdentities)[memberKey] or memberKey
   end
   return memberKey
 end

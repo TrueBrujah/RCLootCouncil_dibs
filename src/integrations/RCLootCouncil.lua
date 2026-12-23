@@ -165,8 +165,9 @@ local function getDibTypeSettings()
   return db.settings.dibAllowedTypes
 end
 
-local typeAllowanceCache = {}
+local typeAllowanceCache, typeAllowanceCacheOrder = {}, {}
 local TYPE_ALLOWANCE_CACHE_TTL = 300
+local MAX_TYPE_ALLOWANCE_ENTRIES = 256
 local MAX_ITEM_SEMANTIC_FAMILIES = 256
 local ITEM_SEMANTIC_FAMILY_CACHE_TTL = 300
 local itemSemanticFamiliesCache, itemSemanticFamiliesCacheOrder = {}, {}
@@ -176,6 +177,49 @@ local function copyStringList(values)
   local result = {}
   for index, value in ipairs(values or {}) do result[index] = value end
   return result
+end
+
+local function rememberTypeAllowance(key, entry)
+  if typeAllowanceCache[key] == nil then
+    if #typeAllowanceCacheOrder >= MAX_TYPE_ALLOWANCE_ENTRIES then
+      local oldest = table.remove(typeAllowanceCacheOrder, 1)
+      typeAllowanceCache[oldest] = nil
+    end
+    typeAllowanceCacheOrder[#typeAllowanceCacheOrder + 1] = key
+  end
+  typeAllowanceCache[key] = entry
+end
+
+-- Item data surfaces whose late appearance (RCLootCouncil token table, tooltip
+-- or mount APIs) can change how the same item classifies. Cached verdicts are
+-- only reused while every observed surface is identical.
+local function itemDataSurfaceFingerprint()
+  local itemApi = type(_G.C_Item) == "table" and _G.C_Item or nil
+  local tooltipApi = type(_G.C_TooltipInfo) == "table" and _G.C_TooltipInfo or nil
+  local mountJournalApi = type(_G.C_MountJournal) == "table" and _G.C_MountJournal or nil
+  return {
+    itemApi = itemApi,
+    getItemInfoInstant = itemApi and itemApi.GetItemInfoInstant,
+    tooltipApi = tooltipApi,
+    getHyperlink = tooltipApi and tooltipApi.GetHyperlink,
+    getItemByID = tooltipApi and tooltipApi.GetItemByID,
+    mountJournalApi = mountJournalApi,
+    getMountFromItem = mountJournalApi and mountJournalApi.GetMountFromItem,
+    tokenTable = type(_G.RCTokenTable) == "table" and _G.RCTokenTable or nil,
+    enumTable = _G.Enum,
+  }
+end
+
+local function itemDataSurfaceMatches(entry, surfaces)
+  return entry.itemApi == surfaces.itemApi
+    and entry.getItemInfoInstant == surfaces.getItemInfoInstant
+    and entry.tooltipApi == surfaces.tooltipApi
+    and entry.getHyperlink == surfaces.getHyperlink
+    and entry.getItemByID == surfaces.getItemByID
+    and entry.mountJournalApi == surfaces.mountJournalApi
+    and entry.getMountFromItem == surfaces.getMountFromItem
+    and entry.tokenTable == surfaces.tokenTable
+    and entry.enumTable == surfaces.enumTable
 end
 
 local function rememberItemSemanticFamilies(key, entry)
@@ -672,21 +716,12 @@ local PRIORITY_CATEGORY_ORDER = {
 -- Public semantic mapping for other Dibs services. Equipment slots remain
 -- compatibility hints; protected-loot policy consumes only these families.
 function Dibs.RCLootCouncil.GetItemSemanticFamilies(itemID, responseType)
-  local itemApi = type(_G.C_Item) == "table" and _G.C_Item or nil
-  local tooltipApi = type(_G.C_TooltipInfo) == "table" and _G.C_TooltipInfo or nil
-  local mountJournalApi = type(_G.C_MountJournal) == "table" and _G.C_MountJournal or nil
-  local tokenTable = type(_G.RCTokenTable) == "table" and _G.RCTokenTable or nil
+  local surfaces = itemDataSurfaceFingerprint()
   local cacheKey = tostring(itemID or "0") .. "|" .. tostring(responseType or "default")
   local now = nowSeconds()
   local cached = itemSemanticFamiliesCache[cacheKey]
   if cached and (now - (cached.at or 0)) <= ITEM_SEMANTIC_FAMILY_CACHE_TTL
-    and cached.itemApi == itemApi and cached.getItemInfoInstant == (itemApi and itemApi.GetItemInfoInstant)
-    and cached.tooltipApi == tooltipApi
-    and cached.getHyperlink == (tooltipApi and tooltipApi.GetHyperlink)
-    and cached.getItemByID == (tooltipApi and tooltipApi.GetItemByID)
-    and cached.mountJournalApi == mountJournalApi
-    and cached.getMountFromItem == (mountJournalApi and mountJournalApi.GetMountFromItem)
-    and cached.tokenTable == tokenTable and cached.enumTable == _G.Enum
+    and itemDataSurfaceMatches(cached, surfaces)
   then
     return copyStringList(cached.families)
   end
@@ -705,15 +740,9 @@ function Dibs.RCLootCouncil.GetItemSemanticFamilies(itemID, responseType)
     end
   end
   if #result > 0 and hasInstantItemMetadata == true then
-    rememberItemSemanticFamilies(cacheKey, {
-      at = now, families = result, itemApi = itemApi,
-      getItemInfoInstant = itemApi and itemApi.GetItemInfoInstant,
-      tooltipApi = tooltipApi, getHyperlink = tooltipApi and tooltipApi.GetHyperlink,
-      getItemByID = tooltipApi and tooltipApi.GetItemByID,
-      mountJournalApi = mountJournalApi,
-      getMountFromItem = mountJournalApi and mountJournalApi.GetMountFromItem,
-      tokenTable = tokenTable, enumTable = _G.Enum,
-    })
+    surfaces.at = now
+    surfaces.families = result
+    rememberItemSemanticFamilies(cacheKey, surfaces)
     return copyStringList(result)
   end
   return result
@@ -758,19 +787,33 @@ function Dibs.RCLootCouncil.IsItemDibTypeAllowed(itemID, responseType, options)
   local strictWhitelist = options.strictWhitelist == true
   local cacheKey = tostring(itemID or "0") .. "|" .. tostring(responseType or "default") .. "|" .. tostring(strictWhitelist) .. "|" .. tostring(typePolicyRevision)
   local now = nowSeconds()
+  local surfaces = itemDataSurfaceFingerprint()
   local cached = typeAllowanceCache[cacheKey]
   -- Strict projection is consumed by searchable UI surfaces. Re-evaluate it
   -- every time so a Loot Rules change or a refreshed module state cannot leave
   -- stale candidates visible.
-  if not strictWhitelist and cached and (now - (cached.at or 0)) <= TYPE_ALLOWANCE_CACHE_TTL then
+  if not strictWhitelist and cached and (now - (cached.at or 0)) <= TYPE_ALLOWANCE_CACHE_TTL
+    and itemDataSurfaceMatches(cached, surfaces) then
     return cached.value == true
   end
 
-  local candidates = collectItemTypeCandidates(itemID, responseType)
+  local candidates, hasInstantItemMetadata = collectItemTypeCandidates(itemID, responseType)
+  -- Verdicts derived from unresolved item metadata come from an incomplete
+  -- candidate list; persisting them would freeze a wrong classification for the
+  -- full TTL. Strict-mode verdicts are never read back, so storing them would
+  -- only consume bounded cache capacity.
+  local function verdict(value)
+    if not strictWhitelist and hasInstantItemMetadata == true then
+      surfaces.at = now
+      surfaces.value = value == true
+      rememberTypeAllowance(cacheKey, surfaces)
+    end
+    return value
+  end
+
   for _, candidate in ipairs(candidates) do
     if isCosmeticNonDibType(candidate) then
-      typeAllowanceCache[cacheKey] = { value = false, at = now }
-      return false
+      return verdict(false)
     end
   end
   local hasProgressionToken = false
@@ -787,29 +830,25 @@ function Dibs.RCLootCouncil.IsItemDibTypeAllowed(itemID, responseType, options)
     -- already classified the item as a Curio or Tier Set token; a personal
     -- Catalyst item never receives either progression candidate.
     if isPersonalNonDibType(candidate) and not hasProgressionToken then
-      typeAllowanceCache[cacheKey] = { value = false, at = now }
-      return false
+      return verdict(false)
     end
     -- RCLootCouncil's Catalyst Items button set is broader than the personal
     -- Catalyst resource: Context-token Curios and class Tier Set tokens may be
     -- assigned to that set. Let their semantic candidates win, but fail closed
     -- when the item has no recognised progression token family.
     if isCatalystButtonSetType(candidate) and not hasProgressionToken then
-      typeAllowanceCache[cacheKey] = { value = false, at = now }
-      return false
+      return verdict(false)
     end
   end
   local rules, policyConfigured = getActiveTypePolicyRules()
 
   local priorityDecision, hasPriorityRule = resolvePriorityCategoryRule(rules, candidates)
   if hasPriorityRule then
-    typeAllowanceCache[cacheKey] = { value = priorityDecision == true, at = now }
-    return priorityDecision == true
+    return verdict(priorityDecision == true)
   end
 
   if strictWhitelist and not policyConfigured then
-    typeAllowanceCache[cacheKey] = { value = true, at = now }
-    return true
+    return verdict(true)
   end
 
   local explicitTrue = false
@@ -831,17 +870,14 @@ function Dibs.RCLootCouncil.IsItemDibTypeAllowed(itemID, responseType, options)
   end
 
   if explicitTrue then
-    typeAllowanceCache[cacheKey] = { value = true, at = now }
-    return true
+    return verdict(true)
   end
   if explicitFalse then
-    typeAllowanceCache[cacheKey] = { value = false, at = now }
-    return false
+    return verdict(false)
   end
 
   if strictWhitelist then
-    typeAllowanceCache[cacheKey] = { value = false, at = now }
-    return false
+    return verdict(false)
   end
 
   local hasExplicitRule = false
@@ -849,27 +885,23 @@ function Dibs.RCLootCouncil.IsItemDibTypeAllowed(itemID, responseType, options)
     if readRuleValueCaseInsensitive(rules, key) ~= nil then
       hasExplicitRule = true
       if readRuleValueCaseInsensitive(rules, key) == true then
-        typeAllowanceCache[cacheKey] = { value = true, at = now }
-        return true
+        return verdict(true)
       end
     end
   end
 
   if hasExplicitRule then
-    typeAllowanceCache[cacheKey] = { value = false, at = now }
-    return false
+    return verdict(false)
   end
 
   for _, key in ipairs(candidates) do
     if Dibs.RCLootCouncil.IsDibEnabledForType(key) then
-      typeAllowanceCache[cacheKey] = { value = true, at = now }
-      return true
+      return verdict(true)
     end
   end
 
   local fallback = Dibs.RCLootCouncil.IsDibEnabledForType("default")
-  typeAllowanceCache[cacheKey] = { value = fallback == true, at = now }
-  return fallback
+  return verdict(fallback)
 end
 
 local FORCED_DIB_BUTTON_INDEX = 1

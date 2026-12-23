@@ -644,3 +644,18 @@ Une règle non automatisable ou non vérifiable dans WoW reste un règlement pub
 - La période de probation est exactement 14 jours à compter de l’approbation, sauf clarification ultérieure; l’application de cette pénalité suit les règles Dibs existantes et ne désactive pas globalement le personnage dans RCLootCouncil.
 - Les données historiques restent conservées lorsqu’une saison se termine, quand un module est désactivé ou lorsque le joueur change de guilde; leur visibilité reste limitée à leur guilde d’origine et aux accès autorisés.
 - Le plan doit confirmer les limites des API WoW Retail et du transport addon-à-addon disponibles avant de choisir comment distribuer le roster, particulièrement pour les personnages hors guilde.
+
+## Références transverses (documentaires, non normatives)
+
+- **020-multi-ledger-independent-raid** : les ledgers de guilde multiples
+  représentent la comptabilité séparée d'équipes ou de programmes de raid. Les
+  groupes du calendrier saisonnier de la présente feature sont des étiquettes
+  organisationnelles sans lien avec un ledger. L'activation écrit les
+  allocations initiales dans le ledger actif au moment de l'activation. La
+  question de lier explicitement un groupe de calendrier à un ledger pour les
+  guildes à plusieurs équipes est une décision produit ouverte suivie hors de
+  ce document ; tant qu'elle n'est pas tranchée, les deux features ne doivent
+  pas coupler implicitement l'identité d'un ledger aux groupes du calendrier.
+- Terminologie : une occurrence de raid du calendrier n'est ni une
+  `IndependentRaidSession` (contexte comptable éphémère de 020) ni une session
+  de loot RCLootCouncil ; aucune ne crée ni n'implique l'autre.

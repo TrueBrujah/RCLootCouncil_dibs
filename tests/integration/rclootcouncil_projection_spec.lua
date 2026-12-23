@@ -153,6 +153,45 @@ describe("RCLootCouncil Dibs projections", function()
     assert_equal(4, metadataReads)
   end)
 
+  it("does not freeze a dib type verdict computed from unresolved item metadata", function()
+    local rc = loader.makeRCLootCouncil({ enabled = true })
+    local _, dibs = loader.load({ rclootcouncil = rc, wow = { guildLeader = true } })
+    local itemID = 280030
+    local originalGetItemInfoInstant = _G.C_Item.GetItemInfoInstant
+    local metadataReads = 0
+    _G.C_Item.GetItemInfoInstant = function(input)
+      metadataReads = metadataReads + 1
+      if tonumber(input) == itemID then return nil end
+      return originalGetItemInfoInstant(input)
+    end
+
+    dibs.RCLootCouncil.IsItemDibTypeAllowed(itemID, "INVTYPE_HEAD")
+    dibs.RCLootCouncil.IsItemDibTypeAllowed(itemID, "INVTYPE_HEAD")
+    assert_equal(2, metadataReads, "unresolved metadata verdicts must not be cached")
+
+    _G.C_Item.GetItemInfoInstant = function(input)
+      metadataReads = metadataReads + 1
+      if tonumber(input) == itemID then
+        return input, "Armor", "Cosmetic", "INVTYPE_HEAD", 0, 4, 5
+      end
+      return originalGetItemInfoInstant(input)
+    end
+    assert_equal(false, dibs.RCLootCouncil.IsItemDibTypeAllowed(itemID, "INVTYPE_HEAD"))
+    assert_equal(3, metadataReads, "the cosmetic classification must be visible without waiting for the TTL")
+    assert_equal(false, dibs.RCLootCouncil.IsItemDibTypeAllowed(itemID, "INVTYPE_HEAD"))
+    assert_equal(3, metadataReads, "resolved verdicts are reused without another metadata read")
+
+    _G.C_Item.GetItemInfoInstant = function(input)
+      metadataReads = metadataReads + 1
+      if tonumber(input) == itemID then
+        return input, "Armor", "Cloth", "INVTYPE_HEAD", 0, 4, 1
+      end
+      return originalGetItemInfoInstant(input)
+    end
+    dibs.RCLootCouncil.IsItemDibTypeAllowed(itemID, "INVTYPE_HEAD")
+    assert_equal(4, metadataReads, "a replaced metadata surface must invalidate the cached verdict")
+  end)
+
   it("reads balance and reservations once when computing candidate availability", function()
     local rc = loader.makeRCLootCouncil({ enabled = true })
     local _, dibs = loader.load({ rclootcouncil = rc, wow = { guildLeader = true } })

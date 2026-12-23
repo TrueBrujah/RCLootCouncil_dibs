@@ -2043,7 +2043,7 @@ function Dibs.OfficerUI.RenderSeasonPolicyDraft(shell, parent, frame, season)
       content.timing = timing
     end
     finish(service.SavePolicyDraft(season.seasonId, content, current and current.draftRevision or 0),
-      labels.SEASONAL_ROSTER_DRAFT_SAVED or "Shared draft saved.")
+      labels.SEASONAL_ROSTER_POLICY_DRAFT_SAVED or "Shared draft saved.")
   end, 300)
   if open then
     ui.AddButton(shell, parent, labels.SEASONAL_ROSTER_DRAFT_LOAD or "Load draft into editors", function()
@@ -2056,7 +2056,7 @@ function Dibs.OfficerUI.RenderSeasonPolicyDraft(shell, parent, frame, season)
       state.message = labels.SEASONAL_ROSTER_DRAFT_LOADED or "Draft loaded into the local editors."
       frame:Refresh()
     end, 300)
-    local reason = ui.AddEditBox(shell, parent, labels.SEASONAL_ROSTER_DRAFT_REASON
+    local reason = ui.AddEditBox(shell, parent, labels.SEASONAL_ROSTER_POLICY_DRAFT_REASON
       or "Reason to publish or discard the draft *", function(value)
         state.reason, state.confirmation = value or "", nil
       end, 420)
