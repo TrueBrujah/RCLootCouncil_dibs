@@ -7729,6 +7729,4101 @@ local function createAceWindow(initialRoute, deferInitialRender)
     seasons = function(tabs, shell, self) renderSeasonsPage(shell, tabs) end,
   }
 
+  local function renderSettingsRoute(self, tabs, seasons, current, currentId)
+    local helpText = Dibs.L or {}
+    local seasonValues = {}
+    for _, season in ipairs(seasons) do seasonValues[season.id] = season.name end
+    self.seasonDropdown = Dibs.AceGUI.AddDropdown(shell, tabs, "Selected season", seasonValues, function(value)
+      self.selectedSeasonId, self.inputBoundSeasonId = value, nil
+      self:Refresh()
+    end, 240)
+    Dibs.AceGUI.AddTooltip(self.seasonDropdown, "Selected season", helpText.UI_HELP_SEASON)
+    Dibs.AceGUI.SetValue(self.seasonDropdown, currentId)
+    Dibs.AceGUI.AddButton(shell, tabs, "Previous", function() selectSeason(-1) end, 80)
+    Dibs.AceGUI.AddButton(shell, tabs, "Next", function() selectSeason(1) end, 60)
+    Dibs.AceGUI.AddButton(shell, tabs, "Activate", function()
+      local selected = getSelectedSeason(self)
+      local result = selected and Dibs.ProtectedActions.Execute("season.set", nil, { seasonId = selected.id })
+      self:SetStatus(result and result.ok and ("Active season: " .. selected.name) or (result and result.diagnostic) or "No season selected.")
+      self:Refresh()
+    end, 80)
+    self.seasonLabel = Dibs.AceGUI.AddLabel(shell, tabs, "Season: " .. tostring(current and current.name or "None"), true)
+    self.seasonNameInput = Dibs.AceGUI.AddEditBox(shell, tabs, "Season name", nil, 260)
+    setControlText(self.seasonNameInput, current and current.name or getDefaultSeasonName())
+    Dibs.AceGUI.AddButton(shell, tabs, "Create", function()
+      local name = makeUniqueSeasonName(trimText(getControlText(self.seasonNameInput)))
+      local result = Dibs.ProtectedActions.Execute("season.create", nil, { name = name })
+      if result.ok and result.value then self.selectedSeasonId = result.value.id end
+      self:SetStatus(result.ok and ("Created season: " .. tostring(result.value.name)) or result.diagnostic)
+      self:Refresh()
+    end, 70)
+    Dibs.AceGUI.AddButton(shell, tabs, "Rename", function()
+      local typed = trimText(getControlText(self.seasonNameInput))
+      local duplicate = current and findSeasonByName(typed, current.id)
+       local result = current and typed ~= "" and not duplicate and Dibs.ProtectedActions.Execute("season.rename", nil, { seasonId = current.id, name = typed })
+       self:SetStatus(result and result.ok and result.value and ("Season renamed: " .. result.value.name) or (result and result.diagnostic) or "Unable to rename the selected season.")
+      self:Refresh()
+    end, 70)
+    Dibs.AceGUI.AddButton(shell, tabs, "Delete", function()
+       local result = current and #seasons > 1 and Dibs.ProtectedActions.Execute("season.archive", nil, { seasonId = current.id })
+       if result and result.ok then self.selectedSeasonId = nil end
+       self:SetStatus(result and result.ok and result.value and ("Season archived: " .. result.value.name) or (result and result.diagnostic) or "At least one season must remain.")
+      self:Refresh()
+    end, 70)
+    self.summaryText = Dibs.AceGUI.AddLabel(shell, tabs, Dibs.OfficerUI.BuildStatusText(current), true)
+    self.statusText = Dibs.AceGUI.AddLabel(shell, tabs, self.statusMessage or "Ready", true)
+    local rankPageReconciliationStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin()
+    local reconciliationRows = Dibs.RankRules and Dibs.RankRules.GetAllocationReconciliation
+      and Dibs.RankRules.GetAllocationReconciliation(currentId, nil, { includeBalance = false }) or {}
+    if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
+      Dibs.UIRenderStats.Record("Officer data", "rank-page-reconciliation", rankPageReconciliationStartedAt)
+    end
+    local needsReconciliation = 0
+    for _, row in ipairs(reconciliationRows) do
+      if (tonumber(row.difference) or 0) > 0 then needsReconciliation = needsReconciliation + 1 end
+    end
+    if needsReconciliation > 0 then
+      Dibs.AceGUI.AddLabel(shell, tabs, tostring(needsReconciliation) .. " members need allocation reconciliation.", true)
+      Dibs.AceGUI.AddButton(shell, tabs, "Open Automatic Dibs", function() self:ActivateRoute("automaticDibs") end, 170)
+    end
+    Dibs.AceGUI.AddHeading(shell, tabs, "Rank allocations", helpText.UI_HELP_RANK_ALLOCATION)
+    Dibs.AceGUI.AddLabel(shell, tabs,
+      "Each guild rank has its own starting allocation. Changes are saved per rank.", true)
+    renderRankAllocationRows(shell, tabs, self, currentId)
+    return
+  end
+
+  local function renderDashboardRoute(self, tabs, current)
+    self.ledgerTitle = Dibs.AceGUI.AddLabel(shell, tabs, "Dashboard", true)
+    self.ledgerText = Dibs.AceGUI.AddLabel(shell, tabs, table.concat(Dibs.OfficerUI.BuildDashboardDetails(current), "\n"), true)
+    return
+  end
+
+  local function renderDeveloperRoute(self, tabs)
+    if Dibs.DeveloperUI and Dibs.DeveloperUI.GetProjection then
+      local projection = Dibs.DeveloperUI.GetProjection()
+      if projection.visible then
+        self.developerSandboxButton = Dibs.AceGUI.AddButton(shell, tabs, projection.active and "Refresh developer sandbox" or "Open developer sandbox", function()
+          local sandbox = Dibs.DeveloperSandbox
+          local ok, reason = true, nil
+          if sandbox and not sandbox.IsActive() then
+            ok, reason = sandbox.EnterSandbox({ clone = true })
+          elseif sandbox and sandbox.RefreshSandbox then
+            ok, reason = sandbox.RefreshSandbox()
+          end
+          if not ok then
+            self:SetStatus("Unable to activate developer sandbox: " .. tostring(reason or "unknown error"))
+          end
+          self:Refresh()
+        end, 210)
+        if Dibs.Midnight and Dibs.Midnight.AddSandboxBanner then
+          Dibs.Midnight.AddSandboxBanner(shell, tabs, projection)
+        end
+        Dibs.AceGUI.AddLabel(shell, tabs, "Provider: " .. tostring(projection.provider) .. " | Role: " .. tostring(projection.role or "none")
+          .. " | Coordinator: " .. tostring(projection.coordinatorState), true)
+      else
+        Dibs.AceGUI.AddLabel(shell, tabs, "Developer Mode required.", true)
+      end
+    end
+    return
+  end
+
+  local function renderSyncRoute(self, routeFns, routeDB, tabs, progress, status)
+    local helpText = Dibs.L or {}
+    local tablePage = Dibs.AceGUI.AddTablePage(shell, tabs, {
+      footer = true, boundsFrame = navigation.content,
+    })
+    if not tablePage then return end
+    self.syncTablePage = tablePage
+    local pageHeader = tablePage.header
+    renderSetupPageHelp(shell, pageHeader, self, routeDB)
+    local groupCount = type(GetNumGroupMembers) == "function" and tonumber(GetNumGroupMembers()) or 0
+    local inRaid = type(IsInRaid) == "function" and IsInRaid() == true
+    local defaultRosterScope = inRaid and "RAID" or (groupCount > 0 and "PARTY" or "GUILD")
+    self.syncRosterScope = self.syncRosterScope or defaultRosterScope
+    local rosterScopeLabels = { GUILD = "Guild", PARTY = "Party", RAID = "Raid" }
+    local pageSize = tonumber(self.syncRosterPageSize) or 20
+    if pageSize ~= 10 and pageSize ~= 20 and pageSize ~= 30 and pageSize ~= 50 then pageSize = 20 end
+    self.syncRosterPageSize = pageSize
+    local query = string.lower(trimText(self.syncRosterQuery or ""))
+    local projection = Dibs.OfficerUI.BuildSynchronizationProjection(self.syncRosterScope, {
+      page = self.syncRosterPage, pageSize = pageSize, query = query,
+      db = type(routeContext) == "table" and routeContext.db or nil,
+    })
+    local pagination = projection.pagination or { page = 1, pageSize = pageSize, totalMatches = #projection.peers, totalPages = 1 }
+    local rosterScope = rosterScopeLabels[self.syncRosterScope] or "Guild"
+    Dibs.AceGUI.AddHeading(shell, pageHeader, "Guild synchronization", helpText.UI_HELP_SYNC_STATUS)
+    local rosterControls = Dibs.AceGUI.AddInlineGroup(shell, pageHeader)
+    self.syncRosterSelector = Dibs.AceGUI.AddDropdown(shell, rosterControls, "Roster view", {
+      GUILD = "Guild", PARTY = "Party", RAID = "Raid",
+    }, function(value)
+      self.syncRosterSearchGeneration = (self.syncRosterSearchGeneration or 0) + 1
+      self.syncRosterScope = value
+      self.syncRosterPage = 1
+      self:Refresh()
+    end, 180)
+    Dibs.AceGUI.SetValue(self.syncRosterSelector, self.syncRosterScope)
+    Dibs.AceGUI.AddLabel(shell, pageHeader, "Search matches character names and rank names. Roster details are prepared only for the visible page; synchronization remains guild-scoped.", true)
+    local searchControls = Dibs.AceGUI.AddInlineGroup(shell, pageHeader)
+    self.syncRosterSearch = Dibs.AceGUI.AddEditBox(shell, searchControls, "Search member", function(value)
+      self.syncRosterQuery = value or ""
+      self.syncRosterPage = 1
+      self.syncRosterSearchGeneration = (self.syncRosterSearchGeneration or 0) + 1
+      local generation = self.syncRosterSearchGeneration
+      local refreshSearch = function()
+        if self.activeTab ~= "sync" or generation ~= self.syncRosterSearchGeneration then return end
+        self.syncRosterRestoreFocus = true
+        self:Refresh()
+      end
+      if Dibs.Ace3 and Dibs.Ace3.ScheduleTimer then
+        Dibs.Ace3.ScheduleTimer(refreshSearch, 0.2)
+      else
+        refreshSearch()
+      end
+    end, 240)
+    routeFns.setControlText(self.syncRosterSearch, self.syncRosterQuery or "")
+    if self.syncRosterRestoreFocus then
+      self.syncRosterRestoreFocus = nil
+      focusControlAtEnd(self.syncRosterSearch)
+    end
+    Dibs.AceGUI.AddButton(shell, searchControls, "Clear", function()
+      self.syncRosterSearchGeneration = (self.syncRosterSearchGeneration or 0) + 1
+      self.syncRosterRestoreFocus = nil
+      self.syncRosterQuery, self.syncRosterPage = "", 1
+      self:Refresh()
+    end, 60)
+    local syncSummary = Dibs.AceGUI.AddLabel(shell, pageHeader,
+      "Transport: " .. tostring(projection.state.state or "unknown") ..
+      " | Protocol: " .. tostring(projection.protocolState) ..
+      " | Policy: " .. tostring(projection.policy) ..
+      " | Season catalog revision: " .. tostring(projection.seasonCatalogRevision) ..
+      " | Pending award proposals: " .. tostring(projection.pendingAwardProposals) ..
+      "\nLocal baseline: " .. tostring(projection.localBaselineStatus or "Unknown") ..
+      "\nRoster view: " .. rosterScope .. " (" .. tostring(projection.peerCount) .. " matching members)", true)
+    Dibs.AceGUI.AddTooltip(syncSummary, "Synchronization status", helpText.UI_HELP_SYNC_STATUS)
+    if projection.state.state == "SYNC_BEHIND" then
+      Dibs.Midnight.AddStatusBadge(shell, pageHeader, "warning",
+        helpText.SYNC_LOCAL_BEHIND_LABEL or "This client is behind")
+      Dibs.AceGUI.AddLabel(shell, pageHeader,
+        helpText.SYNC_LOCAL_BEHIND_ACTION
+          or "Keep an up-to-date Officer client online, then retry synchronization.", true)
+      local reasonLines = {}
+      for _, row in ipairs(projection.state.reasons or {}) do
+        reasonLines[#reasonLines + 1] = "- " .. tostring(row.description) .. " (" .. tostring(row.code) .. ")"
+      end
+      if #reasonLines > 0 then
+        Dibs.AceGUI.AddLabel(shell, pageHeader, (helpText.SYNC_BEHIND_REASONS_LABEL or "Why this client is behind:")
+          .. "\n" .. table.concat(reasonLines, "\n"), true)
+      end
+      local fixControls = Dibs.AceGUI.AddInlineGroup(shell, pageHeader)
+      local fixButton = Dibs.AceGUI.AddButton(shell, fixControls, helpText.SYNC_FIX_AUTO_BUTTON or "Fix synchronization", function()
+        local result = Dibs.OfficerUI.FixSynchronization("AUTO")
+        self.syncFixStatus = result.message
+        self:Refresh()
+      end, 170)
+      Dibs.AceGUI.AddTooltip(fixButton, helpText.SYNC_FIX_LABEL or "Fix synchronization", helpText.UI_HELP_SYNC_FIX)
+      local verifyButton = Dibs.AceGUI.AddButton(shell, fixControls, helpText.SYNC_FIX_VERIFY_BUTTON or "Verify again", function()
+        local result = Dibs.OfficerUI.FixSynchronization("VERIFY")
+        self.syncFixStatus = result.message
+        self:Refresh()
+      end, 130)
+      Dibs.AceGUI.AddTooltip(verifyButton, helpText.SYNC_FIX_VERIFY_BUTTON or "Verify again", helpText.UI_HELP_SYNC_FIX_VERIFY)
+      local localGuildRole = Dibs.Permissions and Dibs.Permissions.GetGuildRole and Dibs.Permissions.GetGuildRole(nil) or "player"
+      if localGuildRole == "gm" or localGuildRole == "officer" then
+        local forceButton = Dibs.AceGUI.AddButton(shell, fixControls, helpText.SYNC_FIX_FORCE_BUTTON or "Force clear...", function()
+          openReasonConfirmation({
+            title = "Dibs | " .. (helpText.SYNC_FIX_FORCE_TITLE or "Force-clear synchronization state"),
+            width = 520, height = 440, positionId = "DibsSyncForceClear",
+            heading = helpText.SYNC_FIX_FORCE_TITLE or "Force-clear synchronization state",
+            help = helpText.UI_HELP_SYNC_FIX_FORCE,
+            summary = { { helpText.SYNC_FIX_REASONS_SUMMARY or "Recorded reasons", formatSyncReasonCodes((function()
+              local codes = {}
+              for _, row in ipairs(projection.state.reasons or {}) do codes[#codes + 1] = row.code end
+              return codes
+            end)()) } },
+            notice = helpText.SYNC_FIX_FORCE_NOTICE
+              or "Only the local behind flag is cleared. No ledger or Dibs data is changed. Peers will mark this client behind again if data is still missing.",
+            defaultReason = "SYNC_STATE_STUCK",
+            reasons = {
+              SYNC_STATE_STUCK = helpText.SYNC_FIX_FORCE_REASON_STUCK or "Synchronization state is stuck",
+              OTHER = "Other",
+            },
+            confirmLabel = helpText.SYNC_FIX_FORCE_CONFIRM or "Force clear",
+            onConfirm = function(reason)
+              local result = Dibs.OfficerUI.FixSynchronization("FORCE", reason)
+              if not result.ok then return false, result.message end
+              self.syncFixStatus = result.message
+              return true
+            end,
+          })
+        end, 130)
+        Dibs.AceGUI.AddTooltip(forceButton, helpText.SYNC_FIX_FORCE_BUTTON or "Force clear...", helpText.UI_HELP_SYNC_FIX_FORCE)
+      end
+    end
+    if self.syncFixStatus then
+      Dibs.AceGUI.AddLabel(shell, pageHeader, self.syncFixStatus, true)
+    end
+    local localSyncRole = Dibs.Permissions and Dibs.Permissions.GetGuildRole and Dibs.Permissions.GetGuildRole(nil) or "player"
+    if localSyncRole == "gm" or localSyncRole == "officer" then
+      local peerControls = Dibs.AceGUI.AddInlineGroup(shell, pageHeader)
+      local peerTarget = Dibs.AceGUI.AddEditBox(shell, peerControls, helpText.SYNC_PEER_TARGET_LABEL or "Peer character", function(value)
+        self.syncPeerTarget = trimText(value or "")
+      end, 200)
+      routeFns.setControlText(peerTarget, self.syncPeerTarget or "")
+      local probeButton = Dibs.AceGUI.AddButton(shell, peerControls, helpText.SYNC_PEER_PROBE_BUTTON or "Probe peer", function()
+        local target = self.syncPeerTarget or ""
+        local sent, reasonCode = false, "SYNC_UNAVAILABLE"
+        if Dibs.Sync and Dibs.Sync.ProbePeer then sent, reasonCode = Dibs.Sync.ProbePeer(target) end
+        self.syncFixStatus = sent and string.format(helpText.SYNC_PEER_PROBE_SENT or "Sync probe sent to %s. Use Show report after the reply.", target)
+          or ((helpText.SYNC_PEER_ACTION_FAILED or "Peer action failed: ") .. tostring(reasonCode))
+        self:Refresh()
+      end, 110)
+      Dibs.AceGUI.AddTooltip(probeButton, helpText.SYNC_PEER_PROBE_BUTTON or "Probe peer", helpText.UI_HELP_SYNC_PEER_PROBE)
+      Dibs.AceGUI.AddButton(shell, peerControls, helpText.SYNC_PEER_REPORT_BUTTON or "Show report", function()
+        local probe = Dibs.Sync and Dibs.Sync.GetPeerSyncProbe and Dibs.Sync.GetPeerSyncProbe(self.syncPeerTarget or "")
+        self.syncFixStatus = Dibs.Sync and Dibs.Sync.FormatSyncProbeReport and Dibs.Sync.FormatSyncProbeReport(probe)
+          or "Synchronization probe unavailable."
+        self:Refresh()
+      end, 110)
+      local repairControls = Dibs.AceGUI.AddInlineGroup(shell, pageHeader)
+      local repairButton = Dibs.AceGUI.AddButton(shell, repairControls, helpText.SYNC_PEER_REPAIR_BUTTON or "Repair peer", function()
+        local target = self.syncPeerTarget or ""
+        local sent, reasonCode = false, "SYNC_UNAVAILABLE"
+        if Dibs.Sync and Dibs.Sync.RepairPeer then sent, reasonCode = Dibs.Sync.RepairPeer(target) end
+        self.syncFixStatus = sent and string.format(helpText.SYNC_PEER_REPAIR_SENT or "Recovery requested for %s. Wait for its reply, then probe again to check progress.", target)
+          or ((helpText.SYNC_PEER_ACTION_FAILED or "Peer action failed: ") .. tostring(reasonCode))
+        self:Refresh()
+      end, 110)
+      Dibs.AceGUI.AddTooltip(repairButton, helpText.SYNC_PEER_REPAIR_BUTTON or "Repair peer", helpText.UI_HELP_SYNC_PEER_REPAIR)
+      local guildRepair = Dibs.AceGUI.AddButton(shell, repairControls, helpText.SYNC_GUILD_REPAIR_BUTTON or "Resynchronize guild", function()
+        local sent, reasonCode = false, "SYNC_UNAVAILABLE"
+        if Dibs.Sync and Dibs.Sync.RepairGuild then sent, reasonCode = Dibs.Sync.RepairGuild() end
+        self.syncFixStatus = sent and (helpText.SYNC_GUILD_REPAIR_SENT
+          or "Recovery requested from online guild members. Replies confirm startup, not completion. Probe a member to check progress.")
+          or ((helpText.SYNC_PEER_ACTION_FAILED or "Peer action failed: ") .. tostring(reasonCode))
+        self:Refresh()
+      end, 180)
+      Dibs.AceGUI.AddTooltip(guildRepair, helpText.SYNC_GUILD_REPAIR_BUTTON or "Resynchronize guild", helpText.UI_HELP_SYNC_GUILD_REPAIR)
+    end
+    Dibs.AceGUI.AddLabel(shell, pageHeader, "Synchronized: Pre-Dibs requests, guild policy, season catalog, vault acquisition summaries, and ledger digests when V2 enforcement is active. Live loot candidates, votes, responses, and item transfers are never synchronized.", true)
+    local announceLabel = projection.state.state == "SYNC_BEHIND"
+      and (helpText.SYNC_RETRY_BUTTON or "Retry synchronization")
+      or (helpText.SYNC_ANNOUNCE_BUTTON or "Announce presence")
+    local announce = Dibs.AceGUI.AddButton(shell, rosterControls, announceLabel, function()
+      local catalog = Dibs.Seasons and Dibs.Seasons.GetCatalogState and Dibs.Seasons.GetCatalogState() or {}
+      if tonumber(catalog.catalogRevision) == 0 and Dibs.Seasons and Dibs.Seasons.PublishCatalog then
+        Dibs.Seasons.PublishCatalog(Dibs.GetPlayerName and Dibs.GetPlayerName() or nil, "SYNC_BOOTSTRAP")
+      end
+      if Dibs.Sync and Dibs.Sync.OnLifecycle then
+        Dibs.Sync.OnLifecycle("OFFICER_SYNC_PAGE")
+      elseif Dibs.Sync and Dibs.Sync.Send then
+        Dibs.Sync.Send({ type = "HELLO", protocolState = Dibs.Sync.GetProtocolState and Dibs.Sync.GetProtocolState() or "LEGACY_LOCAL", lifecycle = "OFFICER_SYNC_PAGE" }, "GUILD")
+      end
+      self:Refresh()
+    end, 130)
+    Dibs.AceGUI.AddTooltip(announce, "Announce presence", helpText.UI_HELP_ANNOUNCE_PRESENCE)
+    if not (Dibs.Governance and Dibs.Governance.IsV2Enforced and Dibs.Governance.IsV2Enforced()) then
+      Dibs.AceGUI.AddLabel(shell, pageHeader, "Guild Ledger: Not enabled. Use Guild Ledgers to activate DIBS for this guild.", true)
+      Dibs.AceGUI.AddButton(shell, pageHeader, helpText.SETUP_ASSISTANT_ACTION_GUILD_CONFIGURATION or "Open Guild Ledgers", function()
+        self:ActivateRoute("installation")
+      end, 150)
+    end
+    local rows = {}
+    for _, peer in ipairs(projection.peers) do
+      local presentation = peer.presentation or Dibs.OfficerUI.GetSynchronizationPeerPresentation(peer)
+      rows[#rows + 1] = {
+        peer.playerName,
+        peer.online and "Online" or "Offline",
+        tostring(peer.addonStatus or "Unknown") .. (peer.addonVersion and peer.addonVersion ~= "unknown" and (" " .. peer.addonVersion) or ""),
+        peer.compatibility,
+        presentation.label,
+        peer.baselineStatus or "Unknown",
+        presentation.nextAction,
+        peer.lastSeenAt > 0 and date("%Y-%m-%d %H:%M", peer.lastSeenAt) or "Never",
+        peerData = peer,
+      }
+    end
+    self.syncRosterPage = pagination.page
+    local metrics = Dibs.AceGUI.GetLayoutMetrics()
+    self.syncRosterPagination = Dibs.AceGUI.AddPaginationFooter(shell, tablePage, {
+      pageSize = pageSize,
+      onPrevious = function()
+        self.syncRosterPage = math.max(1, self.syncRosterPage - 1)
+        self:Refresh()
+      end,
+      onNext = function()
+        self.syncRosterPage = math.min(pagination.totalPages, self.syncRosterPage + 1)
+        self:Refresh()
+      end,
+      pageSizes = { ["10"] = "10", ["20"] = "20", ["30"] = "30", ["50"] = "50" },
+      onPageSizeChanged = function(value)
+        local nextSize = tonumber(value)
+        if nextSize == 10 or nextSize == 20 or nextSize == 30 or nextSize == 50 then
+          self.syncRosterPageSize, self.syncRosterPage = nextSize, 1
+          self:Refresh()
+        end
+      end,
+    })
+    self.syncRosterPagination.UpdateState(pagination.page, pagination.totalMatches, pageSize)
+    local emptyText
+    if #rows == 0 then
+      if query ~= "" then
+        emptyText = "No synchronization peers match this search."
+      elseif self.syncRosterScope == "PARTY" then
+        emptyText = "No Party roster is active."
+      elseif self.syncRosterScope == "RAID" then
+        emptyText = "No Raid roster is active."
+      else
+        emptyText = "No Guild roster is available."
+      end
+    end
+    Dibs.AceGUI.AddTable(shell, tablePage.scroll, {
+      { title = "Player", width = 180, minWidth = 130, weight = 3, align = "LEFT", wrap = true, tooltip = helpText.UI_HELP_SYNC_PEER },
+      { title = "Online", width = 68, minWidth = 68, fixed = true, align = "LEFT", tooltip = helpText.UI_HELP_SYNC_ONLINE },
+      { title = "Addon", width = 120, minWidth = 96, weight = 2, align = "LEFT", wrap = true, tooltip = "Detected status and addon version." },
+      { title = "Compatibility", width = 120, minWidth = 100, weight = 2, align = "LEFT", wrap = true, tooltip = helpText.UI_HELP_SYNC_COMPATIBILITY },
+      { title = "Status", width = 155, minWidth = 120, weight = 3, align = "LEFT", wrap = true, tooltip = helpText.UI_HELP_SYNC_PEER },
+      { title = "Baseline", width = 95, minWidth = 80, weight = 1, align = "LEFT", wrap = true, tooltip = helpText.UI_HELP_EXISTING_DIBS_DATA },
+      { title = "Next action", width = 220, minWidth = 160, weight = 4, align = "LEFT", wrap = true, tooltip = "The safest next step for this character." },
+      { title = "Last response", width = 145, minWidth = 130, weight = 2, align = "LEFT", wrap = true, tooltip = helpText.UI_HELP_SYNC_LAST_RESPONSE },
+    }, rows, nil, nil, {
+      noScrolling = true, fluidColumns = true, headerParent = tablePage.columnHeader,
+      widthHint = getOfficerContentWidth(frame, shell),
+      horizontalPadding = metrics.tableHorizontalPadding,
+      scrollbarReserve = metrics.tableScrollbarReserve, columnGap = metrics.tableColumnGap,
+      rowHeight = math.max(metrics.rowHeight, metrics.buttonHeight + 8, 36), emptyText = emptyText,
+      disableContextMenu = true,
+      cellTooltip = function(row, index)
+        if (index == 5 or index == 7) and row.peerData then
+          local peer = row.peerData
+          return string.format("Catalog %d | Policy %d | Governance %d | Requests %d | Vault %d | Ledger %d",
+            tonumber(peer.seasonCatalogRevision) or 0, tonumber(peer.policyRevision) or 0,
+            tonumber(peer.governanceRevision) or 0, tonumber(peer.predibRevision) or 0,
+            tonumber(peer.vaultRevision) or 0, tonumber(peer.ledgerRevision) or 0)
+        end
+        return nil
+      end,
+    })
+    Dibs.AceGUI.SetValue(self.syncRosterPagination.pageSize, tostring(pageSize))
+    tablePage.UpdateViewportHeight()
+    return
+  end
+
+  local function renderModulesRoute(self, routeDB, tabs, status)
+    local policy = Dibs.OperationalPolicy
+        local policyReadStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin()
+        local registry = Dibs.FeatureRegistry
+        local coreDefinitions = policy and policy.GetCoreModuleDefinitions and policy.GetCoreModuleDefinitions() or {}
+        local definitions = policy and policy.GetModuleDefinitions and policy.GetModuleDefinitions() or {}
+        local canonicalModules = policy and policy.GetModuleValues and policy.GetModuleValues(routeDB) or {}
+        local effectiveStates = registry and registry.GetEffectiveStates
+          and registry.GetEffectiveStates(canonicalModules, coreDefinitions, definitions) or {}
+        local copyModules = function(value)
+          return Dibs.DeepCopy and Dibs.DeepCopy(value or {}) or value or {}
+        end
+        if not self.moduleAuthoritativeModules then self.moduleAuthoritativeModules = copyModules(canonicalModules) end
+        if not self.moduleDraft then self.moduleDraft = copyModules(self.moduleAuthoritativeModules) end
+        local draft = self.moduleDraft
+        local authoritativeModules = self.moduleAuthoritativeModules
+        for _, definition in ipairs(definitions) do
+          if draft[definition.key] == nil then draft[definition.key] = canonicalModules[definition.key] == true end
+        end
+        local dirty = false
+        for _, definition in ipairs(definitions) do
+          if draft[definition.key] ~= authoritativeModules[definition.key] then dirty = true; break end
+        end
+        if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
+          Dibs.UIRenderStats.Record("Officer data", "modules-policy-snapshot", policyReadStartedAt)
+        end
+        local authorizationStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin()
+        local moduleDiagnostics = policy and policy.GetModuleManagementDiagnostics and policy.GetModuleManagementDiagnostics(nil, routeDB) or {
+          canManageModules = false, blockingReason = "POLICY_UNAVAILABLE", blockingMessage = "Module management unavailable.",
+        }
+        if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
+          Dibs.UIRenderStats.Record("Officer data", "modules-authorization", authorizationStartedAt)
+        end
+        local canWrite = moduleDiagnostics.canManageModules == true
+        if dirty then
+          moduleUiDebug("MODULE_UI_DIRTY dirty=true")
+        end
+        -- Diagnostics already read the canonical governance state while
+        -- checking module authority. Reuse that result for the heading.
+        local governanceReady = moduleDiagnostics.governanceInitialized == true
+        local modulesViewStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin()
+        local modulesGovernanceUiStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin(false)
+        local modulesGovernanceHeadingStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin(false)
+        Dibs.AceGUI.AddHeading(shell, tabs, "Module Policy", "GM authority: " .. (canWrite and "Ready" or "Read-only")
+          .. " | Governance: " .. (governanceReady and "Adopted" or "Not adopted"))
+        if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
+          Dibs.UIRenderStats.Record("Officer data", "modules-governance-heading", modulesGovernanceHeadingStartedAt)
+        end
+        local modulesGovernanceStatusStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin(false)
+    if not governanceReady then
+      Dibs.AceGUI.AddLabel(shell, tabs, "Module management unavailable", true)
+      Dibs.AceGUI.AddLabel(shell, tabs, "Guild governance must be initialized first.", true)
+      local canInitialize = Dibs.Governance and Dibs.Governance.CanAdoptInitial and Dibs.Governance.CanAdoptInitial(nil) == true
+      if canInitialize then
+        Dibs.AceGUI.AddLabel(shell, tabs, "Only the verified Guild Master can initialize module governance.", true)
+        if self.governanceBootstrapPending then
+          Dibs.AceGUI.AddHeader(shell, tabs, "Initialize Guild Governance", "Review this canonical guild bootstrap before confirming.")
+          local guildName = type(GetGuildInfo) == "function" and GetGuildInfo("player") or "Unavailable"
+          Dibs.AceGUI.AddLabel(shell, tabs, "Guild\n" .. tostring(guildName or "Unavailable")
+            .. "\n\nGuild Master\n" .. tostring(Dibs.GetPlayerName and Dibs.GetPlayerName() or "Unavailable")
+            .. "\n\nThis will initialize canonical Dibs governance for this guild.\nIt does not delete or modify existing Dibs history.", true)
+          Dibs.AceGUI.AddButton(shell, tabs, "Cancel", function()
+            self.governanceBootstrapPending = nil
+            self:Refresh()
+          end, 90)
+          Dibs.AceGUI.AddButton(shell, tabs, "Initialize", function()
+            local authorized, authorizationReason = Dibs.Governance.CanAdoptInitial(nil)
+            if not authorized then
+              self.governanceBootstrapError = authorizationReason or "GUILD_MASTER_REQUIRED"
+              self.governanceBootstrapPending = nil
+              self:Refresh()
+              return
+            end
+            local ok, reason = Dibs.Governance.AdoptInitial(nil, {
+              reason = "MODULE_MANAGEMENT_BOOTSTRAP",
+              officerAuthorityRule = { kind = "CURRENT_ROSTER_RANK", maxRankIndex = 1 },
+              policyWriterRule = { kind = "GOVERNANCE_ONLY" },
+            })
+            if not ok then
+              self.governanceBootstrapError = reason or "GOVERNANCE_BOOTSTRAP_FAILED"
+            else
+              self.governanceBootstrapError = nil
+            end
+            self.governanceBootstrapPending = nil
+            self:Refresh()
+          end, 100)
+        else
+          Dibs.AceGUI.AddButton(shell, tabs, "Initialize Guild Governance", function()
+            self.governanceBootstrapPending = true
+            self.governanceBootstrapError = nil
+            self:Refresh()
+          end, 210)
+        end
+      else
+        Dibs.AceGUI.AddLabel(shell, tabs, "Only the Guild Master can initialize it.", true)
+      end
+      if self.governanceBootstrapError then
+        Dibs.AceGUI.AddLabel(shell, tabs, "Initialization failed: " .. tostring(self.governanceBootstrapError), true)
+      end
+    elseif not canWrite then
+      Dibs.AceGUI.AddLabel(shell, tabs, "Module management unavailable", true)
+      Dibs.AceGUI.AddLabel(shell, tabs, moduleDiagnostics.blockingMessage or tostring(moduleDiagnostics.blockingReason or "Authorization could not be verified."), true)
+    end
+        if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
+          Dibs.UIRenderStats.Record("Officer data", "modules-governance-status-ui", modulesGovernanceStatusStartedAt)
+        end
+        if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
+          Dibs.UIRenderStats.Record("Officer data", "modules-governance-ui", modulesGovernanceUiStartedAt)
+        end
+        local featureCatalogStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin(false)
+        -- Build complete feature list from FeatureRegistry for richer metadata
+        local allFeatures = registry and registry.ListFeatures
+          and registry.ListFeatures(coreDefinitions, definitions) or {}
+        local featureByKey = {}
+        for _, f in ipairs(allFeatures) do featureByKey[f.key] = f end
+        if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
+          Dibs.UIRenderStats.Record("Officer data", "modules-feature-catalog", featureCatalogStartedAt)
+        end
+        -- Core Services section
+        local coreFeaturesStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin(false)
+        local coreSection = Dibs.AceGUI.AddSection(shell, tabs, "Core Services", "These services are always enabled and cannot be changed.")
+        for _, definition in ipairs(coreDefinitions) do
+          local f = featureByKey[definition.key]
+          local desc = f and f.description and f.description ~= "" and (" - " .. f.description) or ""
+          local dep = f and f.requires and (" [Requires: " .. f.requires .. "]") or ""
+          Dibs.AceGUI.AddLabel(shell, coreSection, definition.label .. " - LOCKED (Always enabled)" .. desc .. dep, true)
+        end
+        if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
+          Dibs.UIRenderStats.Record("Officer data", "modules-core-features-ui", coreFeaturesStartedAt)
+        end
+        -- Optional Features section with full metadata and working controls
+        local optionalFeaturesStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin(false)
+        local optionalSection = Dibs.AceGUI.AddSection(shell, tabs, "Optional Features", "Guild-wide activation is stored in the operational policy. Changes require GM authority and adopted governance.")
+        self.moduleControls = {}
+        for _, definition in ipairs(definitions) do
+          local f = featureByKey[definition.key]
+          local effectiveState = effectiveStates[definition.key]
+          local isEnabled = draft[definition.key] == true
+          local depBlocked = definition.requires and draft[definition.requires] ~= true
+          local label = f and f.label or definition.label
+          local desc = f and f.description and f.description ~= "" and f.description or ""
+          local category = f and f.category or "optional"
+          local defaultEnabled = f and f.defaultEnabled ~= false
+          local scope = f and f.scope or "guild"
+          local canDisable = f and f.canDisable == true
+          local depText = definition.requires and ("Requires: " .. definition.requires) or ""
+          local statusText = ""
+          if effectiveState then
+            if effectiveState.enabled then
+              statusText = " | Effective: ENABLED"
+            else
+              statusText = " | Effective: DISABLED"
+              if effectiveState.reasonCode then
+                statusText = statusText .. " (" .. tostring(effectiveState.reasonCode) .. ")"
+              end
+            end
+          end
+          local featureSection = Dibs.AceGUI.AddSection(shell, optionalSection,
+            label .. " [" .. category .. "]", (desc ~= "" and desc .. " " or "") .. depText)
+          Dibs.AceGUI.AddLabel(shell, featureSection,
+            statusText ~= "" and statusText:sub(4) or "Not evaluated", true)
+          local control = Dibs.AceGUI.AddCheckBox(shell, featureSection, "Enable for guild", isEnabled, function(value)
+            if value == isEnabled then return end
+            -- Validate dependency: if enabling and dependency is disabled, auto-enable dependency
+            if value and definition.requires and draft[definition.requires] ~= true then
+              draft[definition.requires] = true
+            end
+            -- If disabling, check if any dependents are still enabled
+            if not value and registry and registry.GetDependents then
+              local dependents = registry.GetDependents(definition.key)
+              local blockedDependents = {}
+              for _, depId in ipairs(dependents) do
+                if draft[depId] == true then
+                  table.insert(blockedDependents, depId)
+                end
+              end
+              if #blockedDependents > 0 then
+                self:SetStatus("Cannot disable " .. label .. ": dependent features active - " .. table.concat(blockedDependents, ", "))
+                return
+              end
+            end
+            -- Special case: disabling rclootcouncil also disables historicalReconciliation
+            if definition.key == "rclootcouncil" and value ~= true and self.moduleDraft.historicalReconciliation ~= false then
+              self.moduleDraft.historicalReconciliation = false
+            end
+            draft[definition.key] = value
+            moduleUiDebug("MODULE_UI_CLICK module=" .. tostring(definition.key)
+              .. " oldDraft=" .. tostring(isEnabled)
+              .. " newDraft=" .. tostring(value)
+              .. " canManageModules=" .. tostring(canWrite))
+            self:Refresh()
+          end)
+          -- Disable control if: no write permission, dependency blocked
+          self.moduleControls[definition.key] = control
+          Dibs.AceGUI.SetDisabled(control, not canWrite or depBlocked)
+          if depBlocked then
+            Dibs.AceGUI.AddLabel(shell, featureSection,
+              "Blocked: requires " .. tostring(definition.requires) .. " to be enabled first.", true)
+          end
+        end
+        if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
+          Dibs.UIRenderStats.Record("Officer data", "modules-optional-features-ui", optionalFeaturesStartedAt)
+        end
+        local moduleActionsStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin(false)
+        local moduleActions = Dibs.AceGUI.AddInlineGroup(shell, optionalSection)
+        if dirty then
+          Dibs.AceGUI.AddLabel(shell, moduleActions, "Unsaved changes", true)
+          Dibs.AceGUI.AddButton(shell, moduleActions, "Reset", function()
+            self.moduleDraft = copyModules(self.moduleAuthoritativeModules)
+            self:Refresh()
+          end, 80)
+        end
+        if dirty then
+          local save = Dibs.AceGUI.AddButton(shell, moduleActions, "Save changes", function()
+            local authorized, authorizationReason = policy.CanChangeModules(nil)
+            if not authorized then self:SetStatus("Unable to save module settings: " .. tostring(authorizationReason or "authorization required")); return end
+            local ok, reason = policy.ChangeModules(self.moduleDraft, nil, "MODULE_ENABLEMENT")
+            self:SetStatus(ok and "Module settings saved." or (reason == "MODULE_DEPENDENCY_RCLootCouncil" and "Historical Reconciliation requires RCLootCouncil." or "Unable to save module settings: " .. tostring(reason or "unknown error")))
+            if ok then
+              self.moduleAuthoritativeModules = copyModules(policy.GetModuleValues and policy.GetModuleValues() or self.moduleDraft)
+              self.moduleDraft = copyModules(self.moduleAuthoritativeModules)
+            end
+            self:Refresh()
+          end, 140)
+          Dibs.AceGUI.SetDisabled(save, not canWrite)
+        end
+        if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
+          Dibs.UIRenderStats.Record("Officer data", "modules-actions-ui", moduleActionsStartedAt)
+        end
+        if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
+          Dibs.UIRenderStats.Record("Officer data", "modules-view-build", modulesViewStartedAt)
+        end
+        return
+  end
+
+  local function renderEligibilityRoute(self, routeFns, routeDB, tabs, current, currentId, status)
+    local labels = Dibs.L or {}
+    local seasonId = currentId or (Dibs.GetCurrentSeasonId and Dibs.GetCurrentSeasonId() or nil)
+    local sharedIdentity = moduleEnabled("seasonalRoster", routeDB)
+      and officerRouteVisible("seasonalRoster", routeDB)
+      and Dibs.SeasonalRoster and Dibs.SeasonalRoster.GetSeasonLifecycle
+      and Dibs.SeasonalRoster.GetSeasonLifecycle(seasonId)
+    local category = self.eligibilityPage
+    if category ~= "policy" and category ~= "identity" and category ~= "balance" then category = "policy" end
+    if sharedIdentity and category == "identity" then category = "policy" end
+    self.eligibilityPage = category
+    Dibs.AceGUI.AddHeading(shell, tabs, "Protected loot eligibility",
+      labels.UI_HELP_LOOT_ELIGIBILITY or "Shows which loot categories may use Dibs under the active guild policy.")
+    local categories = {
+      { text = labels.UI_TAB_LOOT_POLICY or "Loot Policy", value = "policy", description = labels.UI_TAB_LOOT_POLICY_HELP },
+    }
+    if not sharedIdentity then
+      categories[#categories + 1] = { text = labels.UI_TAB_MAIN_ALT_REVIEW or "Main/Alt Review",
+        value = "identity", description = labels.UI_TAB_MAIN_ALT_REVIEW_HELP }
+    end
+    categories[#categories + 1] = { text = labels.UI_TAB_BALANCE_REVIEW or "Balance Review",
+      value = "balance", description = labels.UI_TAB_BALANCE_REVIEW_HELP }
+    local categoryTabs = Dibs.AceGUI.AddTabs(shell, categories, function(value)
+      if value ~= self.eligibilityPage then
+        self.eligibilityPage = value
+        self:Refresh()
+      end
+    end, tabs, category)
+    if not categoryTabs then
+      Dibs.AceGUI.AddLabel(shell, tabs, labels.UI_TAB_UNAVAILABLE or "Categories unavailable.", true)
+      return
+    end
+    self.eligibilityTabs = categoryTabs
+    local scroll = Dibs.AceGUI.AddScrollableList(shell, categoryTabs, 700, 100) or categoryTabs
+    self._officerRouteScroll = scroll
+    renderSetupPageHelp(shell, scroll, self, routeDB)
+    if sharedIdentity then
+      Dibs.AceGUI.AddLabel(shell, scroll, labels.UI_IDENTITY_SHARED_HELP, true)
+      Dibs.AceGUI.AddButton(shell, scroll, labels.UI_OPEN_SEASON_IDENTITY, function()
+        Dibs.PlayerUI.OpenSeasonPage(self, seasonId, "identity", true)
+      end, 260)
+    end
+    self.eligibilityAdvanced = self.eligibilityAdvanced == true
+    local recommendedSection, eligibilityProjection
+    if category == "policy" then
+    local eligibilityProjectionStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin(false)
+    eligibilityProjection = Dibs.OfficerUI.GetEligibilityProjection(seasonId, {
+      expanded = self.eligibilityAdvanced, db = routeDB,
+    })
+    if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
+      Dibs.UIRenderStats.Record("Officer data", "eligibility-policy-projection", eligibilityProjectionStartedAt)
+    end
+    recommendedSection = Dibs.AceGUI.AddSection(shell, scroll, "Recommended categories",
+      "The active preset describes the default eligibility policy. Customize only when guild rules require it.")
+    Dibs.AceGUI.AddLabel(shell, recommendedSection,
+      eligibilityProjection.preset.label .. ": " .. eligibilityProjection.preset.description, true)
+    local categoryRows = {}
+    for _, category in ipairs(eligibilityProjection.categories or {}) do
+      categoryRows[#categoryRows + 1] = {
+        category.label,
+        category.state == "allow" and "Allowed" or "Blocked",
+        category.reason,
+        category = category,
+      }
+    end
+    Dibs.AceGUI.AddTable(shell, recommendedSection, {
+      { title = "Category", width = 150, tooltip = "Semantic loot category." },
+      { title = "Recommended", width = 100, tooltip = "Recommended presentation state." },
+      { title = "Reason", width = 420, tooltip = "Safe explanation for the current state." },
+    }, categoryRows, 220, nil, {
+      noScrolling = true,
+      contextMenu = function(row)
+        local category = row and row.category
+        if not category or not category.customizable then return {} end
+        return { { text = "Customize category", callback = function()
+          self.eligibilityCategoryKey = category.key
+          self.eligibilityAdvanced = true
+          self:Refresh()
+        end } }
+      end,
+    })
+    end
+    local eligibility = Dibs.CharacterEligibility
+    local relationships, relationshipError = {}, nil
+    local mainChanges, mainChangeError = {}, nil
+    if category ~= "policy" then
+    local relationshipReadStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin(false)
+    if eligibility and eligibility.ListRelationships then
+      relationships, relationshipError = eligibility.ListRelationships(Dibs.GetPlayerName(), seasonId, routeDB)
+    end
+    if eligibility and eligibility.ListMainChanges then
+      mainChanges, mainChangeError = eligibility.ListMainChanges(Dibs.GetPlayerName(), seasonId, routeDB)
+    end
+    if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
+      Dibs.UIRenderStats.Record("Officer data", "eligibility-relationship-reads", relationshipReadStartedAt)
+    end
+    relationships = type(relationships) == "table" and relationships or {}
+    mainChanges = type(mainChanges) == "table" and mainChanges or {}
+    end
+    if category == "identity" then
+    local relationshipSection = Dibs.AceGUI.AddSection(shell, scroll, "Main / alt declarations",
+      "Review player declarations. Approved links affect protected-loot history; rejected or suspended links do not.")
+    Dibs.AceGUI.AddHeader(shell, relationshipSection, "Main / alt declarations",
+      "Review pending character links and inspect previously reviewed declarations.")
+    local reasonControl = Dibs.AceGUI.AddEditBox(shell, relationshipSection, "Review reason", function(value)
+      self.eligibilityReviewReason = value or ""
+    end, 360)
+    routeFns.setControlText(reasonControl, self.eligibilityReviewReason or "")
+    local relationshipRows = {}
+    for _, relationship in ipairs(relationships) do
+      relationshipRows[#relationshipRows + 1] = {
+        tostring(relationship.mainCharacterName or relationship.mainCharacterId or "?"),
+        tostring(relationship.altCharacterName or relationship.altCharacterId or "?"),
+        tostring(relationship.status or "unknown"),
+        tostring(relationship.reviewReason or relationship.reason or ""),
+        relationshipId = relationship.relationshipId,
+      }
+    end
+    Dibs.AceGUI.AddTable(shell, relationshipSection, {
+      { title = "Main", width = 150 },
+      { title = "Alt", width = 150 },
+      { title = "Status", width = 100 },
+      { title = "Reason", width = 260 },
+    }, relationshipRows, 180)
+    if relationshipError then
+      Dibs.AceGUI.AddLabel(shell, relationshipSection, "Could not load declarations: " .. tostring(relationshipError), true)
+    elseif #relationshipRows == 0 then
+      Dibs.AceGUI.AddLabel(shell, relationshipSection, "No Main / alt declarations for this season.", true)
+    end
+    for _, relationship in ipairs(relationships) do
+      if relationship.status == "pending" then
+        local relationshipId = relationship.relationshipId
+        local altName = tostring(relationship.altCharacterName or relationship.altCharacterId or "alt")
+        local actions = Dibs.AceGUI.AddInlineGroup(shell, relationshipSection)
+        local function reviewRelationship(status)
+          local result = Dibs.OfficerUI.ReviewEligibilityRelationship(
+            relationshipId, status, self.eligibilityReviewReason)
+          self:SetStatus(result and result.ok and ("Declaration " .. status .. ".")
+            or (result and tostring(result.diagnostic or result.reasonCode) or "Review failed."))
+          self:Refresh()
+        end
+        Dibs.AceGUI.AddButton(shell, actions, "Approve " .. altName, function()
+          reviewRelationship("approved")
+        end, 130)
+        Dibs.AceGUI.AddButton(shell, actions, "Reject " .. altName, function()
+          reviewRelationship("rejected")
+        end, 130)
+        Dibs.AceGUI.AddButton(shell, actions, "Suspend " .. altName, function()
+          reviewRelationship("suspended")
+        end, 130)
+      end
+    end
+    local mainChangeSection = Dibs.AceGUI.AddSection(shell, scroll, "Main-change requests",
+      "Approving a request starts the standard probation period (14 days by default).")
+    local mainChangeRows = {}
+    for _, change in ipairs(mainChanges) do
+      mainChangeRows[#mainChangeRows + 1] = {
+        tostring(change.oldMainName or change.oldMainId or "?"),
+        tostring(change.newMainName or change.newMainId or "?"),
+        tostring(change.status or "unknown"),
+        tostring(change.reason or ""),
+        changeId = change.changeId,
+      }
+    end
+    Dibs.AceGUI.AddTable(shell, mainChangeSection, {
+      { title = "Current main", width = 150 },
+      { title = "Requested main", width = 150 },
+      { title = "Status", width = 100 },
+      { title = "Reason", width = 260 },
+    }, mainChangeRows, 150)
+    if mainChangeError then
+      Dibs.AceGUI.AddLabel(shell, mainChangeSection, "Could not load main-change requests: " .. tostring(mainChangeError), true)
+    elseif #mainChangeRows == 0 then
+      Dibs.AceGUI.AddLabel(shell, mainChangeSection, "No Main-change requests for this season.", true)
+    end
+    for _, change in ipairs(mainChanges) do
+      if change.status == "pending" then
+        local changeId = change.changeId
+        local newMainName = tostring(change.newMainName or change.newMainId or "main")
+        Dibs.AceGUI.AddButton(shell, mainChangeSection,
+          "Approve " .. newMainName .. " (14-day probation)", function()
+            local result = Dibs.OfficerUI.ReviewEligibilityMainChange(changeId, {
+              reason = self.eligibilityReviewReason,
+            })
+            self:SetStatus(result and result.ok and "Main change approved with probation."
+              or (result and tostring(result.diagnostic or result.reasonCode) or "Review failed."))
+            self:Refresh()
+          end, 270)
+      end
+    end
+    end
+    if category == "balance" then
+    local reconciliationCharacters, reconciliationChoices = {}, {}
+    for _, relationship in ipairs(relationships) do
+      if relationship.status == "approved" then
+        local mainId, altId = relationship.mainCharacterId, relationship.altCharacterId
+        local mainName = tostring(relationship.mainCharacterName or mainId or "")
+        local altName = tostring(relationship.altCharacterName or altId or "")
+        if mainId and not reconciliationChoices[mainId] then
+          reconciliationCharacters[#reconciliationCharacters + 1] = mainId
+          reconciliationChoices[mainId] = mainName
+        end
+        if altId and not reconciliationChoices[altId] then
+          reconciliationCharacters[#reconciliationCharacters + 1] = altId
+          reconciliationChoices[altId] = altName
+        end
+      end
+    end
+    if #reconciliationCharacters > 0 and Dibs.SeasonalRoster
+      and Dibs.SeasonalRoster.GetBalanceReconciliationPreview then
+      table.sort(reconciliationCharacters, function(a, b)
+        return tostring(reconciliationChoices[a]) < tostring(reconciliationChoices[b])
+      end)
+      local reconciliationSection = Dibs.AceGUI.AddSection(shell, scroll,
+        "Main/Alt Dibs balance review",
+        "Review every linked balance. The selected Main balance is retained; other balances are not added.")
+      local rosterSeasons, rosterSeasonReason = Dibs.SeasonalRoster.ListSeasons()
+      rosterSeasons = type(rosterSeasons) == "table" and rosterSeasons or {}
+      local rosterSeasonChoices, selectedRosterSeason = {}, nil
+      for _, rosterSeason in ipairs(rosterSeasons) do
+        rosterSeasonChoices[rosterSeason.seasonId] = rosterSeason.name
+        if not selectedRosterSeason or rosterSeason.identitySeasonId == seasonId then selectedRosterSeason = rosterSeason end
+        if rosterSeason.seasonId == self.eligibilityRosterSeasonId then selectedRosterSeason = rosterSeason end
+      end
+      if #rosterSeasons > 0 then
+        if not selectedRosterSeason or not rosterSeasonChoices[self.eligibilityRosterSeasonId] then
+          self.eligibilityRosterSeasonId = selectedRosterSeason.seasonId
+        end
+        local rosterSeasonSelector = Dibs.AceGUI.AddDropdown(shell, reconciliationSection,
+          "Roster season", rosterSeasonChoices, function(value)
+            self.eligibilityRosterSeasonId = value
+            self:Refresh()
+          end, 260)
+        Dibs.AceGUI.SetValue(rosterSeasonSelector, self.eligibilityRosterSeasonId)
+      end
+      local previewCharacter = self.eligibilityReconciliationCharacter
+      if not reconciliationChoices[previewCharacter] then previewCharacter = reconciliationCharacters[1] end
+      self.eligibilityReconciliationCharacter = previewCharacter
+      local characterSelector = Dibs.AceGUI.AddDropdown(shell, reconciliationSection,
+        "Linked character", reconciliationChoices, function(value)
+          self.eligibilityReconciliationCharacter = value
+          self:Refresh()
+        end, 280)
+      Dibs.AceGUI.SetValue(characterSelector, previewCharacter)
+      local preview, previewReason
+      if #rosterSeasons > 0 then
+        preview, previewReason = Dibs.SeasonalRoster.GetBalanceReconciliationPreview(
+          self.eligibilityRosterSeasonId, previewCharacter, Dibs.GetPlayerName())
+      else
+        previewReason = rosterSeasonReason or "NO_ROSTER_SEASON"
+      end
+      if preview then
+        local balanceRows = {}
+        for _, source in ipairs(preview.sourceBalances or {}) do
+          balanceRows[#balanceRows + 1] = { source.character,
+            tostring(source.balance), tostring(source.pendingReservations or 0),
+            source.characterKey == preview.mainCharacterKey and "Retain Main balance" or "Review / correction" }
+        end
+        Dibs.AceGUI.AddTable(shell, reconciliationSection, {
+          { title = "Character", width = 180 }, { title = "Current balance", width = 120 },
+          { title = "Pending Dibs", width = 110 }, { title = "Review", width = 180 },
+        }, balanceRows, 140, nil, { noScrolling = true })
+        Dibs.AceGUI.AddLabel(shell, reconciliationSection,
+          "Proposed person balance: " .. tostring(preview.resultingPersonBalance), true)
+        Dibs.AceGUI.AddLabel(shell, reconciliationSection,
+          ((Dibs.L or {}).SEASONAL_ROSTER_BALANCE_ACTIVATION_BLOCKED
+            or "Season activation remains blocked: %s."):format(tostring(preview.activationBlockReason)), true)
+        local correctionReason = Dibs.AceGUI.AddEditBox(shell, reconciliationSection,
+          (Dibs.L or {}).SEASONAL_ROSTER_BALANCE_CORRECTION_REASON or "Reason for this balance correction",
+          function(value)
+            self.eligibilityReconciliationReason = value or ""
+            self.eligibilityBalanceConfirmed = false
+            if self.eligibilityBalanceConfirmControl then Dibs.AceGUI.SetValue(self.eligibilityBalanceConfirmControl, false) end
+          end, 360)
+        if correctionReason and correctionReason.SetText then
+          correctionReason:SetText(self.eligibilityReconciliationReason or "")
+        end
+        Dibs.AceGUI.AddLabel(shell, reconciliationSection,
+          (Dibs.L or {}).SEASONAL_ROSTER_BALANCE_CORRECTION_HELP
+            or "Each button appends one audited correction and sets that linked Alt balance to zero. The selected Main balance is retained.", true)
+        if not preview.pendingReservations then
+          local previewToken = tostring(self.eligibilityRosterSeasonId) .. ":" .. tostring(preview.previewId)
+          if self.eligibilityBalancePreviewToken ~= previewToken then
+            self.eligibilityBalancePreviewToken, self.eligibilityBalanceConfirmed = previewToken, false
+          end
+          self.eligibilityBalanceConfirmControl = Dibs.AceGUI.AddCheckBox(shell, reconciliationSection,
+            (Dibs.L or {}).SEASONAL_ROSTER_BALANCE_CONFIRM, self.eligibilityBalanceConfirmed == true,
+            function(value) self.eligibilityBalanceConfirmed = value == true end)
+          for _, adjustment in ipairs(preview.adjustments or {}) do
+            local targetName = adjustment.character
+            local expectedPreview = {
+              previewId = preview.previewId,
+              sourceLedgerRevision = preview.sourceLedgerRevision,
+              eligibilityRevision = preview.eligibilityRevision,
+              mainCharacterKey = preview.mainCharacterKey,
+              personGroupId = preview.personGroupId,
+              ledgerId = preview.ledgerId,
+            }
+            Dibs.AceGUI.AddButton(shell, reconciliationSection,
+              ((Dibs.L or {}).SEASONAL_ROSTER_BALANCE_CORRECT_ALT or "Set %s balance to 0"):format(targetName), function()
+                if not self.eligibilityBalanceConfirmed or self.eligibilityBalancePreviewToken ~= previewToken then
+                  self:SetStatus(Dibs.OfficerUI.SeasonalText("CONFIRMATION_REQUIRED")); return
+                end
+                if not tostring(self.eligibilityReconciliationReason or ""):find("%S") then
+                  self:SetStatus(Dibs.OfficerUI.SeasonalText("REASON_REQUIRED")); return
+                end
+                self.eligibilityBalanceConfirmed = false
+                local operationId = Dibs.NewId and Dibs.NewId("main-alt-reconciliation")
+                local result = Dibs.SeasonalRoster.ApplyLegacyBalanceCorrection(
+                  self.eligibilityRosterSeasonId, targetName, expectedPreview,
+                  self.eligibilityReconciliationReason, operationId, true, Dibs.GetPlayerName())
+                self:SetStatus(result and result.ok
+                  and ((Dibs.L or {}).SEASONAL_ROSTER_BALANCE_CORRECTED or "Balance correction recorded.")
+                  or ((Dibs.L or {}).SEASONAL_ROSTER_BALANCE_CORRECTION_FAILED or "Balance correction failed: ")
+                    .. Dibs.OfficerUI.SeasonalText(result and (result.code or result.diagnostic) or "SERVICE_UNAVAILABLE"))
+                self:Refresh()
+              end, 360)
+          end
+        end
+      else
+        Dibs.AceGUI.AddLabel(shell, reconciliationSection,
+          "Balance preview unavailable: " .. tostring(previewReason), true)
+      end
+    elseif relationshipError then
+      Dibs.AceGUI.AddLabel(shell, scroll, "Could not load declarations: " .. tostring(relationshipError), true)
+    elseif not eligibility or not eligibility.ListRelationships or not Dibs.SeasonalRoster
+      or not Dibs.SeasonalRoster.GetBalanceReconciliationPreview then
+      Dibs.AceGUI.AddLabel(shell, scroll, labels.UI_ELIGIBILITY_BALANCE_UNAVAILABLE
+        or "Balance review unavailable.", true)
+    else
+      Dibs.AceGUI.AddLabel(shell, scroll, labels.UI_ELIGIBILITY_NO_APPROVED
+        or "No approved Main / alt declarations for this season.", true)
+    end
+    end
+    if category ~= "policy" then return end
+    Dibs.AceGUI.AddButton(shell, recommendedSection, self.eligibilityAdvanced and "Hide Customize" or "Customize", function()
+      self.eligibilityAdvanced = not self.eligibilityAdvanced
+      self:Refresh()
+    end, 140)
+    if not self.eligibilityAdvanced then
+      return
+    end
+    local customSection = Dibs.AceGUI.AddSection(shell, scroll, "Custom eligibility",
+      "Choose a category to review or adjust its protected-loot policy.")
+    local customRows = {}
+    for _, category in ipairs(eligibilityProjection.categories or {}) do
+      local enabled = category.currentState and category.currentState.enabled
+      customRows[#customRows + 1] = {
+        category.label,
+        enabled == false and "Blocked" or "Allowed",
+        category = category,
+      }
+    end
+    self.eligibilityCategoryKey = self.eligibilityCategoryKey or (eligibilityProjection.categories[1] and eligibilityProjection.categories[1].key)
+    local selectedCategory
+    for _, category in ipairs(eligibilityProjection.categories or {}) do
+      if category.key == self.eligibilityCategoryKey then selectedCategory = category break end
+    end
+    Dibs.AceGUI.AddTable(shell, customSection, {
+      { title = "Category", width = 220, tooltip = "Semantic loot category." },
+      { title = "State", width = 110, tooltip = "Current policy state." },
+    }, customRows, 190, nil, {
+      onRowClick = function(row)
+        if row and row.category then self.eligibilityCategoryKey = row.category.key; self:Refresh() end
+      end,
+      contextMenu = function(row)
+        local category = row and row.category
+        if not category then return {} end
+        self.eligibilityCategoryKey = category.key
+        if not category.editable then return { { text = "View reason", callback = function() self:Refresh() end } } end
+        return {
+          { text = "Allow", callback = function() self.eligibilityDraftState = "allow"; self:Refresh() end },
+          { text = "Block", callback = function() self.eligibilityDraftState = "block"; self:Refresh() end },
+          { text = "Reset to recommended", callback = function() self.eligibilityDraftState = nil; self:Refresh() end },
+          { text = "View reason", callback = function() self:Refresh() end },
+        }
+      end,
+    })
+    if selectedCategory then
+      local family = selectedCategory.semanticFamily
+      local policy = Dibs.CharacterEligibility and Dibs.CharacterEligibility.GetPolicy
+        and Dibs.CharacterEligibility.GetPolicy(seasonId, family) or nil
+      local enabled = self.eligibilityDraftState == "allow"
+        or (self.eligibilityDraftState ~= "block" and selectedCategory.currentState.enabled ~= false)
+      local selectedSection = Dibs.AceGUI.AddSection(shell, customSection, selectedCategory.label,
+        "Current state: " .. (enabled and "Allowed" or "Blocked") .. ". " .. tostring(selectedCategory.reason or "No additional reason available."))
+      if selectedCategory.editable then
+        self.eligibilityPolicyDrafts = self.eligibilityPolicyDrafts or {}
+        local draftKey = tostring(seasonId) .. ":" .. tostring(family)
+        local draft = self.eligibilityPolicyDrafts[draftKey] or {
+          difficultyScope = policy and policy.difficultyScope or "ALL",
+          enforcementOutcome = policy and policy.enforcementOutcome or "block",
+          completionThreshold = tostring(policy and policy.completionThreshold or 4),
+        }
+        local detail = Dibs.AceGUI.AddInlineGroup(shell, selectedSection)
+        local scope = Dibs.AceGUI.AddDropdown(shell, detail, "Difficulty scope", { ALL = "All difficulties", SAME = "Same difficulty" },
+          function(value) draft.difficultyScope = value; self.eligibilityPolicyDrafts[draftKey] = draft end, 220)
+        Dibs.AceGUI.SetValue(scope, draft.difficultyScope)
+        local outcome = Dibs.AceGUI.AddDropdown(shell, detail, "Duplicate outcome", { block = "Block", downgrade = "Downgrade", review = "Officer review", warn = "Warn", allow = "Allow" },
+          function(value) draft.enforcementOutcome = value; self.eligibilityPolicyDrafts[draftKey] = draft end, 220)
+        Dibs.AceGUI.SetValue(outcome, draft.enforcementOutcome)
+        local threshold
+        if family == "TOKEN" then
+          threshold = Dibs.AceGUI.AddEditBox(shell, detail, "Curio completion slots",
+            function(value) draft.completionThreshold = value; self.eligibilityPolicyDrafts[draftKey] = draft end, 120)
+          routeFns.setControlText(threshold, draft.completionThreshold)
+        end
+        Dibs.AceGUI.AddButton(shell, detail, "Save", function()
+          local payload = {
+            seasonId = seasonId, family = family, enabled = enabled,
+            difficultyScope = policy and policy.difficultyScope or "ALL",
+            enforcementOutcome = policy and policy.enforcementOutcome or "BLOCK",
+          }
+          if scope and scope.GetValue then payload.difficultyScope = scope:GetValue() end
+          if outcome and outcome.GetValue then payload.enforcementOutcome = outcome:GetValue() end
+          if threshold then payload.completionThreshold = tonumber(getControlText(threshold)) or 4 end
+          local result = Dibs.OfficerUI.SaveEligibilityPolicy(payload)
+          self.eligibilityDraftState = nil
+          if result.ok then self.eligibilityPolicyDrafts[draftKey] = nil end
+          self:SetStatus(result.ok and "Protected-loot policy saved." or (result.diagnostic or "Unable to save protected-loot policy."))
+          self:Refresh()
+        end, 90)
+        Dibs.AceGUI.AddButton(shell, detail, "Cancel", function()
+          self.eligibilityDraftState = nil
+          self.eligibilityAdvanced = false
+          self.eligibilityPolicyDrafts[draftKey] = nil
+          self:Refresh()
+        end, 90)
+      end
+    end
+    return
+  end
+
+  local function renderDebugRoute(self, tabs, seasons)
+    self.debugControls = {}
+    Dibs.AceGUI.AddHeading(shell, tabs, "Debug", "Adjust module verbosity and open diagnostic logs.")
+    self.guildScopeLabel = Dibs.AceGUI.AddLabel(shell, tabs,
+      "Guild sync scope: " .. tostring(Dibs.GetGuildKey and Dibs.GetGuildKey() or "unknown"), true)
+    local channelTest = Dibs.AceGUI.AddSection(shell, tabs, "Transport channel test",
+      "An accepted send is only queued. Replying clients must have Developer Mode enabled; a matching remote ACK confirms probe receipt, not data sync. A timeout cannot distinguish offline, incompatible, or game-filtered traffic.")
+    local testChannel = self.channelTestChannel or "GUILD"
+    local channelOptions = {
+      GUILD = "Guild", OFFICER = "Guild officers", RAID = "Raid", PARTY = "Party",
+      INSTANCE_CHAT = "Instance group", WHISPER = "Whisper", CHANNEL = "Custom joined channel",
+    }
+    self.channelTestSelector = Dibs.AceGUI.AddDropdown(shell, channelTest, "Channel", channelOptions, function(value)
+      self.channelTestChannel = value
+      self:Refresh()
+    end, 220)
+    Dibs.AceGUI.SetValue(self.channelTestSelector, testChannel)
+    if testChannel == "WHISPER" then
+      self.channelTestTargetInput = Dibs.AceGUI.AddEditBox(shell, channelTest, "Guild member target", function(value)
+        self.channelTestTarget = value or ""
+      end, 260)
+      Dibs.AceGUI.SetValue(self.channelTestTargetInput, self.channelTestTarget or "")
+    elseif testChannel == "CHANNEL" then
+      self.channelTestCustomChannelInput = Dibs.AceGUI.AddEditBox(shell, channelTest, "Joined channel name", function(value)
+        self.channelTestCustomChannelName = value or ""
+      end, 260)
+      Dibs.AceGUI.SetValue(self.channelTestCustomChannelInput, self.channelTestCustomChannelName or "")
+    end
+    self.channelTestRunButton = Dibs.AceGUI.AddButton(shell, channelTest, "Test selected channel", function()
+      local target = self.channelTestChannel == "CHANNEL" and self.channelTestCustomChannelName or self.channelTestTarget
+      local sent, result
+      if Dibs.Sync and Dibs.Sync.StartChannelTest then
+        sent, result = Dibs.Sync.StartChannelTest(self.channelTestChannel or "GUILD", target)
+      end
+      self:SetStatus(sent and ("Probe queued: " .. tostring(self.channelTestChannel or "GUILD") .. " / " .. tostring(result))
+        or ("Probe not sent: " .. tostring(result or "SYNC_UNAVAILABLE")))
+      self:Refresh()
+    end, 190)
+    self.channelTestAllButton = Dibs.AceGUI.AddButton(shell, channelTest, "Test all available channels", function()
+      local results = Dibs.Sync and Dibs.Sync.RunAllChannelTests
+        and Dibs.Sync.RunAllChannelTests(self.channelTestTarget, self.channelTestCustomChannelName) or {}
+      local queued = 0
+      for _, result in ipairs(results) do if result.sent then queued = queued + 1 end end
+      self:SetStatus(string.format("Queued %d channel probe(s); waiting up to 20s for replies. Enable Developer Mode on clients expected to reply.", queued))
+      self:Refresh()
+    end, 220)
+    self.channelTestRefreshButton = Dibs.AceGUI.AddButton(shell, channelTest, "Refresh results", function()
+      self:Refresh()
+    end, 130)
+    local resultRows = {}
+    for _, result in ipairs(Dibs.Sync and Dibs.Sync.GetChannelTestResults and Dibs.Sync.GetChannelTestResults() or {}) do
+      resultRows[#resultRows + 1] = string.format("%s | %s | %s:%s%s | peer=%s | reason=%s",
+        date("%H:%M:%S", tonumber(result.startedAt) or time()), tostring(result.direction or "TEST"),
+        tostring(result.channel or "unknown"), tostring(result.status or "unknown"),
+        result.channelName and (" (" .. tostring(result.channelName) .. ")") or "",
+        tostring(result.peer or result.target or "-"), tostring(result.reasonCode or "none"))
+      for _, responder in ipairs(result.responders or {}) do
+        resultRows[#resultRows + 1] = string.format("  ACK from %s: %s / %s", tostring(responder.player),
+          tostring(responder.result), tostring(responder.reasonCode))
+      end
+    end
+    if #resultRows == 0 then resultRows[1] = "No channel tests recorded on this client." end
+    self.channelTestResults = Dibs.AceGUI.AddSelectableText(shell, channelTest, "Local send and receive results",
+      table.concat(resultRows, "\n"), 820, 170)
+    local verbosity = Dibs.AceGUI.AddSection(shell, tabs, "Module verbosity", "0 disables diagnostics, 1 is normal, and 5 is maximum diagnostics.")
+    for _, entry in ipairs({ { "All", "all" }, { "Announcements", "announce" }, { "Sync", "sync" }, { "UI", "ui" }, { "Adventure Guide", "encounter_journal" } }) do
+      local key, label = entry[2], entry[1]
+      local debugLevel = tonumber(Dibs.GetDebugLevels()[key]) or tonumber(Dibs.GetDebugLevels().all) or 1
+      local control = Dibs.AceGUI.AddDropdown(shell, verbosity, label .. " level", { [0]="0 - disabled", [1]="1 - normal", [2]="2", [3]="3", [4]="4", [5]="5 - maximum" }, function(value)
+        Dibs.SetDebugLevel(key, tonumber(value) or 0); self:Refresh()
+      end, 220)
+      Dibs.AceGUI.SetValue(control, debugLevel)
+      self.debugControls[key] = control
+    end
+    local logs = Dibs.AceGUI.AddSection(shell, tabs, "Logs", "Open the separate diagnostic log window when detailed events are needed.")
+    self.debugLogsButton = Dibs.AceGUI.AddButton(shell, logs, "Open debug logs", function()
+      if Dibs.DebugLogs and Dibs.DebugLogs.Open then
+        local opened, reason = Dibs.DebugLogs.Open(Dibs.GetPlayerName and Dibs.GetPlayerName() or nil)
+        if not opened then self:SetStatus("Unable to open debug logs: " .. tostring(reason or "UI_UNAVAILABLE")) end
+      end
+    end, 160)
+    self.debugReportExpanded = self.debugReportExpanded == true
+    self.debugReportButton = Dibs.AceGUI.AddButton(shell, tabs, self.debugReportExpanded and "Hide debug report" or "Show debug report", function()
+      self.debugReportExpanded = not self.debugReportExpanded
+      self:Refresh()
+    end, 170)
+    if self.debugReportExpanded then
+      local report = Dibs.AceGUI.AddSection(shell, tabs, "Diagnostic report", "Technical runtime details are available on demand.")
+      Dibs.AceGUI.AddSelectableText(shell, report, "Report", Dibs.BuildDebugReport and Dibs.BuildDebugReport() or "Diagnostics unavailable.", 820, 220)
+      Dibs.AceGUI.AddButton(shell, report, "Copy report to chat", function() Dibs.Message(Dibs.BuildDebugReport()) end, 180)
+    end
+    local catalogDiagnostics = Dibs.EncounterJournal and Dibs.EncounterJournal.GetLootCatalogDiagnostics
+      and Dibs.EncounterJournal.GetLootCatalogDiagnostics() or {}
+    Dibs.AceGUI.AddPropertyTable(shell, tabs, {
+      { "Adventure Guide expansions", tostring(catalogDiagnostics.expansionCount or 0) },
+      { "Adventure Guide game seasons", tostring(catalogDiagnostics.seasonCount or 0) },
+      { "Adventure Guide raids", tostring(catalogDiagnostics.raidCount or 0) },
+      { "Adventure Guide encounters", tostring(catalogDiagnostics.encounterCount or 0) },
+      { "Adventure Guide items", tostring(catalogDiagnostics.eligibleItemCount or 0) },
+      { "Current expansion", tostring(catalogDiagnostics.currentExpansionID or "unresolved") .. " / " .. tostring(catalogDiagnostics.currentExpansionName or "unresolved") },
+      { "Current game season", tostring(catalogDiagnostics.currentGameSeasonID or "unresolved") .. " / " .. tostring(catalogDiagnostics.currentGameSeasonName or "unresolved") },
+      { "Selected expansion", tostring(self.disputeCorrectExpansionID or "All expansions") },
+      { "Selected game season", tostring(self.disputeCorrectSeasonID or "All seasons") },
+    }, 300)
+    return
+  end
+
+  local function renderDibsAdminRoute(self, routeFns, tabs, currentId)
+    local helpText = Dibs.L or {}
+    local tablePage = Dibs.AceGUI.AddTablePage(shell, tabs, {
+      footer = true, boundsFrame = navigation.content,
+    })
+    if not tablePage then return end
+    self.dibsAdminTablePage = tablePage
+    Dibs.AceGUI.AddHeading(shell, tablePage.header, "Dibs Administration", helpText.UI_HELP_DIBS_ADMIN)
+    local controls = Dibs.AceGUI.AddInlineGroup(shell, tablePage.header)
+    self.dibsAdminSearch = Dibs.AceGUI.AddEditBox(shell, controls, "Search player", function(value)
+      self.dibsAdminQuery = value or ""
+      self.dibsAdminPage = 1
+      self:Refresh()
+    end, 250)
+    Dibs.AceGUI.AddTooltip(self.dibsAdminSearch, "Search player", helpText.UI_HELP_DIBS_ADMIN)
+    routeFns.setControlText(self.dibsAdminSearch, self.dibsAdminQuery or "")
+    Dibs.AceGUI.AddButton(shell, controls, "Clear", function()
+      self.dibsAdminQuery = ""
+      self.dibsAdminPage = 1
+      self:Refresh()
+    end, 60)
+    local refreshRoster = Dibs.AceGUI.AddButton(shell, controls, "Refresh guild roster", function()
+      if type(_G.GuildRoster) ~= "function" then
+        self.dibsAdminStatus = "Guild roster refresh is unavailable."
+        self:Refresh()
+        return
+      end
+      local refreshed = pcall(_G.GuildRoster)
+      if refreshed then
+        self.dibsAdminRosterLoading = true
+        self.dibsAdminStatus = "Waiting for guild roster update..."
+      else
+        self.dibsAdminStatus = "Unable to request a guild roster refresh."
+      end
+      self:Refresh()
+    end, 150)
+    Dibs.AceGUI.AddTooltip(refreshRoster, "Refresh guild roster", helpText.UI_HELP_DIBS_ADMIN)
+    if self.dibsAdminStatus and self.dibsAdminStatus ~= "" then
+      Dibs.AceGUI.AddLabel(shell, tablePage.header, self.dibsAdminStatus, true)
+    end
+    local roster = Dibs.OfficerUI.BuildDibsAdministrationRoster(currentId, self.dibsAdminQuery,
+      self.dibsAdminSortKey or "name", self.dibsAdminSortDescending,
+      { deferBalances = true })
+    local emptyText
+    if self.dibsAdminRosterLoading then
+      emptyText = "Loading guild roster..."
+    elseif roster.state == "loading" then
+      emptyText = "Guild roster is loading or unavailable. Use Refresh guild roster to request an update."
+    elseif roster.state == "empty" then
+      emptyText = self.dibsAdminQuery and self.dibsAdminQuery ~= ""
+        and "No guild characters match this search." or "No guild characters are available in the roster."
+    end
+    local metrics = Dibs.AceGUI.GetLayoutMetrics()
+    local addLabel = helpText.UI_ACTION_DIBS_ADD or "ADD"
+    local removeLabel = helpText.UI_ACTION_DIBS_REMOVE or "REMOVE"
+    local addWidth = Dibs.AceGUI.GetContentSizedActionWidth({ addLabel }, 48)
+    local removeWidth = Dibs.AceGUI.GetContentSizedActionWidth({ removeLabel }, 48)
+    local columns = {
+      { title = "Player Name" .. (self.dibsAdminSortKey == "name" and (self.dibsAdminSortDescending and " v" or " ^") or ""),
+        width = 250, minWidth = 130, weight = 2, sortKey = "name", tooltip = "Guild member name." },
+      { title = "Guild Rank" .. (self.dibsAdminSortKey == "rank" and (self.dibsAdminSortDescending and " v" or " ^") or ""),
+        width = 170, minWidth = 90, weight = 2, align = "CENTER", sortKey = "rank", tooltip = "Current guild rank." },
+      { title = "DIBS Balance" .. (self.dibsAdminSortKey == "balance" and (self.dibsAdminSortDescending and " v" or " ^") or ""),
+        width = 96, minWidth = 76, fixed = true, sortKey = "balance", align = "CENTER", tooltip = "Available DIBS balance." },
+      { title = addLabel, width = addWidth, minWidth = addWidth, fixed = true, action = true,
+        actionLabels = { addLabel }, sortable = false },
+      { title = removeLabel, width = removeWidth, minWidth = removeWidth, fixed = true, action = true,
+        actionLabels = { removeLabel }, sortable = false },
+    }
+    self.dibsAdminPageSize = tonumber(self.dibsAdminPageSize) or 10
+    if self.dibsAdminPageSize ~= 5 and self.dibsAdminPageSize ~= 10
+      and self.dibsAdminPageSize ~= 15 and self.dibsAdminPageSize ~= 20 then
+      self.dibsAdminPageSize = 10
+    end
+    self.dibsAdminPage = math.max(1, tonumber(self.dibsAdminPage) or 1)
+    self.dibsAdminCachedRoster = roster
+    self.dibsAdminTableHost = Dibs.AceGUI.Create(shell, "SimpleGroup", tablePage.scroll) or tablePage.scroll
+    if self.dibsAdminTableHost ~= tablePage.scroll then
+      if self.dibsAdminTableHost.SetFullWidth then self.dibsAdminTableHost:SetFullWidth(true) end
+      if self.dibsAdminTableHost.SetLayout then self.dibsAdminTableHost:SetLayout("List") end
+    end
+    self.dibsAdminPagination = Dibs.AceGUI.AddPaginationFooter(shell, tablePage, {
+      pageSize = self.dibsAdminPageSize,
+      onPrevious = function()
+        self.dibsAdminPage = math.max(1, self.dibsAdminPage - 1)
+        if self.ReflowDibsAdminTable then self:ReflowDibsAdminTable() end
+      end,
+      onNext = function()
+        local rows = self.dibsAdminCachedRoster and self.dibsAdminCachedRoster.rows or {}
+        local _, currentPage, totalPages = Dibs.AceGUI.GetPageSlice(rows,
+          self.dibsAdminPage, self.dibsAdminPageSize)
+        self.dibsAdminPage = math.min(totalPages, currentPage + 1)
+        if self.ReflowDibsAdminTable then self:ReflowDibsAdminTable() end
+      end,
+      onPageSizeChanged = function(value)
+        local pageSize = tonumber(value)
+        if pageSize == 5 or pageSize == 10 or pageSize == 15 or pageSize == 20 then
+          local firstVisible = ((self.dibsAdminPage - 1) * self.dibsAdminPageSize) + 1
+          self.dibsAdminPageSize = pageSize
+          self.dibsAdminPage = math.floor((firstVisible - 1) / pageSize) + 1
+          if self.ReflowDibsAdminTable then self:ReflowDibsAdminTable() end
+        end
+      end,
+    })
+    self.dibsAdminPreviousPage = self.dibsAdminPagination and self.dibsAdminPagination.previous
+    self.dibsAdminPageIndicator = self.dibsAdminPagination and self.dibsAdminPagination.page
+    self.dibsAdminNextPage = self.dibsAdminPagination and self.dibsAdminPagination.next
+    self.dibsAdminPageSizeDropdown = self.dibsAdminPagination and self.dibsAdminPagination.pageSize
+    self.ReflowDibsAdminTable = function()
+      local currentRoster = self.dibsAdminCachedRoster
+      if not currentRoster then return end
+      local rosterRows = currentRoster.rows or {}
+      local displayRows, pageNumber, totalPages, rowCount = Dibs.AceGUI.GetPageSlice(
+        rosterRows, self.dibsAdminPage, self.dibsAdminPageSize)
+      self.dibsAdminPage = pageNumber
+      self.dibsAdminPage, totalPages = self.dibsAdminPagination.UpdateState(
+        pageNumber, rowCount, self.dibsAdminPageSize)
+      local visibleBalancesStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin()
+      local missingBalanceRows, balancePlayers = {}, {}
+      for _, row in ipairs(displayRows) do
+        if row.balance == nil then
+          missingBalanceRows[#missingBalanceRows + 1] = row
+          balancePlayers[#balancePlayers + 1] = { playerName = row.playerName, memberKey = row.memberKey }
+        end
+      end
+      if #balancePlayers > 0 and Dibs.Ledger and Dibs.Ledger.GetPlayerHistorySummaries then
+        local summariesOK, summaries = pcall(Dibs.Ledger.GetPlayerHistorySummaries, balancePlayers, currentId)
+        if summariesOK and type(summaries) == "table" then
+          for index, row in ipairs(missingBalanceRows) do
+            local summary = summaries[index]
+            if type(summary) == "table" then row.balance = tonumber(summary.balance) end
+          end
+        end
+      end
+      local tableRows = {}
+      for _, row in ipairs(displayRows) do
+        if row.balance == nil then
+          if Dibs.Ledger and Dibs.Ledger.GetPlayerHistorySummary then
+            local summaryOK, summary = pcall(Dibs.Ledger.GetPlayerHistorySummary, row.playerName, currentId)
+            if summaryOK and type(summary) == "table" then row.balance = tonumber(summary.balance) end
+          end
+          if row.balance == nil and Dibs.Ledger and Dibs.Ledger.GetBalance then
+            local balanceOK, value = pcall(Dibs.Ledger.GetBalance, row.playerName, currentId)
+            if balanceOK then row.balance = tonumber(value) end
+          end
+          row.balance = row.balance or 0
+        end
+        tableRows[#tableRows + 1] = {
+          row.playerName, row.rankName, tostring(row.balance), "", "", adminRosterRow = row,
+        }
+      end
+      if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
+        Dibs.UIRenderStats.Record("Officer data", "dibs-admin-visible-balances", visibleBalancesStartedAt)
+      end
+      Dibs.AceGUI.Clear(tablePage.columnHeader)
+      if self.dibsAdminTableHost ~= tablePage.scroll then Dibs.AceGUI.Clear(self.dibsAdminTableHost) end
+      Dibs.AceGUI.AddTable(shell, self.dibsAdminTableHost, columns, tableRows, nil, nil, {
+        noScrolling = true, fluidColumns = true, headerParent = tablePage.columnHeader,
+        widthHint = getOfficerContentWidth(frame, shell),
+        horizontalPadding = metrics.tableHorizontalPadding,
+        scrollbarReserve = metrics.tableScrollbarReserve, columnGap = metrics.tableColumnGap,
+        rowHeight = math.max(metrics.rowHeight, metrics.buttonHeight + 8), emptyText = emptyText,
+        onHeaderClick = function(column)
+          local key = column.sortKey
+          if not key then return end
+          if self.dibsAdminSortKey == key then
+            self.dibsAdminSortDescending = not self.dibsAdminSortDescending
+          else
+            self.dibsAdminSortKey, self.dibsAdminSortDescending = key, false
+          end
+          self.dibsAdminPage = 1
+          self:Refresh()
+        end,
+        cellAction = function(displayRow, index)
+          local row = displayRow and displayRow.adminRosterRow
+          if not row then return nil end
+          if index == 4 then
+            return { text = addLabel, tooltip = helpText.UI_HELP_DIBS_ADD, callback = function()
+              openDibsAdminAdjustment(row, 1, currentId)
+            end, disabled = not row.identityAvailable }
+          elseif index == 5 then
+            return { text = removeLabel, tooltip = helpText.UI_HELP_DIBS_REMOVE, callback = function()
+              openDibsAdminAdjustment(row, -1, currentId)
+            end, disabled = not row.identityAvailable }
+          end
+        end,
+        contextMenu = function(displayRow)
+          local row = displayRow and displayRow.adminRosterRow
+          if not row or not row.identityAvailable then return {} end
+          return {
+            { text = addLabel, callback = function() openDibsAdminAdjustment(row, 1, currentId) end },
+            { text = removeLabel, callback = function() openDibsAdminAdjustment(row, -1, currentId) end },
+          }
+        end,
+        allowTableSort = false,
+      })
+      tablePage.UpdateViewportHeight()
+    end
+    self:ReflowDibsAdminTable()
+    if self.dibsAdminPagination and self.dibsAdminPagination.pageSize then
+      Dibs.AceGUI.SetValue(self.dibsAdminPagination.pageSize, tostring(self.dibsAdminPageSize))
+    end
+    return
+  end
+
+  local function renderPendingAwardsRoute(self, tabs)
+    local proposals = Dibs.OfficerUI.GetPendingAwardProposals()
+    local tablePage = Dibs.AceGUI.AddTablePage(shell, tabs, {
+      footer = true, boundsFrame = navigation.content,
+    })
+    if not tablePage then return end
+    self.pendingAwardsTablePage = tablePage
+    local pageHeader = tablePage.header
+    Dibs.AceGUI.AddHeading(shell, pageHeader,
+      ((Dibs.L and Dibs.L.PENDING_AWARDS_TITLE) or "Pending awards") .. " (" .. tostring(#proposals) .. ")",
+      (Dibs.L and Dibs.L.PENDING_AWARDS_DESCRIPTION) or "Confirm awards received from another raid before they consume Dibs.")
+    local pageSize = tonumber(self.pendingAwardsPageSize) or 10
+    if pageSize ~= 5 and pageSize ~= 10 and pageSize ~= 15 and pageSize ~= 20 then pageSize = 10 end
+    self.pendingAwardsPageSize = pageSize
+    local displayRows, pageNumber, totalPages, rowCount = Dibs.AceGUI.GetPageSlice(proposals,
+      self.pendingAwardsPage, pageSize)
+    self.pendingAwardsPage = pageNumber
+    self.pendingAwardsPagination = Dibs.AceGUI.AddPaginationFooter(shell, tablePage, {
+      pageSize = pageSize,
+      onPrevious = function()
+        self.pendingAwardsPage = math.max(1, self.pendingAwardsPage - 1)
+        self:Refresh()
+      end,
+      onNext = function()
+        self.pendingAwardsPage = math.min(totalPages, self.pendingAwardsPage + 1)
+        self:Refresh()
+      end,
+      onPageSizeChanged = function(value)
+        local nextSize = tonumber(value)
+        if nextSize == 5 or nextSize == 10 or nextSize == 15 or nextSize == 20 then
+          self.pendingAwardsPageSize, self.pendingAwardsPage = nextSize, 1
+          self:Refresh()
+        end
+      end,
+    })
+    self.pendingAwardsPagination.UpdateState(pageNumber, rowCount, pageSize)
+    local tableRows = {}
+    for _, proposal in ipairs(displayRows) do
+      tableRows[#tableRows + 1] = {
+        tostring(proposal.playerName or "Unknown"),
+        tostring(proposal.itemLink or proposal.itemID or "Unknown item"),
+        tostring(proposal.awardRef or "Unavailable"),
+        tostring(proposal.submittedBy or "Unknown"),
+        proposal = proposal,
+      }
+    end
+    local metrics = Dibs.AceGUI.GetLayoutMetrics()
+    Dibs.AceGUI.AddTable(shell, tablePage.scroll, {
+      { title = "Player", width = 145, minWidth = 105, weight = 2, tooltip = "Player named in the award proposal." },
+      { title = "Item", width = 190, minWidth = 135, weight = 3, tooltip = "Item associated with the proposed award." },
+      { title = "Award reference", width = 160, minWidth = 105, weight = 2, tooltip = "RCLootCouncil award reference." },
+      { title = "Submitted by", width = 130, minWidth = 95, weight = 2, tooltip = "Officer who submitted the proposal." },
+      { title = "Confirm", width = 90, minWidth = 90, fixed = true, action = true, actionLabels = { "Confirm" } },
+    }, tableRows, nil, function(row)
+      if not row or not row.proposal then return nil end
+      return {
+        text = (Dibs.L and Dibs.L.PENDING_AWARDS_CONFIRM) or "Confirm",
+        callback = function()
+          local result = Dibs.OfficerUI.ConfirmPendingAwardProposal(row.proposal.proposalId)
+          self:SetStatus(result.accepted and ((Dibs.L and Dibs.L.PENDING_AWARDS_CONFIRMED) or "Award confirmed.") or tostring(result.reasonCode or "Unable to confirm award."))
+          self:Refresh()
+        end,
+      }
+    end, {
+      noScrolling = true, fluidColumns = true, headerParent = tablePage.columnHeader,
+      widthHint = getOfficerContentWidth(frame, shell),
+      horizontalPadding = metrics.tableHorizontalPadding,
+      scrollbarReserve = metrics.tableScrollbarReserve, columnGap = metrics.tableColumnGap,
+      rowHeight = math.max(metrics.rowHeight, metrics.buttonHeight + 8),
+      emptyText = (Dibs.L and Dibs.L.PENDING_AWARDS_EMPTY) or "No awards are awaiting coordinator confirmation.",
+    })
+    Dibs.AceGUI.SetValue(self.pendingAwardsPagination.pageSize, tostring(pageSize))
+    tablePage.UpdateViewportHeight()
+    return
+  end
+
+  local function renderSeasonalRosterRoute(self, routeFns, routeDB, tabs, seasons, current, status)
+    local labels = Dibs.L or {}
+    self.seasonalRosterTabs, self.seasonalRosterCorrectButton = nil, nil
+    self.seasonalRosterStateButton, self.seasonalRosterCompleteButton = nil, nil
+    local access = Dibs.Permissions and Dibs.Permissions.Evaluate("season.draft.edit")
+    if not access or not access.allowed then
+      Dibs.AceGUI.AddLabel(shell, tabs, Dibs.OfficerUI.SeasonalText("GUILD_ADMIN_REQUIRED"), true)
+      return
+    end
+    Dibs.AceGUI.AddHeader(shell, tabs, labels.SEASONAL_ROSTER_TITLE or "Seasonal Raid Roster",
+      labels.SEASONAL_ROSTER_OFFICER_HELP or "Configure registration and review the season roster.")
+    local seasons, seasonReason = Dibs.SeasonalRoster and Dibs.SeasonalRoster.ListSeasons
+      and Dibs.SeasonalRoster.ListSeasons()
+    if not seasons then
+      Dibs.AceGUI.AddLabel(shell, tabs, labels.SEASONAL_ROSTER_UNAVAILABLE or
+        ("Seasonal roster unavailable: " .. tostring(seasonReason)), true)
+      return
+    end
+    local values, selected = {}, nil
+    for _, season in ipairs(seasons) do
+      local lifecycle = season.lifecycle or { registrationStatus = season.registrationState,
+        seasonStatus = "ACTIVE" }
+      values[season.seasonId] = string.format("%s — %s / %s (%d)", season.name,
+        Dibs.OfficerUI.SeasonalText(lifecycle.registrationStatus), Dibs.OfficerUI.SeasonalText(lifecycle.seasonStatus), season.enrollmentCount or 0)
+      if not selected then selected = season end
+      if season.seasonId == self.seasonalRosterSeasonId then selected = season end
+    end
+    if #seasons == 0 then selected = nil end
+    self.seasonalRosterSeasonId = selected and selected.seasonId or nil
+    self.seasonalRosterNewSeasonButton = Dibs.AceGUI.AddButton(shell, tabs,
+      self.seasonalRosterShowNewSeason and labels.SEASONAL_ROSTER_BACK_SELECTED or labels.SEASONAL_ROSTER_NEW_SEASON,
+      function() self.seasonalRosterShowNewSeason = not self.seasonalRosterShowNewSeason; self:Refresh() end, 260)
+    self.seasonalRosterCreateButton = nil
+    if self.seasonalRosterShowNewSeason then
+      local form = Dibs.AceGUI.AddScrollableList(shell, tabs, 680, 150) or tabs
+      Dibs.AceGUI.KeepScrollPosition(form, self, "seasonalRoster|new")
+      Dibs.OfficerUI.RenderNewSeasonForm(shell, form, self)
+      if self.seasonalRosterMessage then Dibs.AceGUI.AddLabel(shell, form, self.seasonalRosterMessage, true) end
+      return
+    end
+    if selected then
+      local lifecycle = selected.lifecycle or { registrationStatus = selected.registrationState,
+        seasonStatus = "ACTIVE", readOnly = false }
+      local latestHistory = Dibs.SeasonalRoster.GetSeasonRevisionHistory(selected.seasonId, 1)
+      local persistedLifecycle = selected.persistedLifecycleState
+        or (latestHistory and latestHistory[1] and latestHistory[1].lifecycleState) or lifecycle.seasonStatus
+      local select = Dibs.AceGUI.AddDropdown(shell, tabs, labels.SEASONAL_ROSTER_SEASON or "Season", values,
+        function(value)
+          self.seasonalRosterSeasonId = value
+          self.seasonalRosterDraftLoadedSeasonId = nil
+          self.seasonalRosterActivationPreview, self.seasonalRosterReconciliationPreview = nil, nil
+          self.seasonActivateConfirmed, self.seasonReconcileConfirmed = false, false
+          self.seasonalRosterCompleteConfirm = nil
+          self.seasonalRosterArchiveConfirm = nil
+          self:Refresh()
+        end, 320)
+      Dibs.AceGUI.SetValue(select, selected.seasonId)
+      local reason = Dibs.AceGUI.AddEditBox(shell, tabs,
+        labels.SEASONAL_ROSTER_CHANGE_REASON or "Reason for registration state change", function(value)
+          self.seasonalRosterChangeReason = value or ""
+        end, 360)
+      routeFns.setControlText(reason, self.seasonalRosterChangeReason or "")
+      local nextState = selected.registrationState == "OPEN" and "CLOSED" or "OPEN"
+      Dibs.AceGUI.AddLabel(shell, tabs, string.format("%s — %s%s", Dibs.OfficerUI.SeasonalText(lifecycle.seasonStatus),
+        Dibs.OfficerUI.SeasonalText(lifecycle.registrationStatus), lifecycle.archiveAt and (" — "
+          .. routeFns.formatHistoryDate(lifecycle.archiveAt)) or ""), true)
+      if self.seasonalRosterMessage then Dibs.AceGUI.AddLabel(shell, tabs, self.seasonalRosterMessage, true) end
+      local category = self.seasonalRosterPage
+      if category ~= "operations" and category ~= "configuration" and category ~= "roster"
+        and category ~= "identity" and category ~= "history" then category = "operations" end
+      self.seasonalRosterPage = category
+      local categoryTabs = Dibs.AceGUI.AddTabs(shell, {
+        { text = labels.UI_TAB_SEASON_OPERATIONS or "Season Operations", value = "operations",
+          description = labels.UI_TAB_SEASON_OPERATIONS_HELP or "Review season operations." },
+        { text = labels.UI_TAB_CONFIGURATION or "Configuration", value = "configuration",
+          description = labels.UI_TAB_CONFIGURATION_HELP or "Review the season configuration." },
+        { text = labels.UI_TAB_ROSTER or "Roster", value = "roster",
+          description = labels.UI_TAB_ROSTER_HELP or "Review the season roster." },
+        { text = labels.UI_TAB_IDENTITY_REVIEW or "Identity Review", value = "identity",
+          description = labels.UI_TAB_IDENTITY_REVIEW_HELP or "Review character relationships." },
+        { text = labels.UI_TAB_REVISION_HISTORY or "Revision History", value = "history",
+          description = labels.UI_TAB_REVISION_HISTORY_HELP or "Browse season revisions." },
+      }, function(value)
+        if value ~= self.seasonalRosterPage then
+          self.seasonalRosterPage = value
+          self:Refresh()
+        end
+      end, tabs, category)
+      if not categoryTabs then
+        Dibs.AceGUI.AddLabel(shell, tabs, labels.SEASONAL_ROSTER_UNAVAILABLE or "Seasonal roster unavailable.", true)
+        return
+      end
+      self.seasonalRosterTabs = categoryTabs
+      tabs = Dibs.AceGUI.AddScrollableList(shell, categoryTabs, 680, 220) or categoryTabs
+      self._officerRouteScroll = tabs
+      Dibs.AceGUI.KeepScrollPosition(tabs, self,
+        "seasonalRoster|" .. tostring(selected.seasonId) .. "|" .. category)
+      if category == "operations" then
+      Dibs.OfficerUI.RenderSeasonOverview(shell, tabs, self, selected)
+      if not (selected.raidRules or ""):match("%S") and not lifecycle.readOnly then
+        Dibs.AceGUI.AddLabel(shell, tabs, labels.SEASONAL_ROSTER_RULES_MISSING, true)
+      end
+      if not lifecycle.readOnly and lifecycle.seasonStatus ~= "COMPLETED" then
+        self.seasonalRosterStateButton = Dibs.AceGUI.AddButton(shell, tabs, nextState == "OPEN"
+          and (labels.SEASONAL_ROSTER_OPEN or "Open registration")
+          or (labels.SEASONAL_ROSTER_CLOSE or "Close registration"), function()
+        if lifecycle.seasonStatus == "DRAFT" then
+          local config = self.seasonConfig and self.seasonConfig.id == selected.seasonId and self.seasonConfig
+            or { categories = table.concat(selected.categories or {}, ", "), raidDifficulties = selected.raidDifficulties }
+          local choices = seasonRegistrationSelection(config)
+          local saved = table.concat(selected.categories or {}, ", ")
+          if #choices == 0 or saved ~= table.concat(choices, ", ")
+            or saved ~= table.concat(selected.raidDifficulties or {}, ", ") then
+            self.seasonalRosterMessage = labels.SEASONAL_ROSTER_SAVE_CATEGORIES_FIRST
+            self:Refresh()
+            return
+          end
+        end
+        local result = Dibs.SeasonalRoster.SetRegistrationState(selected.seasonId, nextState,
+          selected.revision, Dibs.NewId("seasonal-state"), self.seasonalRosterChangeReason or "Officer registration update")
+        self.seasonalRosterMessage = result.ok and (labels.SEASONAL_ROSTER_STATE_SAVED or "Registration state updated.")
+          or (labels.SEASONAL_ROSTER_SAVE_FAILED or "Change rejected: ") .. Dibs.OfficerUI.SeasonalText(result.code)
+        self:Refresh()
+        end, 180)
+      end
+      if persistedLifecycle == "ACTIVE" then
+        local completeToken = selected.seasonId .. ":" .. tostring(selected.revision)
+        self.seasonalRosterCompleteButton = Dibs.AceGUI.AddButton(shell, tabs,
+          self.seasonalRosterCompleteConfirm == completeToken and labels.SEASONAL_ROSTER_COMPLETE_CONFIRMED
+            or labels.SEASONAL_ROSTER_COMPLETE or "End season", function()
+            if self.seasonalRosterCompleteConfirm ~= completeToken then
+              self.seasonalRosterCompleteConfirm = completeToken
+              self.seasonalRosterMessage = labels.SEASONAL_ROSTER_CONFIRM_COMPLETE
+              self:Refresh()
+              return
+            end
+            self.seasonalRosterCompleteConfirm = nil
+            local result = Dibs.SeasonalRoster.CompleteSeason(selected.seasonId, selected.revision,
+              Dibs.NewId("seasonal-complete"), self.seasonalRosterChangeReason or "", nil)
+            self.seasonalRosterMessage = result.ok and (labels.SEASONAL_ROSTER_COMPLETED or "Season ended.")
+              or (labels.SEASONAL_ROSTER_SAVE_FAILED or "Season was not ended: ") .. Dibs.OfficerUI.SeasonalText(result.code)
+            self:Refresh()
+          end, 150)
+      end
+      if persistedLifecycle == "COMPLETED" and lifecycle.seasonStatus == "ARCHIVED" then
+        local archiveToken = selected.seasonId .. ":" .. tostring(selected.revision)
+        Dibs.AceGUI.AddButton(shell, tabs, self.seasonalRosterArchiveConfirm == archiveToken
+          and labels.SEASONAL_ROSTER_CONFIRM_ARCHIVE or labels.SEASONAL_ROSTER_ARCHIVE, function()
+          if self.seasonalRosterArchiveConfirm ~= archiveToken then
+            self.seasonalRosterArchiveConfirm = archiveToken
+            self.seasonalRosterMessage = labels.SEASONAL_ROSTER_ARCHIVE_HELP; self:Refresh(); return
+          end
+          self.seasonalRosterArchiveConfirm = nil
+          local result = Dibs.SeasonalRoster.ArchiveSeason(selected.seasonId, selected.revision,
+            Dibs.NewId("season-archive"), self.seasonalRosterChangeReason or "")
+          self.seasonalRosterMessage = result.ok and labels.SEASONAL_ROSTER_ARCHIVED
+            or Dibs.OfficerUI.SeasonalText(result.code)
+          self:Refresh()
+        end, 220)
+      end
+      if selected.registrationState == "CLOSED" and (lifecycle.seasonStatus == "REVIEW"
+        or lifecycle.seasonStatus == "READY") then
+        Dibs.AceGUI.AddHeader(shell, tabs, labels.SEASONAL_ROSTER_ACTIVATION_PREVIEW or "Activation preview")
+        Dibs.AceGUI.AddLabel(shell, tabs,
+          labels.SEASONAL_ROSTER_ALLOCATION_PUBLISH_HELP
+            or "Rank Rules are local working values until published here. Activation uses the published season snapshot shared through guild sync.", true)
+        local allocationPublishReason = Dibs.AceGUI.AddEditBox(shell, tabs,
+          labels.SEASONAL_ROSTER_ALLOCATION_PUBLISH_REASON or "Reason for publishing rank allocations",
+          function(value) self.seasonalRosterAllocationPublishReason = value or "" end, 400)
+        routeFns.setControlText(allocationPublishReason, self.seasonalRosterAllocationPublishReason or "")
+        Dibs.AceGUI.AddButton(shell, tabs,
+          labels.SEASONAL_ROSTER_ALLOCATION_PUBLISH or "Publish this season's rank allocations", function()
+            local result = Dibs.SeasonalRoster.PublishRankAllocations(selected.seasonId, selected.revision,
+              Dibs.NewId("season-allocations"), self.seasonalRosterAllocationPublishReason or "", nil)
+            self.seasonalRosterMessage = result.ok
+              and (labels.SEASONAL_ROSTER_ALLOCATION_PUBLISHED or "Season rank allocations published.")
+              or (labels.SEASONAL_ROSTER_SAVE_FAILED or "Change rejected: ") .. Dibs.OfficerUI.SeasonalText(result.code)
+            self.seasonalRosterActivationPreview = nil
+            self.seasonalRosterActivationPreviewSeasonId = nil
+            self:Refresh()
+          end, 320)
+        Dibs.AceGUI.AddButton(shell, tabs, labels.SEASONAL_ROSTER_ACTIVATION_PREVIEW or "Preview season activation", function()
+          local preview, previewReason = Dibs.SeasonalRoster.PreviewActivation(selected.seasonId)
+          self.seasonalRosterActivationPreviewSeasonId = selected.seasonId
+          self.seasonalRosterActivationPreviewRevision = selected.revision
+          self.seasonalRosterActivationPreview = preview
+          self.seasonalRosterActivationPreviewReason = previewReason
+          self.seasonActivateConfirmed, self.seasonActivateToken = false, nil
+          self:Refresh()
+        end, 260)
+        local preview = self.seasonalRosterActivationPreview
+        if self.seasonalRosterActivationPreviewSeasonId == selected.seasonId
+          and self.seasonalRosterActivationPreviewRevision == selected.revision and preview then
+          if preview.ready then
+            Dibs.AceGUI.AddLabel(shell, tabs, string.format(
+              labels.SEASONAL_ROSTER_ACTIVATION_READY or "Preview ready: %d unique Main players, %d starting Dibs. This is not activated.",
+              preview.participantCount, preview.totalAllocation), true)
+            Dibs.OfficerUI.RenderSeasonCommit(shell, tabs, self, selected, preview, false)
+          else
+            Dibs.AceGUI.AddLabel(shell, tabs, string.format(
+              labels.SEASONAL_ROSTER_ACTIVATION_BLOCKED or "Activation preview has %d blocker(s). This is not activated.",
+              #preview.blockers), true)
+            local blockerLimit = math.min(30, #preview.blockers)
+            local activationBlockerLabels = {
+              PERSON_BALANCE_RECONCILIATION_REQUIRED = "SEASONAL_ROSTER_BLOCK_PERSON_BALANCE_RECONCILIATION",
+              PERSON_BALANCE_RESERVATIONS_PENDING = "SEASONAL_ROSTER_BLOCK_PERSON_BALANCE_RESERVATIONS",
+              PERSON_BALANCE_SYNC_UNAVAILABLE = "SEASONAL_ROSTER_BLOCK_PERSON_BALANCE_UNAVAILABLE",
+              RANK_ALLOCATION_NOT_PUBLISHED = "SEASONAL_ROSTER_BLOCK_ALLOCATION_NOT_PUBLISHED",
+              RANK_ALLOCATION_SNAPSHOT_INVALID = "SEASONAL_ROSTER_BLOCK_ALLOCATION_INVALID",
+            }
+            for index = 1, blockerLimit do
+              local blocker = preview.blockers[index]
+              local messageKey = activationBlockerLabels[blocker.code]
+              local message = messageKey and labels[messageKey] or Dibs.OfficerUI.SeasonalText(blocker.code)
+              Dibs.AceGUI.AddLabel(shell, tabs, tostring(message)
+                .. (blocker.character and (" — " .. blocker.character) or ""), true)
+            end
+            if #preview.blockers > blockerLimit then
+              Dibs.AceGUI.AddLabel(shell, tabs, string.format(labels.SEASONAL_ROSTER_PREVIEW_MORE or "…and %d more",
+                #preview.blockers - blockerLimit), true)
+            end
+          end
+          if #preview.rows > 0 then
+            local allocationRows = {}
+            local previewPage = math.max(1, math.min(self.seasonalRosterActivationPage or 1, math.max(1, math.ceil(#preview.rows / 20))))
+            for index = (previewPage - 1) * 20 + 1, math.min(previewPage * 20, #preview.rows) do
+              local row = preview.rows[index]
+              allocationRows[#allocationRows + 1] = { row.character, row.categoryId,
+                row.rankName or row.allocationSource, tostring(row.allocation) }
+            end
+            Dibs.AceGUI.AddHeader(shell, tabs, labels.SEASONAL_ROSTER_ACTIVATION_ROWS or "Activation allocation preview")
+            Dibs.AceGUI.AddTable(shell, tabs, {
+              { title = "Main", width = 180 }, { title = "Season category", width = 140 },
+              { title = "Allocation source", width = 180 }, { title = "Starting Dibs", width = 100 },
+            }, allocationRows, math.min(240, math.max(72, #allocationRows * 22)), nil,
+              { fluidColumns = true, widthHint = 680, shrinkToFit = true })
+            local pager = Dibs.AceGUI.AddPaginationFooter(shell,
+              { footer = Dibs.AceGUI.AddInlineGroup(shell, tabs) }, { showPageSize = false,
+              onPrevious = function() self.seasonalRosterActivationPage = previewPage - 1; self:Refresh() end,
+              onNext = function() self.seasonalRosterActivationPage = previewPage + 1; self:Refresh() end })
+            if pager then pager.UpdateState(previewPage, #preview.rows, 20) end
+          end
+          if #preview.excluded > 0 then
+            Dibs.AceGUI.AddHeader(shell, tabs, labels.SEASONAL_ROSTER_ACTIVATION_EXCLUDED or "Not included in starting allocation")
+            local excludedLimit = math.min(50, #preview.excluded)
+            for index = 1, excludedLimit do
+              local excluded = preview.excluded[index]
+              Dibs.AceGUI.AddLabel(shell, tabs, excluded.character .. " — " .. Dibs.OfficerUI.SeasonalText(excluded.reason), true)
+            end
+            if #preview.excluded > excludedLimit then
+              Dibs.AceGUI.AddLabel(shell, tabs, string.format(labels.SEASONAL_ROSTER_PREVIEW_MORE or "…and %d more",
+                #preview.excluded - excludedLimit), true)
+            end
+          end
+        elseif self.seasonalRosterActivationPreviewReason then
+          Dibs.AceGUI.AddLabel(shell, tabs, tostring(self.seasonalRosterActivationPreviewReason), true)
+        end
+      end
+      if lifecycle.seasonStatus == "ACTIVE" then
+        Dibs.OfficerUI.RenderSeasonReconciliation(shell, tabs, self, selected)
+      end
+      end
+      if category == "configuration" then
+      Dibs.OfficerUI.RenderSeasonConfiguration(shell, tabs, self, selected, seasons)
+      if not lifecycle.readOnly and lifecycle.seasonStatus ~= "COMPLETED" and lifecycle.seasonStatus ~= "DRAFT" then
+        Dibs.OfficerUI.RenderSeasonPublishedPolicy(shell, tabs, self, selected)
+      elseif lifecycle.seasonStatus ~= "DRAFT" then
+        Dibs.AceGUI.AddRichTextViewer(shell, tabs, labels.SEASONAL_ROSTER_RULES or "Season raid rules",
+          selected.raidRules or "", 680, 160, 8000)
+        Dibs.AceGUI.AddRichTextViewer(shell, tabs, labels.SEASONAL_ROSTER_CORE_POLICY or "Guild promotion criteria",
+          selected.promotionPolicy or "", 680, 100, 4000)
+      end
+      if not lifecycle.readOnly and lifecycle.seasonStatus ~= "COMPLETED" and lifecycle.seasonStatus ~= "DRAFT" then
+        self.seasonalRosterCatalogSections = self.seasonalRosterCatalogSections or {}
+        local catalogParent = Dibs.OfficerUI.RenderSeasonDisclosure(shell, tabs, self,
+          self.seasonalRosterCatalogSections, "catalog", labels.SEASONAL_ROSTER_TECHNICAL_CATALOG,
+          labels.SEASONAL_ROSTER_TECHNICAL_CATALOG_HELP)
+        if catalogParent then
+        Dibs.OfficerUI.RenderSeasonCategoryCatalog(shell, catalogParent, self, selected)
+        end
+      end
+      end
+      if category == "identity" then
+        Dibs.OfficerUI.RenderSeasonIdentity(shell, tabs, self, selected)
+      end
+
+      if category == "roster" then
+      local rows, rowsReason = Dibs.SeasonalRoster.GetOfficerEnrollments(selected.seasonId)
+      if not rows then
+        Dibs.AceGUI.AddLabel(shell, tabs, tostring(rowsReason), true)
+      else
+        local classNames, classIds = Dibs.SeasonalRosterUI.GetClasses()
+        local rosterClasses = {}
+        local rosterSnapshot = Dibs.Identity and Dibs.Identity.GetRosterSnapshot
+          and Dibs.Identity.GetRosterSnapshot() or {}
+        for _, member in ipairs(type(rosterSnapshot) == "table" and rosterSnapshot or {}) do
+          if type(member) == "table" and type(member.memberKey) == "string" then
+            rosterClasses[member.memberKey] = {
+              className = member.className, classFileName = member.classFileName,
+            }
+          end
+        end
+        local classFileNames, specNamesByClass = {}, {}
+        local function enrollmentClassFileName(row)
+          local classFileName = type(row.classFileName) == "string" and string.upper(row.classFileName) or nil
+          if classFileName then return classFileName end
+          local identity = Dibs.Identity
+          local characterKey = identity and identity.CanonicalMemberKey
+            and identity.CanonicalMemberKey(row.character)
+          local rosterClass = characterKey and rosterClasses[characterKey]
+          return rosterClass and type(rosterClass.classFileName) == "string"
+            and string.upper(rosterClass.classFileName) or nil
+        end
+        local function specializationName(classFileName, value)
+          if value == nil or value == "" then return "—" end
+          local classId = classFileName and classIds[classFileName]
+          if not classId then return tostring(value) end
+          if not specNamesByClass[classFileName] then
+            specNamesByClass[classFileName] = Dibs.SeasonalRosterUI.GetSpecializations(classId)
+          end
+          return specNamesByClass[classFileName][tostring(value)] or tostring(value)
+        end
+        local function requestedPathName(requestedPath, categoryId)
+          if requestedPath == "STANDARD" then
+            return labels.SEASONAL_ROSTER_PATH_STANDARD or "Raider"
+          elseif requestedPath == "CORE_PROGRESSION" then
+            if categoryId == "HEROIC" then
+              return labels.SEASONAL_ROSTER_PATH_HEROIC_LEGACY or "Progression (existing request)"
+            end
+            if categoryId == "MYTHIC" then
+              return labels.SEASONAL_ROSTER_PATH_CORE_MYTHIC or "Core Raider (request)"
+            end
+            return labels.SEASONAL_ROSTER_PATH_CORE or "Progression"
+          elseif requestedPath == "CASUAL" then
+            return labels.SEASONAL_ROSTER_PATH_CASUAL or "Casual"
+          end
+          return tostring(requestedPath or "—")
+        end
+        local display = {}
+        local enrollmentChoices = {}
+        for _, row in ipairs(rows) do
+          local classFileName = enrollmentClassFileName(row)
+          local characterKey = Dibs.Identity and Dibs.Identity.CanonicalMemberKey
+            and Dibs.Identity.CanonicalMemberKey(row.character)
+          local rosterClass = characterKey and rosterClasses[characterKey]
+          local className = classFileName and classNames[classFileName]
+            or rosterClass and rosterClass.className
+            or row.className or labels.SEASONAL_ROSTER_UNKNOWN or "Unknown"
+          local pathName = requestedPathName(row.requestedPath, row.categoryId)
+          classFileNames[row.enrollmentId] = classFileName
+          enrollmentChoices[row.enrollmentId] = string.format("%s — %s — %s — %s — %s",
+            tostring(row.character or "—"), tostring(className),
+            tostring(row.categoryId or "—"), pathName, tostring(row.status or "—"))
+          display[#display + 1] = { row.character, className,
+            pathName, row.categoryId,
+            specializationName(classFileName, row.primarySpec),
+            specializationName(classFileName, row.secondarySpec),
+            table.concat(row.roles or {}, ", "), row.status }
+        end
+        local rosterPage = math.max(1, math.min(self.seasonalRosterOfficerPage or 1, math.max(1, math.ceil(#display / 20))))
+        local visibleRows = {}
+        for index = (rosterPage - 1) * 20 + 1, math.min(rosterPage * 20, #display) do visibleRows[#visibleRows + 1] = display[index] end
+        Dibs.AceGUI.AddTable(shell, tabs, {
+          { title = labels.SEASONAL_ROSTER_CHARACTER, width = 170, minWidth = 100, weight = 3 },
+          { title = labels.SEASONAL_ROSTER_CLASS, width = 80, minWidth = 60, weight = 1 },
+          { title = labels.SEASONAL_ROSTER_REQUESTED_PATH, width = 135, minWidth = 90, weight = 2 },
+          { title = labels.SEASONAL_ROSTER_CATEGORY, width = 105, minWidth = 75, weight = 1 },
+          { title = labels.SEASONAL_ROSTER_PRIMARY_SPEC, width = 110, minWidth = 75, weight = 1 },
+          { title = labels.SEASONAL_ROSTER_SECONDARY_SPEC, width = 110, minWidth = 75, weight = 1 },
+          { title = labels.SEASONAL_ROSTER_ROLES, width = 110, minWidth = 70, weight = 1 },
+          { title = labels.SEASONAL_ROSTER_ENROLLMENT_STATUS, width = 95, minWidth = 70, weight = 1 },
+        }, visibleRows, math.min(400, math.max(90, #visibleRows * 24)), nil, {
+          fluidColumns = true, widthHint = 700, shrinkToFit = true,
+          emptyText = labels.SEASONAL_ROSTER_EMPTY or "No players are enrolled for this season yet.",
+        })
+        local pager = Dibs.AceGUI.AddPaginationFooter(shell,
+          { footer = Dibs.AceGUI.AddInlineGroup(shell, tabs) }, { showPageSize = false,
+          onPrevious = function() self.seasonalRosterOfficerPage = rosterPage - 1; self:Refresh() end,
+          onNext = function() self.seasonalRosterOfficerPage = rosterPage + 1; self:Refresh() end })
+        if pager then pager.UpdateState(rosterPage, #display, 20) end
+        if #rows > 0 and not lifecycle.readOnly and lifecycle.seasonStatus ~= "COMPLETED" then
+          local selectedRow
+          for _, row in ipairs(rows) do
+            if row.enrollmentId == self.seasonalRosterEditEnrollmentId then selectedRow = row; break end
+          end
+          if not selectedRow then selectedRow = rows[1] end
+          self.seasonalRosterEditEnrollmentId = selectedRow.enrollmentId
+          local selectedEnrollment = Dibs.AceGUI.AddDropdown(shell, tabs,
+            labels.SEASONAL_ROSTER_EDIT_ENROLLMENT or "Select enrollment to manage", enrollmentChoices,
+            function(value)
+              self.seasonalRosterEditEnrollmentId = value
+              self.seasonalRosterEditLoadedId = nil
+              self:Refresh()
+            end, 420)
+          Dibs.AceGUI.SetValue(selectedEnrollment, selectedRow.enrollmentId)
+          if self.seasonalRosterEditLoadedId ~= selectedRow.enrollmentId
+            or self.seasonalRosterEditLoadedRevision ~= selectedRow.revision then
+            self.seasonalRosterEditLoadedId, self.seasonalRosterEditLoadedRevision = selectedRow.enrollmentId, selectedRow.revision
+            self.seasonalRosterEditCategory = selectedRow.categoryId
+            self.seasonalRosterEditRequestedPath = selectedRow.requestedPath or "STANDARD"
+            self.seasonalRosterEditClassFileName = classFileNames[selectedRow.enrollmentId]
+            self.seasonalRosterEditPrimarySpec = selectedRow.primarySpec
+            self.seasonalRosterEditSecondarySpec = selectedRow.secondarySpec or ""
+            self.seasonalRosterEditRoles = table.concat(selectedRow.roles or {}, ", ")
+            self.seasonalRosterEditStatus = selectedRow.status
+            self.seasonalRosterEditClassChanged = false
+            self.seasonalRosterHeroicPathNotice = nil
+          end
+          local categories = {}
+          for _, category in ipairs(selected.categories or {}) do categories[category] = category end
+          local editCategory = Dibs.AceGUI.AddDropdown(shell, tabs,
+            labels.SEASONAL_ROSTER_CATEGORY or "Roster category", categories,
+            function(value)
+              if value == "HEROIC" and value ~= self.seasonalRosterEditCategory
+                and self.seasonalRosterEditRequestedPath == "CORE_PROGRESSION" then
+                self.seasonalRosterEditRequestedPath = "STANDARD"
+                self.seasonalRosterHeroicPathNotice = true
+              elseif value ~= "HEROIC" then
+                self.seasonalRosterHeroicPathNotice = nil
+              end
+              self.seasonalRosterEditCategory = value
+              self:Refresh()
+            end, 240)
+          Dibs.AceGUI.SetValue(editCategory, self.seasonalRosterEditCategory)
+          local classOptions = {
+            __NONE__ = labels.SEASONAL_ROSTER_SELECT_CLASS or "Select a class",
+          }
+          for classFileName, className in pairs(classNames) do classOptions[classFileName] = className end
+          local editClass = Dibs.AceGUI.AddDropdown(shell, tabs,
+            labels.SEASONAL_ROSTER_CLASS or "Class", classOptions, function(value)
+              self.seasonalRosterEditClassFileName = value == "__NONE__" and nil or value
+              self.seasonalRosterEditPrimarySpec = ""
+              self.seasonalRosterEditSecondarySpec = ""
+              self.seasonalRosterEditClassChanged = true
+              self:Refresh()
+            end, 240)
+          Dibs.AceGUI.SetValue(editClass, self.seasonalRosterEditClassFileName or "__NONE__")
+          if self.seasonalRosterEditClassChanged then
+            Dibs.AceGUI.AddLabel(shell, tabs, labels.SEASONAL_ROSTER_SPEC_CHOICES_CHANGED
+              or "Class changes cleared the current specialization choices.", true)
+          end
+          local pathOptions = {
+            STANDARD = requestedPathName("STANDARD", selectedRow.categoryId),
+            CASUAL = requestedPathName("CASUAL", selectedRow.categoryId),
+          }
+          if self.seasonalRosterEditCategory ~= "HEROIC"
+            or (selectedRow.categoryId == "HEROIC" and selectedRow.requestedPath == "CORE_PROGRESSION") then
+            pathOptions.CORE_PROGRESSION = requestedPathName("CORE_PROGRESSION", self.seasonalRosterEditCategory)
+          end
+          local editPath = Dibs.AceGUI.AddDropdown(shell, tabs,
+            labels.SEASONAL_ROSTER_REQUESTED_PATH or "Requested raid path", pathOptions,
+            function(value)
+              self.seasonalRosterEditRequestedPath = value
+              self.seasonalRosterHeroicPathNotice = nil
+            end, 300)
+          Dibs.AceGUI.SetValue(editPath, self.seasonalRosterEditRequestedPath or "STANDARD")
+          if self.seasonalRosterHeroicPathNotice then
+            Dibs.AceGUI.AddLabel(shell, tabs, labels.SEASONAL_ROSTER_HEROIC_PATH_RESET
+              or "Progression is not offered for Heroic; the unsaved request was changed to the standard path.", true)
+          end
+          local classId = classIds[self.seasonalRosterEditClassFileName]
+          local specializationValues = Dibs.SeasonalRosterUI.GetSpecializations(classId)
+          local primaryOptions = {
+            __NONE__ = labels.SEASONAL_ROSTER_SELECT_PRIMARY_SPEC or "Select a primary specialization",
+          }
+          local secondaryOptions = {
+            __NONE__ = labels.SEASONAL_ROSTER_NO_SECONDARY_SPEC or "No secondary specialization",
+          }
+          for specId, specName in pairs(specializationValues) do
+            primaryOptions[specId], secondaryOptions[specId] = specName, specName
+          end
+          local function retainUnavailableSpec(options, value)
+            if type(value) == "string" and value ~= "" and options[value] == nil then
+              options[value] = (labels.SEASONAL_ROSTER_SPEC_UNAVAILABLE or "Unrecognized specialization (%s)")
+                :format(value)
+            end
+          end
+          retainUnavailableSpec(primaryOptions, self.seasonalRosterEditPrimarySpec)
+          retainUnavailableSpec(secondaryOptions, self.seasonalRosterEditSecondarySpec)
+          local editPrimary = Dibs.AceGUI.AddDropdown(shell, tabs,
+            labels.SEASONAL_ROSTER_PRIMARY_SPEC or "Primary specialization", primaryOptions, function(value)
+              self.seasonalRosterEditPrimarySpec = value == "__NONE__" and "" or value
+            end, 260)
+          Dibs.AceGUI.SetValue(editPrimary, self.seasonalRosterEditPrimarySpec or "__NONE__")
+          local editSecondary = Dibs.AceGUI.AddDropdown(shell, tabs,
+            labels.SEASONAL_ROSTER_SECONDARY_SPEC or "Secondary specialization", secondaryOptions, function(value)
+              self.seasonalRosterEditSecondarySpec = value == "__NONE__" and "" or value
+            end, 260)
+          Dibs.AceGUI.SetValue(editSecondary, self.seasonalRosterEditSecondarySpec or "__NONE__")
+          local editRoles = Dibs.AceGUI.AddEditBox(shell, tabs,
+            labels.SEASONAL_ROSTER_ROLES or "Roles (TANK, HEALER, DAMAGER)", function(value)
+              self.seasonalRosterEditRoles = value or ""
+            end, 300)
+          routeFns.setControlText(editRoles, self.seasonalRosterEditRoles)
+          local statusOptions = {
+            PENDING_REVIEW = labels.SEASONAL_ROSTER_PENDING_REVIEW or "Pending review",
+            ACTIVE = labels.SEASONAL_ROSTER_APPROVED or "Approved",
+            REJECTED = labels.SEASONAL_ROSTER_REJECTED or "Rejected",
+            WITHDRAWN = labels.SEASONAL_ROSTER_WITHDRAWN or "Withdrawn",
+            REMOVED = labels.SEASONAL_ROSTER_REMOVED or "Removed",
+          }
+          local editStatus = Dibs.AceGUI.AddDropdown(shell, tabs,
+            labels.SEASONAL_ROSTER_ENROLLMENT_STATUS or "Enrollment status", statusOptions,
+            function(value) self.seasonalRosterEditStatus = value end, 240)
+          Dibs.AceGUI.SetValue(editStatus, self.seasonalRosterEditStatus)
+          local correctionReason = Dibs.AceGUI.AddEditBox(shell, tabs,
+            labels.SEASONAL_ROSTER_ADMIN_REASON or "Required reason for this correction", function(value)
+              self.seasonalRosterAdminReason = value or ""
+            end, 420)
+          routeFns.setControlText(correctionReason, self.seasonalRosterAdminReason or "")
+          self.seasonalRosterCorrectButton = Dibs.AceGUI.AddButton(shell, tabs,
+            labels.SEASONAL_ROSTER_SAVE_CORRECTION or "Save roster correction", function()
+              local roles = {}
+              for role in tostring(self.seasonalRosterEditRoles or ""):gmatch("[^,]+") do
+                role = role:match("^%s*(.-)%s*$")
+                if role ~= "" then roles[#roles + 1] = string.upper(role) end
+              end
+              local result = Dibs.SeasonalRoster.AdminUpdateEnrollment(selected.seasonId,
+                selectedRow.enrollmentId, { categoryId = self.seasonalRosterEditCategory,
+                  requestedPath = self.seasonalRosterEditRequestedPath,
+                  classFileName = self.seasonalRosterEditClassFileName,
+                  primarySpec = self.seasonalRosterEditPrimarySpec,
+                  secondarySpec = self.seasonalRosterEditSecondarySpec ~= "" and self.seasonalRosterEditSecondarySpec or nil,
+                  keepSecondarySpec = false,
+                  roles = roles, status = self.seasonalRosterEditStatus }, selectedRow.revision,
+                self.seasonalRosterAdminReason or "", Dibs.NewId("seasonal-admin-edit"))
+              self.seasonalRosterMessage = result.ok
+                and (labels.SEASONAL_ROSTER_CORRECTION_SAVED or "Roster correction saved.")
+                or (labels.SEASONAL_ROSTER_SAVE_FAILED or "Correction rejected: ") .. Dibs.OfficerUI.SeasonalText(result.code)
+              self.seasonalRosterEditLoadedId = nil
+              self:Refresh()
+            end, 190)
+        end
+      end
+      end
+      if category == "history" then
+      local historyParent = tabs
+      local access = Dibs.Wizard.GetNavigationAccess(nil, routeDB)
+      if hasSeasonWorkspace(routeDB, access) then
+        Dibs.AceGUI.AddLabel(shell, historyParent, labels.UI_LEGACY_SEASON_HELP, true)
+        for _, entry in ipairs({
+          { route = "seasons", label = labels.UI_LEGACY_SEASONS },
+          { route = "ranks", label = labels.UI_LEGACY_RANKS },
+        }) do
+          if officerRouteVisible(entry.route, routeDB) then
+            Dibs.AceGUI.AddButton(shell, historyParent, entry.label, function()
+              self:ActivateRoute(entry.route)
+            end, 260)
+          end
+        end
+      end
+      Dibs.AceGUI.AddHeader(shell, historyParent, labels.SEASONAL_ROSTER_REVISION_HISTORY or "Season revision history")
+      local revisionHistory, historyReason = Dibs.SeasonalRoster.GetSeasonRevisionHistory(selected.seasonId, 10)
+      if not revisionHistory then
+        Dibs.AceGUI.AddLabel(shell, historyParent, tostring(historyReason), true)
+      elseif #revisionHistory == 0 then
+        Dibs.AceGUI.AddLabel(shell, historyParent, labels.SEASONAL_ROSTER_NO_REVISION_HISTORY or "No season revisions yet.", true)
+      else
+        local historyRows = {}
+        for _, revision in ipairs(revisionHistory) do
+          historyRows[#historyRows + 1] = {
+            tostring(revision.revision), tostring(revision.action), tostring(revision.reason),
+            tostring(revision.updatedBy), routeFns.formatHistoryDate(revision.updatedAt),
+            "rules " .. tostring(revision.rulesRevision), tostring(revision.lifecycleState),
+          }
+        end
+        Dibs.AceGUI.AddTable(shell, historyParent, {
+          { title = "Revision", width = 65 }, { title = "Action", width = 145 },
+          { title = "Reason", width = 220 }, { title = "Officer", width = 130 },
+          { title = "Updated", width = 120 }, { title = "Rules", width = 75 },
+          { title = "Lifecycle", width = 115 },
+        }, historyRows, math.min(240, math.max(72, #historyRows * 22)), nil, {
+          fluidColumns = true, widthHint = 700, shrinkToFit = true,
+          onRowClick = function(row)
+            self.seasonRevisionSelected = tonumber(row and row[1])
+            self.seasonRevisionSelectedSeasonId = selected.seasonId
+            self:Refresh()
+          end,
+        })
+        Dibs.OfficerUI.RenderSeasonRevisionDetail(shell, historyParent, self, selected)
+      end
+      end
+    else
+      Dibs.AceGUI.AddLabel(shell, tabs, labels.SEASONAL_ROSTER_NO_SEASONS or "No raid seasons have been configured yet.", true)
+      if self.seasonalRosterMessage then Dibs.AceGUI.AddLabel(shell, tabs, self.seasonalRosterMessage, true) end
+    end
+    return
+  end
+
+  local function renderDiagnosticsRoute(self, routeDB, tabs, current, status)
+    local healthText = Dibs.L or {}
+    local healthEvaluateStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin(false)
+    local health = Dibs.HealthUI and Dibs.HealthUI.Evaluate
+      and Dibs.HealthUI.Evaluate({ db = routeDB }) or nil
+    if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
+      Dibs.UIRenderStats.Record("Officer data", "diagnostics-health-evaluate", healthEvaluateStartedAt)
+    end
+    Dibs.AceGUI.AddHeading(shell, tabs, healthText.HEALTH_DASHBOARD_TITLE or "Data health",
+      healthText.HEALTH_DASHBOARD_INTRO or "Bounded operational health for the current guild and client.")
+    local diagnosticActions = Dibs.AceGUI.AddInlineGroup(shell, tabs)
+    Dibs.AceGUI.AddButton(shell, diagnosticActions, healthText.DISPUTE_OPERATION_STATE_HISTORY_REPORT, function()
+      local report, reason = Dibs.OfficerUI.OpenHistoricalCorrectionReport(routeDB.activeLedgerId or "guild-primary")
+      if not report then self:SetStatus(tostring(reason)) end
+    end, 240)
+    if health and health.status ~= "DENIED" then
+      local healthSection = Dibs.AceGUI.AddSection(shell, tabs, "Current health",
+        "Current status for the Dibs services used by this character.")
+      local overallTone = health.status == "READY" and "success"
+        or (health.status == "BLOCKED" and "danger" or "warning")
+      Dibs.Midnight.AddStatusBadge(shell, healthSection, overallTone,
+        tostring(health.status))
+      Dibs.AceGUI.AddLabel(shell, healthSection, string.format(healthText.HEALTH_DASHBOARD_VERSION or "Addon version: %s | SavedVariables schema: %s",
+        tostring(health.version), tostring(health.schemaVersion or "unknown")), true)
+      Dibs.AceGUI.AddLabel(shell, healthSection, string.format(healthText.HEALTH_DASHBOARD_STATUS or "Overall status: %s | Blocking: %d | Warnings: %d",
+        tostring(health.status), tonumber(health.blockingCount) or 0, tonumber(health.warningCount) or 0), true)
+      local serviceSection = Dibs.AceGUI.AddSection(shell, tabs, "Service status",
+        "A quick view of the services used by the addon.")
+      local serviceNames = {
+        persistence = "SavedVariables",
+        readiness = "Raid readiness",
+        rclootcouncil = "RCLootCouncil",
+        sync = "Guild synchronization",
+        backup = "Local backup",
+      }
+      local function readableReason(reason)
+        if type(reason) == "table" then
+          local codes = {}
+          for key, enabled in pairs(reason) do
+            if type(key) == "number" then
+              codes[#codes + 1] = tostring(enabled)
+            elseif enabled then
+              codes[#codes + 1] = tostring(key)
+            end
+          end
+          table.sort(codes)
+          reason = table.concat(codes, ", ")
+        end
+        return tostring(reason or ""):gsub("_", " ")
+      end
+      local serviceRows = {}
+      for _, item in ipairs(health.checks or {}) do
+        local reason = readableReason(item.reason)
+        local detail = tostring(item.detail or "No additional details.")
+        if reason ~= "" then detail = reason .. "\n" .. detail end
+        serviceRows[#serviceRows + 1] = {
+          serviceNames[item.id] or tostring(item.id), tostring(item.state or "unavailable"):upper(), detail,
+        }
+      end
+      local metrics = Dibs.AceGUI.GetLayoutMetrics()
+      Dibs.AceGUI.AddTable(shell, serviceSection, {
+        { title = healthText.HEALTH_DASHBOARD_SERVICE or "Service", width = 170, minWidth = 135, weight = 1 },
+        { title = healthText.HEALTH_DASHBOARD_STATE or "State", width = 110, minWidth = 90, fixed = true, align = "CENTER" },
+        { title = healthText.HEALTH_DASHBOARD_DETAILS_COLUMN or "Details", width = 500, minWidth = 180, weight = 4, wrap = true },
+      }, serviceRows, nil, nil, {
+        noScrolling = true, fluidColumns = true, disableContextMenu = true,
+        widthHint = getOfficerContentWidth(frame, shell),
+        horizontalPadding = metrics.tableHorizontalPadding,
+        scrollbarReserve = 0, columnGap = metrics.tableColumnGap,
+        rowHeight = 48,
+        emptyText = healthText.HEALTH_DASHBOARD_NO_CHECKS or "No service checks are available.",
+      })
+      Dibs.AceGUI.AddButton(shell, diagnosticActions, self.showHealthTechnical
+        and (healthText.HEALTH_DASHBOARD_HIDE_DETAILS or "Hide technical health details")
+        or (healthText.HEALTH_DASHBOARD_DETAILS or "Show technical health details"), function()
+        self.showHealthTechnical = not self.showHealthTechnical
+        self:Refresh()
+      end, 240)
+      if self.showHealthTechnical then
+        local technical = Dibs.AceGUI.AddSection(shell, tabs, "Technical details",
+          "Detailed service state for troubleshooting.")
+        local technicalBody = Dibs.AceGUI.Create(shell, "SimpleGroup", technical) or technical
+        if technicalBody ~= technical then
+          if technicalBody.SetFullWidth then technicalBody:SetFullWidth(true) end
+          if technicalBody.SetLayout then technicalBody:SetLayout("List") end
+        end
+        Dibs.AceGUI.AddLabel(shell, technicalBody, "Persistence\n" .. tostring(health.persistence and health.persistence.state or "unknown"), true)
+        Dibs.AceGUI.AddLabel(shell, technicalBody, "Synchronization\n" .. tostring(health.sync and health.sync.state or "unknown"), true)
+        Dibs.AceGUI.AddLabel(shell, technicalBody, "RCLootCouncil\n" .. tostring(health.rclootcouncil and health.rclootcouncil.status or "unknown"), true)
+      end
+    else
+      Dibs.AceGUI.AddLabel(shell, tabs, healthText.HEALTH_DASHBOARD_NO_REPORT or "Health report unavailable.", true)
+    end
+    local reviewText = Dibs.L or {}
+    local anomalyScanStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin(false)
+    local findingScan = Dibs.HealthUI and Dibs.HealthUI.ScanAnomalies
+      and Dibs.HealthUI.ScanAnomalies() or { status = "UNAVAILABLE", anomalies = {}, count = 0, sources = {} }
+    if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
+      Dibs.UIRenderStats.Record("Officer data", "diagnostics-anomaly-scan", anomalyScanStartedAt)
+    end
+    Dibs.AceGUI.AddHeader(shell, tabs,
+      reviewText.HEALTH_REVIEW_TITLE or "Review findings",
+      reviewText.HEALTH_REVIEW_INTRO or "Read-only review of guild data findings and Great Vault items.")
+    if findingScan.status == "DENIED" then
+      Dibs.AceGUI.AddLabel(shell, tabs, reviewText.HEALTH_REVIEW_DENIED or "Administrative review is unavailable.", true)
+    else
+      local unavailableSource = false
+      for _, source in pairs(findingScan.sources or {}) do
+        if source.status ~= "AVAILABLE" then unavailableSource = true; break end
+      end
+      if unavailableSource or findingScan.status == "UNAVAILABLE" then
+        Dibs.AceGUI.AddLabel(shell, tabs,
+          reviewText.HEALTH_REVIEW_UNAVAILABLE or "Some review sources are unavailable; this is not a clean scan.", true)
+      end
+      local findingRows = {}
+      for _, finding in ipairs(findingScan.anomalies or {}) do
+        local categoryKey = "HEALTH_REVIEW_CATEGORY_" .. tostring(finding.category or "")
+        findingRows[#findingRows + 1] = {
+          reviewText[categoryKey] or tostring(finding.category or "Unknown"),
+          tostring(finding.status or "UNAVAILABLE"),
+          tostring(finding.detail or ""),
+          "",
+          findingId = finding.id,
+          nextAction = finding.action,
+        }
+      end
+      if #findingRows == 0 and findingScan.status == "HEALTHY" then
+        Dibs.AceGUI.AddLabel(shell, tabs,
+          reviewText.HEALTH_REVIEW_EMPTY or "No data findings need review.", true)
+      elseif #findingRows > 0 then
+        Dibs.AceGUI.AddTable(shell, tabs, {
+          { title = "Category", width = 190, minWidth = 145, weight = 1 },
+          { title = "Status", width = 120, minWidth = 96, fixed = true, align = "CENTER" },
+          { title = "Details", width = 460, minWidth = 180, weight = 3, wrap = true },
+          { title = reviewText.HEALTH_REVIEW_ACTION or "Action", width = 140, minWidth = 115, action = true,
+            actionLabels = { reviewText.HEALTH_REVIEW_PREVIEW or "Preview finding" } },
+        }, findingRows, nil, function(row)
+          return {
+            text = reviewText.HEALTH_REVIEW_PREVIEW or "Preview finding",
+            callback = function()
+              local preview = Dibs.HealthUI.BuildCorrectionPreview(row.findingId)
+              self.healthFindingPreview = preview
+              if preview.status ~= "PREVIEW" then
+                self:SetStatus(reviewText.HEALTH_REVIEW_PREVIEW_FAILED or "Unable to preview this finding: "
+                  .. tostring(preview.reason or preview.status))
+              end
+              self:Refresh()
+            end,
+          }
+        end, {
+          fluidColumns = true, disableContextMenu = true,
+          widthHint = getOfficerContentWidth(frame, shell),
+          rowHeight = 48,
+        })
+      end
+      local preview = self.healthFindingPreview
+      if preview then
+        if preview.status == "PREVIEW" and preview.finding then
+          Dibs.AceGUI.AddHeader(shell, tabs,
+            reviewText.HEALTH_REVIEW_PREVIEW_TITLE or "Finding preview",
+            reviewText.HEALTH_REVIEW_PREVIEW_INTRO or "This preview does not change saved data.")
+          local categoryKey = "HEALTH_REVIEW_CATEGORY_" .. tostring(preview.finding.category or "")
+          Dibs.AceGUI.AddLabel(shell, tabs,
+            (reviewText[categoryKey] or tostring(preview.finding.category or "Unknown")) .. "\n"
+              .. tostring(preview.finding.detail or ""), true)
+          if preview.nextAction == "OPEN_VAULT_REVIEW" then
+            Dibs.AceGUI.AddButton(shell, diagnosticActions,
+              reviewText.HEALTH_REVIEW_OPEN_VAULT or "Open Vault review", function()
+                if type(self.SelectTab) == "function" then self.SelectTab("vault") end
+              end, 190)
+          else
+            Dibs.AceGUI.AddLabel(shell, tabs,
+              reviewText.HEALTH_REVIEW_INVESTIGATE_ONLY or "No automatic correction is available; investigate or export the report.", true)
+          end
+        else
+          Dibs.AceGUI.AddLabel(shell, tabs,
+            reviewText.HEALTH_REVIEW_PREVIEW_FAILED or "Unable to preview this finding.", true)
+        end
+      end
+      Dibs.AceGUI.AddButton(shell, diagnosticActions,
+        reviewText.HEALTH_REVIEW_EXPORT or "Export health report", function()
+          local exported, reportOrReason = Dibs.HealthUI.ExportAnomalies()
+          if not exported then
+            self.healthFindingExport = nil
+            self:SetStatus((reviewText.HEALTH_REVIEW_EXPORT_FAILED or "Health report export failed: ")
+              .. tostring(reportOrReason or "UNKNOWN_ERROR"))
+          else
+            self.healthFindingExport = exported
+            self:SetStatus(reviewText.HEALTH_REVIEW_EXPORTED or "Health report exported. Copy the complete text below.")
+          end
+          self:Refresh()
+        end, 210)
+      if self.healthFindingExport then
+        Dibs.AceGUI.AddSelectableText(shell, tabs,
+          reviewText.HEALTH_REVIEW_EXPORT_TEXT or "Health report (copy this text)",
+          self.healthFindingExport, 700, 180)
+      end
+      Dibs.AceGUI.AddHeader(shell, tabs,
+        reviewText.AUDIT_EXPORT_TITLE or "Anonymous audit export",
+        reviewText.AUDIT_EXPORT_INTRO or "A bounded audit report without player identities or executable transactions.")
+      Dibs.AceGUI.AddButton(shell, diagnosticActions,
+        reviewText.AUDIT_EXPORT_BUTTON or "Export anonymized audit", function()
+          local encoder = Dibs.AuditExport and Dibs.AuditExport.EncodeReport
+          local exported, reportOrReason
+          if type(encoder) == "function" then
+            exported, reportOrReason = encoder()
+          else
+            reportOrReason = "EXPORT_UNAVAILABLE"
+          end
+          if type(exported) ~= "string" then
+            self.anonymousAuditExport = nil
+            self:SetStatus((reviewText.AUDIT_EXPORT_FAILED or "Anonymous audit export failed: ")
+              .. tostring(reportOrReason or "UNKNOWN_ERROR"))
+          else
+            self.anonymousAuditExport = exported
+            self:SetStatus(reviewText.AUDIT_EXPORT_SUCCESS or "Anonymous audit exported. Copy the complete text below.")
+          end
+          self:Refresh()
+        end, 230)
+      if self.anonymousAuditExport then
+        Dibs.AceGUI.AddSelectableText(shell, tabs,
+          reviewText.AUDIT_EXPORT_COPY or "Anonymous audit report (copy this text)",
+          self.anonymousAuditExport, 700, 180)
+      end
+    end
+    Dibs.AceGUI.AddButton(shell, diagnosticActions, self.showRuntimeDiagnostics
+      and (healthText.HEALTH_DASHBOARD_HIDE_RUNTIME or "Hide runtime diagnostics")
+      or (healthText.HEALTH_DASHBOARD_SHOW_RUNTIME or "Show runtime diagnostics"), function()
+      self.showRuntimeDiagnostics = not self.showRuntimeDiagnostics
+      self:Refresh()
+    end, 240)
+    if self.showRuntimeDiagnostics then
+      Dibs.AceGUI.AddHeader(shell, tabs, "Runtime diagnostics", "Bounded diagnostic information for the local Officer session.")
+      Dibs.AceGUI.AddSelectableText(shell, tabs, "Copyable report", Dibs.BuildDebugReport and Dibs.BuildDebugReport() or "Diagnostics unavailable.", 820, 220)
+      local moduleDiagnostics = Dibs.OperationalPolicy and Dibs.OperationalPolicy.GetModuleManagementDiagnostics
+        and Dibs.OperationalPolicy.GetModuleManagementDiagnostics(nil)
+      if moduleDiagnostics then
+        Dibs.AceGUI.AddHeader(shell, tabs, "Module management", "Bounded governance and authorization state.")
+        Dibs.AceGUI.AddLabel(shell, tabs,
+          "Governance initialized: " .. (moduleDiagnostics.governanceInitialized and "yes" or "no") .. "\n" ..
+          "Governance active: " .. (moduleDiagnostics.governanceActive and "yes" or "no") .. "\n" ..
+          "Governance revision: " .. tostring(moduleDiagnostics.governanceRevision) .. "\n" ..
+          "Canonical player: " .. tostring(moduleDiagnostics.canonicalPlayer or "unavailable") .. "\n" ..
+          "Governance GM: " .. tostring(moduleDiagnostics.governanceGM or "unavailable") .. "\n" ..
+          "GM identity match: " .. (moduleDiagnostics.gmIdentityMatch and "yes" or "no") .. "\n" ..
+          "Operational policy ready: " .. (moduleDiagnostics.operationalPolicyReady and "yes" or "no") .. "\n" ..
+          "canManageModules: " .. (moduleDiagnostics.canManageModules and "yes" or "no") .. "\n" ..
+          "Blocking reason: " .. tostring(moduleDiagnostics.blockingReason or "none"), true)
+      end
+    end
+    return
+  end
+
+  local function renderSetupRoute(self, routeDB, tabs, current, status)
+    local setupText = Dibs.L or {}
+    local guildScope = self.activeTab == "guildSetup"
+    local report = Dibs.SetupAssistant and Dibs.SetupAssistant.Evaluate
+      and Dibs.SetupAssistant.Evaluate({ scope = guildScope and "guild" or "raid", db = routeDB }) or {
+      status = "UNAVAILABLE", checks = {}, blockingCount = 0,
+    }
+    if guildScope then
+      Dibs.AceGUI.AddHeader(shell, tabs, setupText.GUILD_SETUP_CHECKS_TITLE or "Guild Setup Checks",
+        setupText.GUILD_SETUP_CHECKS_INTRO or "Verify the one-time guild configuration and synchronization. Use Raid Readiness before each raid.")
+    else
+      Dibs.AceGUI.AddHeader(shell, tabs, setupText.SETUP_ASSISTANT_TITLE or "Raid Readiness",
+        setupText.SETUP_ASSISTANT_INTRO or "Assess whether DIBS is ready for this raid.")
+    end
+    local sections = {
+      { id = "core", labelKey = "SETUP_ASSISTANT_SECTION_CORE" },
+      { id = "raid", labelKey = "SETUP_ASSISTANT_SECTION_RAID" },
+      { id = "rclootcouncil", labelKey = "SETUP_ASSISTANT_SECTION_RC" },
+      { id = "loot", labelKey = "SETUP_ASSISTANT_SECTION_LOOT" },
+      { id = "sync", labelKey = "SETUP_ASSISTANT_SECTION_SYNC" },
+    }
+    local sectionChecks, sectionReadyCounts, attentionChecks = {}, {}, {}
+    for _, section in ipairs(sections) do
+      sectionChecks[section.id], sectionReadyCounts[section.id] = {}, { ready = 0, total = 0 }
+    end
+    local readyCount, attentionCount, checkCount = 0, 0, 0
+    local statePresentation = {
+      ready = { marker = "[OK]", tone = "success", labelKey = "SETUP_ASSISTANT_STATE_READY" },
+      blocked = { marker = "[X]", tone = "danger", labelKey = "SETUP_ASSISTANT_STATE_BLOCKED" },
+      degraded = { marker = "[!]", tone = "warning", labelKey = "SETUP_ASSISTANT_STATE_WARNING" },
+      unavailable = { marker = "[ ]", tone = "info", labelKey = "SETUP_ASSISTANT_STATE_UNAVAILABLE" },
+      skipped = { marker = "[i]", tone = "info", labelKey = "SETUP_ASSISTANT_STATE_SKIPPED" },
+    }
+    local function addSetupStatus(parent, state, fullWidth)
+      local presentation = statePresentation[state] or {
+        marker = "[?]", tone = "normal", labelKey = "SETUP_ASSISTANT_STATE_UNKNOWN",
+      }
+      local label = setupText[presentation.labelKey] or "Unknown"
+      local badge = Dibs.AceGUI.AddLabel(shell, parent, presentation.marker .. " " .. label, fullWidth)
+      if badge then
+        badge.dibsMidnightStatus = presentation.tone
+        if Dibs.AceGUI.AddTooltip then Dibs.AceGUI.AddTooltip(badge, label, label) end
+      end
+      return badge
+    end
+    local function priority(item)
+      if item.state == "blocked" then return 1 end
+      if item.state == "degraded" then return 2 end
+      if item.state == "unavailable" then return 3 end
+      if item.state == "ready" then return 4 end
+      if item.state == "skipped" then return 5 end
+      return 6
+    end
+    for index, item in ipairs(report.checks or {}) do
+      local presentation = Dibs.SetupAssistant.GetCheckPresentation(item.id)
+      local group = sectionChecks[presentation.section] and presentation.section or "core"
+      if item.state ~= "skipped" then
+        checkCount = checkCount + 1
+        sectionReadyCounts[group].total = sectionReadyCounts[group].total + 1
+        if item.state == "ready" then
+          readyCount = readyCount + 1
+          sectionReadyCounts[group].ready = sectionReadyCounts[group].ready + 1
+        else
+          attentionCount = attentionCount + 1
+        end
+      end
+      local entry = { item = item, presentation = presentation, index = index }
+      sectionChecks[group][#sectionChecks[group] + 1] = entry
+      if item.state ~= "ready" and item.state ~= "skipped" then attentionChecks[#attentionChecks + 1] = entry end
+    end
+    table.sort(attentionChecks, function(first, second)
+      local firstPriority, secondPriority = priority(first.item), priority(second.item)
+      if firstPriority == secondPriority then return first.index < second.index end
+      return firstPriority < secondPriority
+    end)
+
+    local overallState = report.status == "READY_FOR_RAID" and "ready"
+      or (report.status == "NEEDS_ATTENTION" and "degraded"
+        or (report.status == "UNAVAILABLE" and "unavailable" or "unknown"))
+    local summary = Dibs.AceGUI.AddSection(shell, tabs, setupText.SETUP_ASSISTANT_SUMMARY or "At a glance")
+    addSetupStatus(summary, overallState, true)
+    Dibs.AceGUI.AddLabel(shell, summary, string.format(
+      setupText.SETUP_ASSISTANT_ATTENTION_COUNT or "%d items need attention", attentionCount), true)
+    Dibs.AceGUI.AddLabel(shell, summary, string.format(
+      setupText.SETUP_ASSISTANT_READY_COUNT or "%d / %d checks ready", readyCount, checkCount), true)
+    for _, item in ipairs(report.checks or {}) do
+      if item.id == "guild_loot_rules" and item.statusCode then
+        Dibs.AceGUI.AddLabel(shell, summary, string.format(
+          setupText.SETUP_ASSISTANT_LOOT_AUTHORITY_STATUS or "Guild Loot Rules: %s", item.statusCode), true)
+        break
+      end
+    end
+    if not guildScope then
+      for _, item in ipairs(report.checks or {}) do
+        if item.id == "raid_context" and item.state == "unavailable" then
+          Dibs.AceGUI.AddLabel(shell, summary,
+            setupText.SETUP_ASSISTANT_OUTSIDE_RAID or "Outside a raid, some live checks are unavailable.", true)
+          break
+        end
+      end
+      Dibs.AceGUI.AddHeader(shell, summary,
+        setupText.READINESS_ACTIONS or "Pre-raid checks",
+        setupText.READINESS_ACTIONS_HELP or "Run the current check or open a bounded report.")
+      local readinessStatus = Dibs.Readiness and Dibs.Readiness.GetStatusText
+        and Dibs.Readiness.GetStatusText(true)
+      if readinessStatus then Dibs.AceGUI.AddLabel(shell, summary, readinessStatus, true) end
+      local readinessActions = Dibs.AceGUI.AddInlineGroup(shell, summary)
+      Dibs.AceGUI.AddButton(shell, readinessActions,
+        setupText.READINESS_RUN_CHECK or "Run readiness check", function()
+          local result, reason
+          if Dibs.Readiness and type(Dibs.Readiness.Run) == "function" then
+            result, reason = Dibs.Readiness.Run()
+          else
+            reason = "UNAVAILABLE"
+          end
+          self:SetStatus(result and ("Readiness: " .. tostring(result.status))
+            or ("Readiness unavailable: " .. tostring(reason or "unknown")))
+          self:Refresh()
+        end, 160)
+      Dibs.AceGUI.AddButton(shell, readinessActions,
+        setupText.READINESS_OPEN_SAFE_REPORT or "Open readiness report", function()
+          local reportShell, report, reason
+          if Dibs.Readiness and type(Dibs.Readiness.OpenReport) == "function" then
+            reportShell, report, reason = Dibs.Readiness.OpenReport("safe")
+          else
+            reason = "UNAVAILABLE"
+          end
+          self:SetStatus(reportShell and "Safe readiness report opened."
+            or (report and "Safe readiness report opened in chat fallback."
+              or ("Report unavailable: " .. tostring(reason or "unknown"))))
+          self:Refresh()
+        end, 180)
+    end
+
+    if #attentionChecks > 0 then
+      Dibs.AceGUI.AddHeader(shell, tabs, setupText.SETUP_ASSISTANT_NEEDS_ATTENTION_SECTION or "Needs attention")
+      Dibs.AceGUI.AddLabel(shell, tabs, setupText.SETUP_HELP_HOVER, true)
+      for _, entry in ipairs(attentionChecks) do
+        local item, presentation = entry.item, entry.presentation
+        local row = Dibs.AceGUI.AddInlineGroup(shell, tabs)
+        local badge = addSetupStatus(row, item.state, false)
+        local details = Dibs.AceGUI.Create(shell, "SimpleGroup", row)
+        if details then
+          if details.SetLayout then details:SetLayout("List") end
+          if details.SetRelativeWidth then details:SetRelativeWidth(0.52) end
+        end
+        Dibs.AceGUI.AddLabel(shell, details or row,
+          setupText[presentation.labelKey] or setupText.SETUP_ASSISTANT_CHECK_OTHER or "Additional check", true)
+        local impact = item.impact and trimText(item.impact) or ""
+        if impact ~= "" then Dibs.AceGUI.AddLabel(shell, details or row, impact, true) end
+        local remediation = Dibs.SetupAssistant.GetGuidance(item.id, item.reasonCode, item.remediation)
+        if remediation ~= "" and remediation ~= "No action required." then
+          Dibs.AceGUI.AddLabel(shell, details or row,
+            string.format(setupText.SETUP_ASSISTANT_NEXT_STEP or "Next: %s", remediation), true)
+        end
+        local actionText = setupText[presentation.actionKey] or setupText.SETUP_ASSISTANT_ACTION_REFRESH or "Refresh"
+        local actionButton = Dibs.AceGUI.AddButton(shell, row, actionText, function()
+          if presentation.route then self:ActivateRoute(presentation.route) else self:Refresh() end
+        end, 170)
+        local help = setupIssueHelp({
+          explanation = item.impact, nextAction = remediation, reasonCode = item.reasonCode,
+        })
+        Dibs.AceGUI.AddTooltip(badge, setupText[presentation.labelKey], help)
+        Dibs.AceGUI.AddTooltip(actionButton, actionText, help)
+        if badge and badge.SetRelativeWidth then badge:SetRelativeWidth(0.20) end
+        if actionButton then
+          if actionButton.SetAutoWidth then actionButton:SetAutoWidth(false) end
+          if actionButton.SetRelativeWidth then actionButton:SetRelativeWidth(0.28) end
+        end
+      end
+    end
+
+    local readySection = Dibs.AceGUI.AddSection(shell, tabs,
+      setupText.SETUP_ASSISTANT_READY_SECTION or "Ready")
+    local hasReadySummary = false
+    for _, section in ipairs(sections) do
+      local counts = sectionReadyCounts[section.id]
+      if counts.ready > 0 then
+        hasReadySummary = true
+        local row = Dibs.AceGUI.AddInlineGroup(shell, readySection)
+        local readyBadge = addSetupStatus(row, "ready", false)
+        local label = Dibs.AceGUI.AddLabel(shell, row, setupText[section.labelKey] or section.id, false)
+        local countLabel = Dibs.AceGUI.AddLabel(shell, row, string.format(
+          setupText.SETUP_ASSISTANT_GROUP_READY_COUNT or "%d / %d checks ready",
+          counts.ready, counts.total), false)
+        if readyBadge and readyBadge.SetRelativeWidth then readyBadge:SetRelativeWidth(0.18) end
+        if label and label.SetRelativeWidth then label:SetRelativeWidth(0.42) end
+        if countLabel and countLabel.SetRelativeWidth then countLabel:SetRelativeWidth(0.40) end
+        if self.setupShowAllChecks == true then
+          for _, entry in ipairs(sectionChecks[section.id]) do
+            if entry.item.state == "ready" and not (entry.item.id == "loot_types" and entry.item.scopeLabel) then
+              local detailRow = Dibs.AceGUI.AddInlineGroup(shell, readySection)
+              addSetupStatus(detailRow, "ready", false)
+              Dibs.AceGUI.AddLabel(shell, detailRow,
+                setupText[entry.presentation.labelKey] or setupText.SETUP_ASSISTANT_CHECK_OTHER or "Additional check", false)
+            end
+          end
+        end
+        if section.id == "loot" then
+          for _, entry in ipairs(sectionChecks[section.id]) do
+            if entry.item.id == "loot_types" and entry.item.state == "ready" and entry.item.scopeLabel then
+              local scopeRow = Dibs.AceGUI.AddInlineGroup(shell, readySection)
+              addSetupStatus(scopeRow, "ready", false)
+              Dibs.AceGUI.AddLabel(shell, scopeRow,
+                setupText[entry.presentation.labelKey] or setupText.SETUP_ASSISTANT_CHECK_LOOT or "Loot rules", false)
+              Dibs.AceGUI.AddLabel(shell, scopeRow, entry.item.scopeLabel, false)
+              Dibs.AceGUI.AddLabel(shell, readySection, entry.item.scopeExplanation or "", true)
+            end
+          end
+        end
+      end
+    end
+    if not hasReadySummary then
+      Dibs.AceGUI.AddLabel(shell, readySection,
+        setupText.SETUP_ASSISTANT_NO_READY_CHECKS or "No checks are ready yet.", true)
+    end
+    Dibs.AceGUI.AddButton(shell, readySection, self.setupShowAllChecks
+      and (setupText.SETUP_ASSISTANT_HIDE_COMPLETED or "Hide completed checks")
+      or (setupText.SETUP_ASSISTANT_SHOW_ALL_CHECKS or "Show all checks"), function()
+      self.setupShowAllChecks = not self.setupShowAllChecks
+      self:Refresh()
+    end, 170)
+
+    local tools = Dibs.AceGUI.AddSection(shell, tabs, setupText.SETUP_ASSISTANT_TOOLS or "Tools")
+    local utilityRow = Dibs.AceGUI.AddInlineGroup(shell, tools)
+    local refreshButton = Dibs.AceGUI.AddButton(shell, utilityRow,
+      setupText.SETUP_ASSISTANT_REFRESH or "Refresh readiness", function()
+        self:Refresh()
+      end, 150)
+    local dryRunButton = Dibs.AceGUI.AddButton(shell, utilityRow,
+      setupText.SETUP_ASSISTANT_DRY_RUN or "Run local dry-run", function()
+        local result, reason
+        if Dibs.SetupAssistant and Dibs.SetupAssistant.RunDryRun then
+          result, reason = Dibs.SetupAssistant.RunDryRun({
+            item = 275658,
+            winner = Dibs.GetPlayerName and Dibs.GetPlayerName() or "",
+            response = "DIB",
+            status = "finalized",
+            sessionIdentity = "setup-assistant-ui",
+          }, { allowPlayer = true })
+        end
+        self:SetStatus(result and string.format(setupText.SETUP_ASSISTANT_DRY_RUN_RESULT or "Local dry-run: %s", tostring(result.outcome))
+          or string.format(setupText.SETUP_ASSISTANT_DRY_RUN_UNAVAILABLE or "Dry-run unavailable: %s", tostring(reason)))
+        self:Refresh()
+      end, 150)
+    local technicalButton = Dibs.AceGUI.AddButton(shell, utilityRow,
+      self.setupShowTechnicalDetails and (setupText.SETUP_ASSISTANT_HIDE_TECHNICAL or "Hide technical details")
+        or (setupText.SETUP_ASSISTANT_SHOW_TECHNICAL or "Technical details"), function()
+        self.setupShowTechnicalDetails = not self.setupShowTechnicalDetails
+        self:Refresh()
+      end, 190)
+    for _, button in ipairs({ refreshButton, dryRunButton, technicalButton }) do
+      if button then
+        if button.SetAutoWidth then button:SetAutoWidth(false) end
+        if button.SetRelativeWidth then button:SetRelativeWidth(0.33) end
+      end
+    end
+    if technicalButton then
+      Dibs.AceGUI.AddTooltip(technicalButton, setupText.SETUP_ASSISTANT_SHOW_TECHNICAL or "Technical details",
+        setupText.SETUP_ASSISTANT_TECHNICAL_HELP)
+    end
+    if self.setupShowTechnicalDetails then
+      Dibs.AceGUI.AddHeader(shell, tools, setupText.SETUP_ASSISTANT_TECHNICAL_TITLE or "Technical details",
+        setupText.SETUP_ASSISTANT_TECHNICAL_HELP)
+      for _, item in ipairs(report.checks or {}) do
+        local required = item.required == true and (setupText.SETUP_ASSISTANT_REQUIRED_YES or "Yes")
+          or (setupText.SETUP_ASSISTANT_REQUIRED_NO or "No")
+        Dibs.AceGUI.AddLabel(shell, tools, string.format(
+          setupText.SETUP_ASSISTANT_TECHNICAL_SUMMARY or "%s | State: %s | Required: %s | Reason: %s | Source: %s",
+          tostring(item.id), tostring(item.state), required, tostring(item.reasonCode or item.statusCode or "none"), tostring(item.source or "unknown")), true)
+        if item.impact then Dibs.AceGUI.AddLabel(shell, tools, string.format(
+          setupText.SETUP_ASSISTANT_TECHNICAL_IMPACT or "Impact: %s", tostring(item.impact)), true) end
+        if item.remediation then Dibs.AceGUI.AddLabel(shell, tools, string.format(
+          setupText.SETUP_ASSISTANT_TECHNICAL_REMEDIATION or "Remediation: %s", tostring(item.remediation)), true) end
+      end
+    end
+    if report.dryRun then
+      Dibs.AceGUI.AddLabel(shell, tools, string.format(setupText.SETUP_ASSISTANT_LAST_DRY_RUN or "Last local dry-run: %s (%s)",
+        tostring(report.dryRun.outcome or "unknown"), tostring(setupText.SETUP_ASSISTANT_NO_LIVE_CHANGES or "no live changes")), true)
+    end
+    return
+  end
+
+  local function renderDisputesRoute(self, routeFns, routeDB, tabs, current, status)
+    -- The queue can contain evidence, controls and a full audit timeline;
+    -- keep it inside its own scrollable content area instead of letting the
+    -- TreeGroup clip the resolution actions below the fold.
+    local requestPageRoot = tabs
+    local helpText = Dibs.L or {}
+    local requestChildrenBefore = #(requestPageRoot.children or {})
+    local requestRenderComplete = false
+    local function finishRequestRender(requestCount)
+      if requestRenderComplete then return end
+      requestRenderComplete = true
+      uiDebug("ROUTE=requests RENDER_END PAGE_ROOT=" .. widgetIdentity(requestPageRoot)
+        .. " CONTENT_HOST=" .. widgetIdentity(contentHost)
+        .. " REQUEST_COUNT=" .. tostring(tonumber(requestCount) or 0)
+        .. " SELECTED_REQUEST=" .. tostring(self.disputeSelectedId or "nil")
+        .. " CHILD_COUNT_BEFORE=" .. tostring(requestChildrenBefore)
+        .. " CHILD_COUNT_AFTER=" .. tostring(#(requestPageRoot.children or {})))
+    end
+    uiDebug("ROUTE=requests RENDER_BEGIN PAGE_ROOT=" .. widgetIdentity(requestPageRoot)
+      .. " CONTENT_HOST=" .. widgetIdentity(contentHost)
+      .. " REQUEST_COUNT=pending SELECTED_REQUEST=" .. tostring(self.disputeSelectedId or "nil")
+      .. " CHILD_COUNT_BEFORE=" .. tostring(requestChildrenBefore))
+    local tablePage = Dibs.AceGUI.AddTablePage(shell, tabs, {
+      footer = true, boundsFrame = navigation.content,
+    })
+    if not tablePage then finishRequestRender(0); return end
+    self.disputeTablePage = tablePage
+    local pageHeader = tablePage.header
+    Dibs.AceGUI.AddHeader(shell, pageHeader, "Officer review requests", helpText.UI_HELP_REVIEW_REQUESTS)
+    local statusChoices = { [""] = "All statuses" }
+    for key, value in pairs(Dibs.Disputes and Dibs.Disputes.GetStatuses and Dibs.Disputes.GetStatuses() or {}) do
+      statusChoices[value] = value == "Closed" and (Dibs.L.REQUEST_CLOSED or "Closed")
+        or value == "Archived" and (Dibs.L.REQUEST_ARCHIVED or "Archived") or value
+    end
+    self.disputeStatusFilter = self.disputeStatusFilter or ""
+    self.disputeQuery = self.disputeQuery or ""
+    local filterSection = Dibs.AceGUI.AddInlineGroup(shell, pageHeader)
+    local filter = Dibs.AceGUI.AddDropdown(shell, filterSection, "Status", statusChoices, function(value)
+      self.disputeStatusFilter = value or ""
+      self.disputePage = 1
+      self:Refresh()
+    end, 190)
+    Dibs.AceGUI.SetValue(filter, self.disputeStatusFilter)
+    local strings = Dibs.L or {}
+    local followUpFilter = Dibs.AceGUI.AddDropdown(shell, filterSection, strings.REQUEST_QUEUE_FILTER or "Follow-up",
+      { all = strings.REQUEST_ALL or "All requests", due = strings.REQUEST_DUE or "Due",
+        assigned = strings.REQUEST_ASSIGNED_ME or "Assigned to me", waiting = strings.REQUEST_WAITING or "Waiting for player",
+        resolved = strings.REQUEST_CONCLUDED or "Concluded", archived = strings.REQUEST_ARCHIVED or "Archived" }, function(value)
+        self.disputeFollowUpFilter, self.disputePage = value or "all", 1
+        self:Refresh()
+      end, 190)
+    Dibs.AceGUI.SetValue(followUpFilter, self.disputeFollowUpFilter or "all")
+    self.disputeSearchBox = Dibs.AceGUI.AddEditBox(shell, filterSection, "Search", function(value)
+      self.disputeQuery = value or ""
+      self.disputePage = 1
+      self:Refresh()
+    end, 300)
+    routeFns.setControlText(self.disputeSearchBox, self.disputeQuery)
+    Dibs.AceGUI.AddButton(shell, filterSection, "Clear", function()
+      self.disputeQuery, self.disputeStatusFilter, self.disputeSelectedId = "", "", nil
+      self.disputeFollowUpFilter = "all"
+      self:Refresh()
+    end, 70)
+
+    local pageSize = tonumber(self.disputePageSize) or 10
+    if pageSize ~= 5 and pageSize ~= 10 and pageSize ~= 15 and pageSize ~= 20 then pageSize = 10 end
+    self.disputePageSize = pageSize
+    local requests, queueReason, queueTotalCount, queuePage = {}, nil, nil, nil
+    local queuePreflightPassed = false
+    if Dibs.Disputes and Dibs.Disputes.ListForOfficer then
+      requests, queueReason, queueTotalCount, queuePage = Dibs.Disputes.ListForOfficer(nil, {
+        status = self.disputeStatusFilter ~= "" and self.disputeStatusFilter or nil,
+        query = self.disputeQuery,
+        filter = self.disputeFollowUpFilter,
+        page = self.disputePage,
+        pageSize = pageSize,
+        db = routeDB,
+      })
+      queuePreflightPassed = queueReason == nil
+    end
+    if queueReason then
+      self.disputeQueueError = "Officer access required: " .. tostring(queueReason)
+      finishRequestRender(0)
+      requests = {}
+    else
+      self.disputeQueueError = nil
+      -- ListForOfficer has just verified that Requests is enabled and that
+      -- this viewer is an Officer. Reuse that module check for this render;
+      -- Pump still checks Developer Mode and Independent Raid isolation.
+      -- Reminder scanning is handled by Sync lifecycle, so only flush delivery.
+      local deliveryPumpStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin
+        and Dibs.UIRenderStats.Begin(false)
+      if queuePreflightPassed and Dibs.RequestDelivery then Dibs.RequestDelivery.Pump(true, true, routeDB) end
+      if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
+        Dibs.UIRenderStats.Record("Officer data", "disputes-request-delivery-pump", deliveryPumpStartedAt)
+      end
+    end
+    uiDebug("ROUTE=requests REQUEST_COUNT=" .. tostring(#(requests or {})))
+    local displayRequests, pageNumber, totalPages, rowCount
+    if type(queueTotalCount) == "number" then
+      displayRequests = requests
+      pageNumber = tonumber(queuePage) or 1
+      totalPages = math.max(1, math.ceil(queueTotalCount / pageSize))
+      rowCount = queueTotalCount
+    else
+      displayRequests, pageNumber, totalPages, rowCount = Dibs.AceGUI.GetPageSlice(requests,
+        self.disputePage, pageSize)
+    end
+    self.disputePage = pageNumber
+    local requestRows = {}
+    local rowPresentationStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin
+      and Dibs.UIRenderStats.Begin(false)
+    for _, request in ipairs(displayRequests) do
+      local presentation = buildOfficerRequestRow(request)
+      requestRows[#requestRows + 1] = {
+        routeFns.formatHistoryDate(request.createdAt or request.updatedAt),
+        presentation.details.player,
+        presentation.details.item,
+        presentation.status.label,
+        request = request,
+      }
+    end
+    if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
+      Dibs.UIRenderStats.Record("Officer data", "disputes-row-presentation", rowPresentationStartedAt)
+    end
+    self.disputePagination = Dibs.AceGUI.AddPaginationFooter(shell, tablePage, {
+      pageSize = pageSize,
+      onPrevious = function()
+        self.disputePage = math.max(1, self.disputePage - 1)
+        self:Refresh()
+      end,
+      onNext = function()
+        self.disputePage = math.min(totalPages, self.disputePage + 1)
+        self:Refresh()
+      end,
+      onPageSizeChanged = function(value)
+        local nextSize = tonumber(value)
+        if nextSize == 5 or nextSize == 10 or nextSize == 15 or nextSize == 20 then
+          self.disputePageSize, self.disputePage = nextSize, 1
+          self:Refresh()
+        end
+      end,
+    })
+    self.disputePagination.UpdateState(pageNumber, rowCount, pageSize)
+    local metrics = Dibs.AceGUI.GetLayoutMetrics()
+    local tableBuildStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin
+      and Dibs.UIRenderStats.Begin(false)
+    Dibs.AceGUI.AddTable(shell, tablePage.scroll, {
+      { title = "Date", width = 145, minWidth = 112, weight = 2, tooltip = helpText.UI_HELP_REVIEW_REQUESTS },
+      { title = "Player", width = 125, minWidth = 100, weight = 2, tooltip = helpText.UI_HELP_REVIEW_REQUESTS },
+      { title = "Item / Request", width = 220, minWidth = 150, weight = 3, tooltip = helpText.UI_HELP_REVIEW_REQUESTS },
+      { title = "Status", width = 135, minWidth = 100, weight = 2, tooltip = helpText.UI_HELP_REVIEW_REQUESTS },
+    }, requestRows, nil, nil, {
+      noScrolling = true, fluidColumns = true, headerParent = tablePage.columnHeader,
+      widthHint = getOfficerContentWidth(frame, shell),
+      horizontalPadding = metrics.tableHorizontalPadding,
+      scrollbarReserve = metrics.tableScrollbarReserve, columnGap = metrics.tableColumnGap,
+      rowHeight = math.max(metrics.rowHeight, metrics.buttonHeight + 8),
+      emptyText = self.disputeQueueError or "No requests match the current filters.",
+      allowTableSort = false,
+      onRowClick = function(row)
+        if row and row.request then
+          openRequestDetail(row.request)
+        end
+      end,
+      contextMenu = function(row)
+        if not row.request then return nil end
+        return {
+          { text = "Open request", callback = function() openRequestDetail(row.request) end },
+          { text = "View player Dibs", callback = function()
+            local playerName = requestPlayerPresentation(row.request)
+            if Dibs.PlayerUI and Dibs.PlayerUI.Show then Dibs.PlayerUI.Show(playerName ~= "" and playerName or nil) end
+          end },
+          { text = "View player history", callback = function()
+            local playerName = requestPlayerPresentation(row.request)
+            if Dibs.Message then Dibs.Message("Player history: " .. tostring(playerName ~= "" and playerName or "Unavailable")) end
+          end },
+          { text = "Copy Name-Realm", callback = function()
+            local playerName = requestPlayerPresentation(row.request)
+            if Dibs.Message then Dibs.Message("Name-Realm: " .. tostring(playerName ~= "" and playerName or "Unavailable")) end
+          end },
+          { text = "Copy item link", callback = function()
+            local evidence = row.request.evidence and row.request.evidence[1] or {}
+            local item = evidence.item or evidence.itemID or row.request.itemName or row.request.itemID or "Unavailable"
+            if Dibs.Message then Dibs.Message("Item: " .. tostring(item)) end
+          end },
+        }
+      end,
+    })
+    if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
+      Dibs.UIRenderStats.Record("Officer data", "disputes-table-build", tableBuildStartedAt)
+    end
+    Dibs.AceGUI.SetValue(self.disputePagination.pageSize, tostring(pageSize))
+    tablePage.UpdateViewportHeight()
+
+    finishRequestRender(#(requests or {}))
+
+    if false and self.disputeSelectedId then
+      local selected = Dibs.Disputes.GetRequest(self.disputeSelectedId, nil)
+      if selected then
+        local evidence = selected.evidence and selected.evidence[1] or {}
+        local summary = requestEvidencePresentation(selected, evidence)
+        local detailSection = Dibs.AceGUI.AddSection(shell, tabs, "Request", "Review the request in plain language before opening advanced officer tools.")
+        Dibs.AceGUI.AddPropertyTable(shell, detailSection, {
+          { "Player", summary.player ~= "" and summary.player or "Missing player information" },
+          { "Item / request", summary.item ~= "" and summary.item or "Missing item information" },
+          { "Status", tostring(selected.status or "Open") },
+          { "Issue", summary.issue ~= "" and summary.issue or "Other" },
+          { "Note", summary.note ~= "" and summary.note or "No note provided" },
+          { "Evidence", summary.evidence },
+        }, 260)
+        self.disputeTechnicalExpanded = self.disputeTechnicalExpanded == true
+        Dibs.AceGUI.AddButton(shell, tabs, self.disputeTechnicalExpanded and "Hide technical details" or "Show technical details", function()
+          self.disputeTechnicalExpanded = not self.disputeTechnicalExpanded
+          self:Refresh()
+        end, 190)
+        if self.disputeTechnicalExpanded then
+          local technicalSection = Dibs.AceGUI.AddSection(shell, tabs, "Technical details", "Diagnostic evidence is available when an Officer needs to investigate the request.")
+          local unavailable = evidence.unavailableFields and table.concat(evidence.unavailableFields, ", ") or "none"
+          Dibs.AceGUI.AddPropertyTable(shell, technicalSection, {
+            { "Evidence source", tostring(evidence.source or "Unavailable") },
+            { "Integration", tostring(evidence.integrationStatus or "Unavailable") },
+            { "Integration reason", tostring(evidence.integrationReason or "Unavailable") },
+            { "Transaction", tostring(evidence.transactionRef or "Unavailable") },
+            { "Award/history reference", tostring(evidence.awardRef or evidence.historyRef or "Unavailable") },
+            { "Unavailable fields", unavailable },
+          }, 260)
+        end
+
+        local resolutionSection = Dibs.AceGUI.AddSection(shell, tabs, "Review actions", "Choose the normal next step. Advanced officer tools are separate.")
+        self.disputeReason = self.disputeReason or ""
+        local dangerousButtons = {}
+        local updateDangerousButtons
+        local reason = Dibs.AceGUI.AddEditBox(shell, resolutionSection, "Reason or question", function(value)
+          self.disputeReason = value or ""
+          if updateDangerousButtons then updateDangerousButtons() end
+        end, 540)
+        routeFns.setControlText(reason, self.disputeReason)
+
+        local function resolve(action, options)
+          options = options or {}
+          options.reason = self.disputeReason
+          local result, resolveReason = Dibs.Disputes.Resolve(self.disputeSelectedId, action, options, nil)
+          self.disputeStatusMessage = result and ("Request updated: " .. tostring(result.request and result.request.status or "done"))
+            or ("Unable to update request: " .. tostring(resolveReason or "unknown error"))
+          if result then
+            self.disputeReason, self.disputeAmount = "", ""
+            self.disputeCorrectPlayer, self.disputeCorrectItem = nil, nil
+            self.disputeCorrectPlayerQuery, self.disputeCorrectItemQuery = "", ""
+            self.disputeCorrectItemKey = nil
+            self.disputeCorrectionFiltersInitialized = false
+            self.disputeTargetRequestId = nil
+            self.disputeConfirmed = false
+          end
+          self:Refresh()
+        end
+
+        local function protectedActionDecision(actionId)
+          if not Dibs.Permissions or type(Dibs.Permissions.Evaluate) ~= "function" then return nil end
+          local ok, decision = pcall(Dibs.Permissions.Evaluate, actionId, nil)
+          return ok and decision or nil
+        end
+        local function protectedActionAllowed(actionId)
+          local decision = protectedActionDecision(actionId)
+          return decision and decision.allowed == true
+        end
+        local function hasTargetCorrectionSelection()
+          return trimText(self.disputeCorrectPlayer) ~= ""
+            or (self.disputeCorrectItemKey ~= nil and trimText(self.disputeCorrectItem) ~= "")
+        end
+        local terminal = selected.status == "Resolved" or selected.status == "Rejected"
+        updateDangerousButtons = function()
+          local authorized = trimText(self.disputeReason) ~= "" and self.disputeConfirmed == true and not terminal
+          local adjustmentDecision = protectedActionDecision("ledger.adjust")
+          local allowed = {
+            authorized and protectedActionAllowed("ledger.adjust"),
+            authorized and protectedActionAllowed("ledger.refund"),
+            authorized and protectedActionAllowed("ledger.adjust"),
+            authorized and protectedActionAllowed("ledger.adjust"),
+            authorized and adjustmentDecision and adjustmentDecision.allowed and adjustmentDecision.role == "gm",
+            authorized and hasTargetCorrectionSelection(),
+          }
+          for index, control in ipairs(dangerousButtons) do
+            Dibs.AceGUI.SetDisabled(control, not allowed[index])
+          end
+        end
+        local actionGroup = Dibs.AceGUI.AddInlineGroup(shell, resolutionSection)
+        local reviewButton = Dibs.AceGUI.AddButton(shell, actionGroup, "Start review", function() resolve("under_review") end, 110)
+        local questionButton = Dibs.AceGUI.AddButton(shell, actionGroup, "Ask for information", function() resolve("ask_information", { question = self.disputeReason }) end, 150)
+        local noCorrection = Dibs.AceGUI.AddButton(shell, actionGroup, (Dibs.L or {}).REQUEST_RESOLVE_NO_CORRECTION or "Close without correction", function() resolve("no_correction") end, 210)
+        local duplicate = Dibs.AceGUI.AddButton(shell, actionGroup, "Mark duplicate", function() resolve("duplicate", { duplicateOf = self.disputeDuplicateId }) end, 110)
+        local reject = Dibs.AceGUI.AddButton(shell, actionGroup, "Reject", function() resolve("reject") end, 80)
+        local reopen = Dibs.AceGUI.AddButton(shell, actionGroup, "Reopen", function() resolve("reopen") end, 80)
+        Dibs.AceGUI.SetDisabled(reviewButton, terminal)
+        Dibs.AceGUI.SetDisabled(questionButton, terminal)
+        Dibs.AceGUI.SetDisabled(noCorrection, terminal or trimText(self.disputeReason) == "")
+        Dibs.AceGUI.SetDisabled(duplicate, terminal)
+        Dibs.AceGUI.SetDisabled(reject, terminal or trimText(self.disputeReason) == "")
+        Dibs.AceGUI.SetDisabled(reopen, not terminal)
+        Dibs.AceGUI.AddLabel(shell, resolutionSection, self.disputeStatusMessage or "Choose an action. Advanced officer tools require authorization, a reason, and explicit confirmation.", true)
+
+        self.disputeAdvancedExpanded = self.disputeAdvancedExpanded == true
+        Dibs.AceGUI.AddButton(shell, tabs, self.disputeAdvancedExpanded and "Hide advanced officer tools" or "Show advanced officer tools", function()
+          self.disputeAdvancedExpanded = not self.disputeAdvancedExpanded
+          self:Refresh()
+        end, 230)
+
+        local targetButton
+        local correction, refund, revoke, import, adjustment
+        if self.disputeAdvancedExpanded then
+          local advancedSection = Dibs.AceGUI.AddSection(shell, tabs, "Advanced officer tools", "Administrative corrections are separate from the normal review workflow.")
+          self.disputeAmount = self.disputeAmount or ""
+          local amount = Dibs.AceGUI.AddEditBox(shell, advancedSection, "Balance change", function(value) self.disputeAmount = value or "" end, 180)
+          routeFns.setControlText(amount, self.disputeAmount)
+          self.disputeConfirmed = self.disputeConfirmed == true
+          Dibs.AceGUI.AddCheckBox(shell, advancedSection, "I understand this changes recorded Dibs data", self.disputeConfirmed, function(value)
+            self.disputeConfirmed = value == true
+            if updateDangerousButtons then updateDangerousButtons() end
+          end, 360)
+
+          if selected.category == "wrong_item_player" then
+            local targetSection = Dibs.AceGUI.AddSection(shell, advancedSection, "Correct item or player", "Use this only when the request target is wrong. The existing correction service keeps original evidence immutable.")
+          Dibs.AceGUI.AddPropertyTable(shell, targetSection, {
+            { "Current player", tostring(evidence.winner or selected.player and selected.player.name or "Unavailable") },
+            { "Current item", tostring(evidence.item or evidence.itemID or "Unavailable") },
+          }, 90)
+          if self.disputeTargetRequestId ~= selected.requestId then
+            self.disputeTargetRequestId = selected.requestId
+            self.disputeCorrectPlayer, self.disputeCorrectItem = nil, nil
+            self.disputeCorrectPlayerQuery, self.disputeCorrectItemQuery = "", ""
+            self.disputeCorrectItemKey = nil
+          end
+          self.disputeCorrectPlayerQuery = self.disputeCorrectPlayerQuery or ""
+          self.disputeCorrectItemQuery = self.disputeCorrectItemQuery or ""
+
+          local playerGroup = Dibs.AceGUI.AddInlineGroup(shell, targetSection)
+          local playerChoices, playerCount = buildGuildMemberChoices("", self.disputeCorrectPlayer)
+          local correctedPlayerDropdown
+          local correctedPlayerSearch = Dibs.AceGUI.AddEditBox(shell, playerGroup, "Search guild players", function(value)
+            self.disputeCorrectPlayerQuery = value or ""
+            local choices = buildGuildMemberChoices(self.disputeCorrectPlayerQuery, self.disputeCorrectPlayer)
+            if self.disputeCorrectPlayer and choices[self.disputeCorrectPlayer] == nil then
+              self.disputeCorrectPlayer = nil
+            end
+            if correctedPlayerDropdown and correctedPlayerDropdown.SetList then correctedPlayerDropdown:SetList(choices) end
+            if correctedPlayerDropdown then
+              if self.disputeCorrectPlayer then Dibs.AceGUI.SetValue(correctedPlayerDropdown, self.disputeCorrectPlayer)
+              else Dibs.AceGUI.SetText(correctedPlayerDropdown, "Select a guild player...") end
+            end
+          end, 250)
+          routeFns.setControlText(correctedPlayerSearch, self.disputeCorrectPlayerQuery)
+          correctedPlayerDropdown = Dibs.AceGUI.AddDropdown(shell, playerGroup, "Correct player", playerChoices, function(value)
+            self.disputeCorrectPlayer = value and tostring(value) ~= "" and tostring(value) or nil
+          end, 270)
+          if correctedPlayerDropdown then
+            if self.disputeCorrectPlayer and playerChoices[self.disputeCorrectPlayer] then
+              Dibs.AceGUI.SetValue(correctedPlayerDropdown, self.disputeCorrectPlayer)
+              Dibs.AceGUI.SetText(correctedPlayerDropdown, playerChoices[self.disputeCorrectPlayer])
+            else
+              self.disputeCorrectPlayer = nil
+              Dibs.AceGUI.SetText(correctedPlayerDropdown, "Select a guild player...")
+            end
+          end
+          if playerCount == 0 then
+            Dibs.AceGUI.AddLabel(shell, targetSection, "No guild roster is available. Refresh the guild roster before correcting a player.", true)
+            Dibs.AceGUI.AddButton(shell, targetSection, "Refresh guild roster", function()
+              if type(_G.GuildRoster) == "function" then pcall(_G.GuildRoster) end
+              self:Refresh()
+            end, 150)
+          end
+
+          local itemCatalog, itemMeta = {}, {}
+          if Dibs.EncounterJournal and type(Dibs.EncounterJournal.GetLootCatalog) == "function" then
+            itemCatalog, itemMeta = Dibs.EncounterJournal.GetLootCatalog("", { limit = 3500 })
+          end
+                  local candidateContext = itemCandidateContext(selected, evidence)
+          self.disputeItemCatalogByKey = {}
+          for _, item in ipairs(itemCatalog or {}) do self.disputeItemCatalogByKey[tostring(item.key)] = item end
+
+          self.disputeCorrectExpansionID = filterValue(self.disputeCorrectExpansionID)
+          self.disputeCorrectSeasonID = filterValue(self.disputeCorrectSeasonID)
+          self.disputeCorrectRaidID = filterValue(self.disputeCorrectRaidID)
+          self.disputeCorrectBossID = filterValue(self.disputeCorrectBossID)
+          local initialFilterRender = not self.disputeCorrectionFiltersInitialized
+          local currentExpansion = getCurrentExpansionID()
+          if initialFilterRender and self.disputeCorrectExpansionID == nil and currentExpansion ~= nil then
+            self.disputeCorrectExpansionID = tostring(currentExpansion)
+          end
+          local function normalizeCorrectionFilters()
+            local state = {
+              expansionID = self.disputeCorrectExpansionID,
+              seasonID = self.disputeCorrectSeasonID,
+              raidID = self.disputeCorrectRaidID,
+              bossID = self.disputeCorrectBossID,
+            }
+            local expansionChoices, seasonChoices, raidChoices, bossChoices, filterMeta
+            for _ = 1, 4 do
+              expansionChoices, seasonChoices, raidChoices, bossChoices, filterMeta = buildAdventureGuideFilterChoices(itemCatalog, state)
+              local changed = false
+              if not state.expansionID and state.seasonID then state.seasonID = nil; changed = true end
+              if state.expansionID and not expansionChoices[state.expansionID] then state.expansionID = nil; changed = true end
+              if state.seasonID and not seasonChoices[state.seasonID] then state.seasonID = nil; changed = true end
+              if state.raidID and not raidChoices[state.raidID] then state.raidID = nil; changed = true end
+              if state.bossID and not bossChoices[state.bossID] then state.bossID = nil; changed = true end
+              if not changed then break end
+            end
+            self.disputeCorrectExpansionID = state.expansionID
+            self.disputeCorrectSeasonID = state.seasonID
+            self.disputeCorrectRaidID = state.raidID
+            self.disputeCorrectBossID = state.bossID
+            return expansionChoices, seasonChoices, raidChoices, bossChoices, filterMeta
+          end
+          local expansionChoices, seasonChoices, raidChoices, bossChoices, filterMeta = normalizeCorrectionFilters()
+          if initialFilterRender and not self.disputeCorrectSeasonID and self.disputeCorrectExpansionID then
+            local currentSeasonID = Dibs.EncounterJournal and Dibs.EncounterJournal.GetCurrentGameSeason
+              and select(1, Dibs.EncounterJournal.GetCurrentGameSeason()) or nil
+            if currentSeasonID and seasonChoices[tostring(currentSeasonID)] then
+              self.disputeCorrectSeasonID = tostring(currentSeasonID)
+              expansionChoices, seasonChoices, raidChoices, bossChoices, filterMeta = normalizeCorrectionFilters()
+            end
+          end
+          self.disputeCorrectionFiltersInitialized = true
+          local filterGroup = Dibs.AceGUI.AddInlineGroup(shell, targetSection)
+          local function refreshCorrectionFilters()
+            self:Refresh()
+          end
+          local expansionDropdown = Dibs.AceGUI.AddDropdown(shell, filterGroup, "Expansion", expansionChoices, function(value)
+            self.disputeCorrectExpansionID = filterValue(value)
+            refreshCorrectionFilters()
+          end, 180)
+          local seasonDropdown = Dibs.AceGUI.AddDropdown(shell, filterGroup, "Season", seasonChoices, function(value)
+            self.disputeCorrectSeasonID = filterValue(value)
+            refreshCorrectionFilters()
+          end, 180)
+          local raidDropdown = Dibs.AceGUI.AddDropdown(shell, filterGroup, "Raid", raidChoices, function(value)
+            self.disputeCorrectRaidID = filterValue(value)
+            refreshCorrectionFilters()
+          end, 220)
+          local bossDropdown = Dibs.AceGUI.AddDropdown(shell, filterGroup, "Boss", bossChoices, function(value)
+            self.disputeCorrectBossID = filterValue(value)
+            refreshCorrectionFilters()
+          end, 220)
+          Dibs.AceGUI.SetValue(expansionDropdown, self.disputeCorrectExpansionID or "")
+          Dibs.AceGUI.SetValue(seasonDropdown, self.disputeCorrectSeasonID or "")
+          Dibs.AceGUI.SetValue(raidDropdown, self.disputeCorrectRaidID or "")
+          Dibs.AceGUI.SetValue(bossDropdown, self.disputeCorrectBossID or "")
+          Dibs.AceGUI.SetDisabled(seasonDropdown, not self.disputeCorrectExpansionID or not filterMeta.hasSeasonMetadata)
+
+          local itemGroup = Dibs.AceGUI.AddInlineGroup(shell, targetSection)
+          local searchGroup = Dibs.AceGUI.AddInlineGroup(shell, targetSection)
+          local correctedItemDropdown
+          local itemSearchState
+          local openLootRules = function()
+            self:SelectTab("lootTypes")
+          end
+          local correctedItemSearch = Dibs.AceGUI.AddEditBox(shell, searchGroup, "Search Adventure Guide", function(value)
+            self.disputeCorrectItemQuery = value or ""
+            local searchContext = itemCandidateContext(selected, evidence)
+            searchContext.expansionID = self.disputeCorrectExpansionID
+            searchContext.seasonID = self.disputeCorrectSeasonID
+            searchContext.raidID = self.disputeCorrectRaidID
+            searchContext.bossID = self.disputeCorrectBossID
+            local choices, _, filteredByRules = buildAdventureGuideItemChoices(itemCatalog, self.disputeCorrectItemQuery, self.disputeCorrectItemKey, 200, searchContext)
+            if self.disputeCorrectItemKey and choices[self.disputeCorrectItemKey] == nil then
+              self.disputeCorrectItemKey, self.disputeCorrectItem = nil, nil
+            end
+            if correctedItemDropdown and correctedItemDropdown.SetList then correctedItemDropdown:SetList(choices) end
+            if correctedItemDropdown then
+              if self.disputeCorrectItemKey then Dibs.AceGUI.SetValue(correctedItemDropdown, self.disputeCorrectItemKey)
+              else Dibs.AceGUI.SetText(correctedItemDropdown, "Select an Adventure Guide item...") end
+            end
+            if itemSearchState then
+              itemSearchState:SetText(filteredByRules and "No eligible items match the current Loot Rules." or (next(choices or {}) == nil and "No eligible raid items found." or ""))
+            end
+          end, 360)
+          routeFns.setControlText(correctedItemSearch, self.disputeCorrectItemQuery)
+          local filteredContext = itemCandidateContext(selected, evidence)
+          filteredContext.expansionID = self.disputeCorrectExpansionID
+          filteredContext.seasonID = self.disputeCorrectSeasonID
+          filteredContext.raidID = self.disputeCorrectRaidID
+          filteredContext.bossID = self.disputeCorrectBossID
+          local itemChoices, itemCount, filteredByRules = buildAdventureGuideItemChoices(itemCatalog, self.disputeCorrectItemQuery, self.disputeCorrectItemKey, 200, filteredContext)
+          correctedItemDropdown = Dibs.AceGUI.AddDropdown(shell, itemGroup, "Correct item", itemChoices, function(value)
+            local item = value and self.disputeItemCatalogByKey and self.disputeItemCatalogByKey[tostring(value)] or nil
+            if item then
+              self.disputeCorrectItemKey = tostring(item.key)
+              self.disputeCorrectItem = item.itemLink or ("item:" .. tostring(item.itemID))
+            else
+              self.disputeCorrectItemKey, self.disputeCorrectItem = nil, nil
+            end
+          end, 430)
+          if correctedItemDropdown then
+            if self.disputeCorrectItemKey and itemChoices[self.disputeCorrectItemKey] then
+              Dibs.AceGUI.SetValue(correctedItemDropdown, self.disputeCorrectItemKey)
+              Dibs.AceGUI.SetText(correctedItemDropdown, itemChoices[self.disputeCorrectItemKey])
+            else
+              self.disputeCorrectItemKey, self.disputeCorrectItem = nil, nil
+              Dibs.AceGUI.SetText(correctedItemDropdown, "Select an Adventure Guide item...")
+            end
+          end
+          if not itemMeta.available then
+            local reason = tostring(itemMeta.reason or "ADVENTURE_GUIDE_UNAVAILABLE")
+            Dibs.AceGUI.AddLabel(shell, targetSection, "Adventure Guide items are unavailable (" .. reason .. "). Open the Adventure Guide once, then reopen this request.", true)
+            Dibs.AceGUI.AddButton(shell, targetSection, "Refresh Adventure Guide items", function()
+              if Dibs.EncounterJournal and type(Dibs.EncounterJournal.InvalidateLootCatalog) == "function" then
+                Dibs.EncounterJournal.InvalidateLootCatalog()
+              end
+              self:Refresh()
+            end, 210)
+          else
+            itemSearchState = Dibs.AceGUI.AddLabel(shell, targetSection, filteredByRules
+              and "No eligible items match the current Loot Rules."
+              or (itemCount > 0
+              and (tostring(itemCount) .. " eligible raid item candidates loaded. Search matches boss, item name, and ID.")
+              or "No eligible raid items found."), true)
+            if filteredByRules then Dibs.AceGUI.AddButton(shell, targetSection, "Open Loot Rules", openLootRules, 150) end
+          end
+          targetButton = Dibs.AceGUI.AddButton(shell, targetSection, "Apply target correction", function()
+            if not hasTargetCorrectionSelection() then
+              self.disputeStatusMessage = "Select a replacement player or item before applying the correction."
+              self:Refresh()
+              return
+            end
+            resolve("correct_target", {
+              confirmed = self.disputeConfirmed,
+              playerName = trimText(self.disputeCorrectPlayer) ~= "" and trimText(self.disputeCorrectPlayer) or nil,
+              itemID = self.disputeCorrectItemKey and self.disputeItemCatalogByKey and self.disputeItemCatalogByKey[self.disputeCorrectItemKey] and self.disputeItemCatalogByKey[self.disputeCorrectItemKey].itemID or nil,
+              itemLink = trimText(self.disputeCorrectItem) ~= "" and trimText(self.disputeCorrectItem) or nil,
+            })
+          end, 180)
+          end
+
+          local administrativeGroup = Dibs.AceGUI.AddSection(shell, advancedSection, "Administrative correction", "These actions write auditable corrections through the existing request service.")
+          local adjustmentDecision = protectedActionDecision("ledger.adjust")
+          correction = Dibs.AceGUI.AddButton(shell, administrativeGroup, "Adjust Dibs", function()
+            local options = { confirmed = self.disputeConfirmed }
+            local parsed = tonumber(trimText(self.disputeAmount))
+            if parsed then options.amount = parsed end
+            resolve("correct_balance", options)
+          end, 120)
+          import = Dibs.AceGUI.AddButton(shell, administrativeGroup, "Import historical", function()
+            local options = { confirmed = self.disputeConfirmed }
+            local parsed = tonumber(trimText(self.disputeAmount))
+            if parsed then options.amount = parsed end
+            resolve("historical_import", options)
+          end, 125)
+          if adjustmentDecision and adjustmentDecision.allowed and adjustmentDecision.role == "gm" then
+            adjustment = Dibs.AceGUI.AddButton(shell, administrativeGroup, "Admin adjustment", function()
+              local options = { confirmed = self.disputeConfirmed }
+              local parsed = tonumber(trimText(self.disputeAmount))
+              if parsed then options.amount = parsed end
+              resolve("adjustment", options)
+            end, 120)
+          end
+
+          local dibAccountingGroup = Dibs.AceGUI.AddSection(shell, advancedSection, "Dib accounting", "Use only when the evidence supports a balance correction.")
+          refund = Dibs.AceGUI.AddButton(shell, dibAccountingGroup, "Refund Dib", function()
+            local options = { confirmed = self.disputeConfirmed }
+            local parsed = tonumber(trimText(self.disputeAmount))
+            if parsed then options.amount = parsed end
+            resolve("refund", options)
+          end, 95)
+          revoke = Dibs.AceGUI.AddButton(shell, dibAccountingGroup, "Revoke Dib", function()
+            local options = { confirmed = self.disputeConfirmed }
+            local parsed = tonumber(trimText(self.disputeAmount))
+            if parsed then options.amount = parsed end
+            resolve("revoke", options)
+          end, 95)
+
+          dangerousButtons = { correction, refund, revoke, import, adjustment, targetButton }
+          updateDangerousButtons()
+        end
+
+        local timelineRows = {}
+        for _, event in ipairs(Dibs.Disputes.GetTimeline(self.disputeSelectedId, nil) or {}) do
+          timelineRows[#timelineRows + 1] = { tostring(event.timestamp or ""), tostring(event.action or ""), tostring(event.actorName or ""), tostring(event.reason or "") }
+        end
+        if #timelineRows > 0 then
+          self.disputeHistoryExpanded = self.disputeHistoryExpanded == true
+          Dibs.AceGUI.AddButton(shell, tabs, self.disputeHistoryExpanded and "Hide history (" .. tostring(#timelineRows) .. " events)" or "Show history (" .. tostring(#timelineRows) .. " events)", function()
+            self.disputeHistoryExpanded = not self.disputeHistoryExpanded
+            self:Refresh()
+          end, 190)
+          if self.disputeHistoryExpanded then
+            Dibs.AceGUI.AddTable(shell, tabs, {
+              { title = "Date", width = 130, tooltip = helpText.UI_HELP_AUDIT_HISTORY },
+              { title = "Actor", width = 140, tooltip = helpText.UI_HELP_AUDIT_HISTORY },
+              { title = "Action", width = 150, tooltip = helpText.UI_HELP_AUDIT_HISTORY },
+              { title = "Reason", width = 300, tooltip = helpText.UI_HELP_AUDIT_HISTORY },
+            }, timelineRows, 190)
+          end
+        end
+      end
+    end
+    finishRequestRender(#(requests or {}))
+    return
+  end
+
+  local function renderHistoryReconciliationRoute(self, routeFns, tabs, seasons, currentId, status)
+    local helpText = Dibs.L or {}
+    local rcStatus = Dibs.RCLootCouncil and Dibs.RCLootCouncil.GetLocalStatus and Dibs.RCLootCouncil.GetLocalStatus() or {}
+    local hasHistoryApi = Dibs.RCLootCouncil and type(Dibs.RCLootCouncil.GetHistoryRows) == "function"
+    local session = hasHistoryApi and self.reconSessionId
+      and Dibs.RCLootCouncil.GetReconciliationSession(self.reconSessionId, nil) or nil
+    local tablePage, pageHeader
+    if session then
+      tablePage = Dibs.AceGUI.AddTablePage(shell, tabs, {
+        footer = true, boundsFrame = navigation.content,
+      })
+      if not tablePage then return end
+      self.reconciliationTablePage = tablePage
+      pageHeader = tablePage.header
+      Dibs.AceGUI.AddHeading(shell, pageHeader, "RCLootCouncil History", helpText.UI_HELP_RC_HISTORY)
+    else
+      self.reconciliationTablePage = nil
+      pageHeader = Dibs.AceGUI.AddScrollableList(shell, tabs, 660) or tabs
+      Dibs.AceGUI.AddHeader(shell, pageHeader, "RCLootCouncil History", helpText.UI_HELP_RC_HISTORY)
+    end
+    if not hasHistoryApi then
+      Dibs.AceGUI.AddLabel(shell, pageHeader, "History reconciliation is unavailable until RCLootCouncil exposes its read-only history.", true)
+      return
+    end
+    local seasons = getSeasonList()
+    local seasonChoices = {}
+    for _, season in ipairs(seasons) do seasonChoices[season.id] = tostring(season.name or season.id) end
+    self.reconSeasonId = self.reconSeasonId or currentId
+    if not self.reconAliasesText then
+      local savedAliases = Dibs.RCLootCouncil.GetReconciliationAliases(self.reconSeasonId) or {}
+      self.reconAliasesText = #savedAliases > 0 and table.concat(savedAliases, ", ") or "DIB"
+    end
+    -- Historical DIB confirmation is deliberately one manual decision:
+    -- the Officer adds an annotation and confirms the row as a DIB.
+    self.reconMode = "manual"
+    self.reconInferFinalStatus = self.reconInferFinalStatus ~= false
+    self.reconLimit = self.reconLimit or "200"
+    self.reconFromDate = self.reconFromDate or ""
+    self.reconToDate = self.reconToDate or ""
+    self.reconQuery = self.reconQuery or ""
+    self.reconSource = self.reconSource or ""
+    local form = Dibs.AceGUI.AddSection(shell, pageHeader, "Search History",
+      helpText.UI_HELP_RC_HISTORY_SEARCH_INTRO or "Use exact response labels. Matching trims whitespace and ignores case; it never performs fuzzy matching.")
+    local seasonControl = Dibs.AceGUI.AddDibsSelect(shell, form, "Target season", seasonChoices, function(value)
+      self.reconSeasonId = value
+      local savedAliases = Dibs.RCLootCouncil.GetReconciliationAliases(value) or {}
+      self.reconAliasesText = #savedAliases > 0 and table.concat(savedAliases, ", ") or "DIB"
+    end, 240, { tooltip = helpText.UI_HELP_RC_HISTORY_SEASON })
+    if self.reconSeasonId then Dibs.AceGUI.SetValue(seasonControl, self.reconSeasonId) end
+    local aliases = Dibs.AceGUI.AddEditBox(shell, form, "DIB response aliases (comma separated)", function(value) self.reconAliasesText = value or "" end, 500)
+    routeFns.setControlText(aliases, self.reconAliasesText)
+    Dibs.AceGUI.AttachHelp(aliases, "DIB response aliases", helpText.UI_HELP_RC_HISTORY_ALIASES)
+    local historySearch = Dibs.AceGUI.AddEditBox(shell, form,
+      helpText.HISTORY_FILTER_SEARCH or "Search history", function(value)
+        self.reconQuery = value or ""
+      end, 360)
+    routeFns.setControlText(historySearch, self.reconQuery)
+    Dibs.AceGUI.AttachHelp(historySearch, helpText.HISTORY_FILTER_SEARCH or "Search history",
+      helpText.HISTORY_FILTER_SEARCH_HELP or "Search recorded item, player, raid, boss, source, or status details.")
+    local historySource = Dibs.AceGUI.AddEditBox(shell, form,
+      helpText.HISTORY_FILTER_SOURCE or "Source", function(value)
+        self.reconSource = value or ""
+      end, 220)
+    routeFns.setControlText(historySource, self.reconSource)
+    Dibs.AceGUI.AttachHelp(historySource, helpText.HISTORY_FILTER_SOURCE or "Source",
+      helpText.HISTORY_FILTER_SEARCH_HELP or "Only recorded source values are searchable.")
+    local inferStatus = Dibs.AceGUI.AddCheckBox(shell, form, "Infer missing award status from RC history", self.reconInferFinalStatus, function(value)
+      self.reconInferFinalStatus = value == true
+    end, 500)
+    Dibs.AceGUI.AttachHelp(inferStatus, "Infer missing award status", helpText.UI_HELP_RC_HISTORY_INFER_STATUS)
+    local limit = Dibs.AceGUI.AddEditBox(shell, form, "Maximum rows (1-500)", function(value) self.reconLimit = value or "200" end, 150)
+    routeFns.setControlText(limit, self.reconLimit)
+    Dibs.AceGUI.AttachHelp(limit, "Maximum rows", helpText.UI_HELP_RC_HISTORY_LIMIT)
+    local dateRange = Dibs.AceGUI.AddSection(shell, form, "Date range", helpText.UI_HELP_RC_HISTORY_DATE_RANGE)
+    local fromDateButton = Dibs.AceGUI.AddButton(shell, dateRange,
+      "Start: " .. (self.reconFromDate ~= "" and self.reconFromDate or "Choose date"), function()
+        self.reconCalendarTarget = self.reconCalendarTarget == "from" and nil or "from"
+        if self.reconCalendarTarget then
+          local year, month = parseHistoryDate(self.reconFromDate)
+          if not year then local today = date("*t"); year, month = tonumber(today.year), tonumber(today.month) end
+          self.reconCalendarYear, self.reconCalendarMonth = year, month
+        end
+        self:Refresh()
+      end, 170)
+    local toDateButton = Dibs.AceGUI.AddButton(shell, dateRange,
+      "End: " .. (self.reconToDate ~= "" and self.reconToDate or "Choose date"), function()
+        self.reconCalendarTarget = self.reconCalendarTarget == "to" and nil or "to"
+        if self.reconCalendarTarget then
+          local year, month = parseHistoryDate(self.reconToDate)
+          if not year then local today = date("*t"); year, month = tonumber(today.year), tonumber(today.month) end
+          self.reconCalendarYear, self.reconCalendarMonth = year, month
+        end
+        self:Refresh()
+      end, 170)
+    if self.reconFromDate ~= "" or self.reconToDate ~= "" then
+      local clearDates = Dibs.AceGUI.AddButton(shell, dateRange, "Clear dates", function()
+        self.reconFromDate, self.reconToDate, self.reconCalendarTarget = "", "", nil
+        self:Refresh()
+      end, 100)
+      Dibs.AceGUI.AttachHelp(clearDates, "Clear dates", helpText.UI_HELP_RC_HISTORY_DATE_RANGE)
+    end
+    Dibs.AceGUI.AddButton(shell, form, helpText.HISTORY_FILTER_CLEAR or "Clear filters", function()
+      self.reconQuery, self.reconSource = "", ""
+      self.reconFromDate, self.reconToDate, self.reconCalendarTarget = "", "", nil
+      self.reconSessionId = nil
+      self.reconPage = 1
+      self:Refresh()
+    end, 140)
+    local reconClearFields = {}
+    self.reconFilterClearFields = reconClearFields
+    local clearableFields = {
+      { field = "query", value = self.reconQuery, label = helpText.HISTORY_FILTER_SEARCH or "Search history" },
+      { field = "source", value = self.reconSource, label = helpText.HISTORY_FILTER_SOURCE or "Source" },
+      { field = "fromDate", value = self.reconFromDate, label = helpText.HISTORY_FILTER_FROM_DATE or "From date" },
+      { field = "toDate", value = self.reconToDate, label = helpText.HISTORY_FILTER_TO_DATE or "To date" },
+    }
+    local activeClearFields = {}
+    for _, definition in ipairs(clearableFields) do
+      if trimText(definition.value) ~= "" then activeClearFields[#activeClearFields + 1] = definition end
+    end
+    if #activeClearFields > 0 then
+      local clearGroup = Dibs.AceGUI.AddInlineGroup(shell, form)
+      for _, definition in ipairs(activeClearFields) do
+        local label = string.format(helpText.HISTORY_FILTER_CLEAR_FIELD or "Clear %s", definition.label)
+        local button = Dibs.AceGUI.AddButton(shell, clearGroup, label, function()
+          if definition.field == "query" then self.reconQuery = ""
+          elseif definition.field == "source" then self.reconSource = ""
+          elseif definition.field == "fromDate" then
+            self.reconFromDate = ""
+            if self.reconCalendarTarget == "from" then self.reconCalendarTarget = nil end
+          else
+            self.reconToDate = ""
+            if self.reconCalendarTarget == "to" then self.reconCalendarTarget = nil end
+          end
+          self.reconSessionId = nil
+          self.reconPage = 1
+          self.reconSelectedCandidate = nil
+          self:Refresh()
+        end, 180)
+        reconClearFields[definition.field] = button
+        Dibs.AceGUI.AddTooltip(button, definition.label, helpText.HISTORY_FILTER_CLEAR_FIELD_HELP)
+      end
+    end
+    Dibs.AceGUI.AttachHelp(fromDateButton, "Start date", helpText.UI_HELP_RC_HISTORY_DATE_RANGE)
+    Dibs.AceGUI.AttachHelp(toDateButton, "End date", helpText.UI_HELP_RC_HISTORY_DATE_RANGE)
+    if self.reconCalendarTarget then
+      local today = date("*t")
+      local year = tonumber(self.reconCalendarYear) or tonumber(today.year) or 2026
+      local month = tonumber(self.reconCalendarMonth) or tonumber(today.month) or 1
+      local weekdayNames = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" }
+      local monthNames = { "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December" }
+      local calendar = Dibs.AceGUI.AddSection(shell, dateRange,
+        self.reconCalendarTarget == "from" and "Choose start date" or "Choose end date")
+      local monthControls = Dibs.AceGUI.AddInlineGroup(shell, calendar)
+      Dibs.AceGUI.AddButton(shell, monthControls, "Previous month", function()
+        month = month - 1
+        if month < 1 then month, year = 12, year - 1 end
+        self.reconCalendarYear, self.reconCalendarMonth = year, month
+        self:Refresh()
+      end, 110)
+      Dibs.AceGUI.AddLabel(shell, monthControls, monthNames[month] .. " " .. tostring(year), false)
+      Dibs.AceGUI.AddButton(shell, monthControls, "Next month", function()
+        month = month + 1
+        if month > 12 then month, year = 1, year + 1 end
+        self.reconCalendarYear, self.reconCalendarMonth = year, month
+        self:Refresh()
+      end, 110)
+      local weekdayRow = Dibs.AceGUI.AddInlineGroup(shell, calendar)
+      for _, weekdayName in ipairs(weekdayNames) do
+        local label = Dibs.AceGUI.AddLabel(shell, weekdayRow, weekdayName, false)
+        if label and label.SetWidth then label:SetWidth(48) end
+        if label and label.SetJustifyH then label:SetJustifyH("CENTER") end
+      end
+      local monthLengths = { 31, (year % 4 == 0 and (year % 100 ~= 0 or year % 400 == 0)) and 29 or 28,
+        31, 30, 31, 30, 31, 31, 30, 31, 30, 31 }
+      local firstWeekday = historyCalendarWeekday(year, month, 1)
+      local weekCount = math.ceil((firstWeekday + monthLengths[month]) / 7)
+      for weekIndex = 0, weekCount - 1 do
+        local week = Dibs.AceGUI.AddInlineGroup(shell, calendar)
+        for weekdayIndex = 0, 6 do
+          local day = weekIndex * 7 + weekdayIndex - firstWeekday + 1
+          if day >= 1 and day <= monthLengths[month] then
+            local selectedDate = historyCalendarDate(year, month, day)
+            Dibs.AceGUI.AddButton(shell, week, tostring(day), function()
+              if self.reconCalendarTarget == "from" then self.reconFromDate = selectedDate
+              else self.reconToDate = selectedDate end
+              self.reconCalendarTarget = nil
+              self:Refresh()
+            end, 48)
+          else
+            local blank = Dibs.AceGUI.AddLabel(shell, week, "", false)
+            if blank and blank.SetWidth then blank:SetWidth(48) end
+          end
+        end
+      end
+    end
+    local saveAliases = Dibs.AceGUI.AddButton(shell, form, "Save aliases", function()
+      local saved, saveReason = Dibs.RCLootCouncil.SetReconciliationAliases(self.reconSeasonId, self.reconAliasesText, nil)
+      self.reconStatus = saved and "Aliases saved." or ("Unable to save aliases: " .. tostring(saveReason or "unknown"))
+      self:Refresh()
+    end, 120)
+    Dibs.AceGUI.AttachHelp(saveAliases, "Save aliases", helpText.UI_HELP_RC_HISTORY_SAVE_ALIASES)
+    local searchButton = Dibs.AceGUI.AddButton(shell, form, "Search history (preview)", function()
+      local search = Dibs.LogsUI and Dibs.LogsUI.SearchHistory and Dibs.LogsUI.SearchHistory({
+        seasonId = self.reconSeasonId, aliases = self.reconAliasesText, mode = self.reconMode, limit = tonumber(self.reconLimit) or 200,
+        fromTime = historyDateTimestamp(self.reconFromDate, false),
+        toTime = historyDateTimestamp(self.reconToDate, true),
+        fromDate = self.reconFromDate, toDate = self.reconToDate,
+        query = self.reconQuery, source = self.reconSource,
+        inferFinalStatus = self.reconInferFinalStatus,
+      }) or { ok = false, reasonCode = "HISTORY_UNAVAILABLE" }
+      local session = search.session
+      self.reconSessionId = session and session.sessionId or nil
+      self.reconStage = search.ok and "review" or "search"
+      self.reconSelectedCandidate = nil
+      self.reconReason = ""
+      self.reconPage = 1
+      local filterErrors = {
+        HISTORY_INVALID_FROM_DATE = helpText.HISTORY_FILTER_INVALID_FROM_DATE,
+        HISTORY_INVALID_TO_DATE = helpText.HISTORY_FILTER_INVALID_TO_DATE,
+        HISTORY_INVALID_DATE_RANGE = helpText.HISTORY_FILTER_INVALID_DATE_RANGE,
+        HISTORY_DATE_UNAVAILABLE = helpText.HISTORY_FILTER_DATE_UNAVAILABLE,
+      }
+      self.reconStatus = search.ok and "History scan complete. No ledger or RCLootCouncil history was changed."
+        or (filterErrors[search.reasonCode] or ("Unable to search history: " .. tostring(search.reasonCode or "unknown")))
+      self:Refresh()
+    end, 190)
+    Dibs.AceGUI.AttachHelp(searchButton, "Search history (preview)", helpText.UI_HELP_RC_HISTORY_PREVIEW)
+    if rcStatus.availability ~= "operational" then
+      local availability = Dibs.LogsUI and Dibs.LogsUI.GetReconciliationAvailability and Dibs.LogsUI.GetReconciliationAvailability() or {}
+      Dibs.AceGUI.AddLabel(shell, pageHeader, tostring(availability.label or "Unavailable") .. ": " .. tostring(availability.explanation or "History reconciliation is unavailable."), true)
+    end
+    if self.reconStatus then Dibs.AceGUI.AddLabel(shell, pageHeader, self.reconStatus, true) end
+    if not session then return end
+    local workflow = Dibs.LogsUI and Dibs.LogsUI.BuildReconciliationView and Dibs.LogsUI.BuildReconciliationView(session.sessionId) or {}
+    local summary = workflow.summary or {}
+    if workflow.stage == "complete" then
+      Dibs.AceGUI.AddHeading(shell, pageHeader, "Reconciliation complete", "Every candidate in this bounded review has a recorded disposition.")
+      Dibs.AceGUI.AddLabel(shell, pageHeader, "Confirmed as DIB: " .. tostring(summary.confirmed or 0) .. " | Rejected: " .. tostring(summary.rejected or 0) .. " | Unresolved: " .. tostring(summary.unresolved or 0), true)
+    else
+      Dibs.AceGUI.AddHeading(shell, pageHeader, "History scan complete", "Review candidates individually. Ambiguous or incomplete evidence cannot be confirmed as a DIB.")
+      Dibs.AceGUI.AddLabel(shell, pageHeader, "Rows scanned: " .. tostring(summary.rowsScanned or 0) .. " | Possible Dibs: " .. tostring(summary.possibleDibs or 0) .. " | Ignored: " .. tostring(summary.ignored or 0) .. " | Ambiguous: " .. tostring(summary.ambiguous or 0), true)
+    end
+    local reviewActions = Dibs.AceGUI.AddInlineGroup(shell, pageHeader)
+    local editSearch = Dibs.AceGUI.AddButton(shell, reviewActions, "Edit Search", function()
+      self.reconSessionId = nil
+      self:Refresh()
+    end, 120)
+    Dibs.AceGUI.AttachHelp(editSearch, "Edit Search", helpText.UI_HELP_RC_HISTORY_SEARCH_INTRO)
+    local reviewCandidates = Dibs.AceGUI.AddButton(shell, reviewActions, "Review Candidates", function()
+      self.reconStage = "review"
+      self:Refresh()
+    end, 160)
+    Dibs.AceGUI.AttachHelp(reviewCandidates, "History results", helpText.UI_HELP_RC_HISTORY_RESULTS)
+    local pageSize = 40
+    local candidateCount = #(session.candidates or {})
+    local candidateRecords = {}
+    local projectedById = {}
+    for _, projected in ipairs(workflow.candidates or {}) do projectedById[projected.candidateId] = projected end
+    for index = 1, candidateCount do
+      local candidate = session.candidates[index]
+      local projected = projectedById[candidate.candidateId] or {}
+      candidateRecords[#candidateRecords + 1] = {
+        date = projected.date or routeFns.formatHistoryDate(candidate.originalAwardTime, candidate.originalAwardTimeText),
+        status = projected.status and projected.status.label or "Needs review",
+        winner = projected.winner or "Unknown",
+        item = projected.item or "Unavailable",
+        difficulty = projected.difficulty or "Unavailable",
+        encounter = projected.encounter or "Unavailable",
+        classification = projected.classification or "unsupported",
+        evidence = projected.evidenceSummary or historyReviewLabel(candidate),
+        candidate = candidate,
+      }
+    end
+    self.reconPage = math.max(1, tonumber(self.reconPage) or 1)
+    self.reconciliationPagination = Dibs.AceGUI.AddPaginationFooter(shell, tablePage, {
+      pageSize = pageSize, showPageSize = false,
+      onPrevious = function()
+        self.reconPage = math.max(1, self.reconPage - 1)
+        self:Refresh()
+      end,
+      onNext = function()
+        local _, currentPage, totalPages = Dibs.AceGUI.GetPageSlice(candidateRecords, self.reconPage, pageSize)
+        self.reconPage = math.min(totalPages, currentPage + 1)
+        self:Refresh()
+      end,
+    })
+    local tableHost = Dibs.AceGUI.Create(shell, "SimpleGroup", tablePage.scroll) or tablePage.scroll
+    if tableHost ~= tablePage.scroll then
+      if tableHost.SetFullWidth then tableHost:SetFullWidth(true) end
+      if tableHost.SetLayout then tableHost:SetLayout("List") end
+    end
+    local fieldDefinitions = {
+      date = { title = "Date / time", width = 150, minWidth = 62, weight = 2,
+        tooltip = "Original RCLootCouncil award date and time." },
+      status = { title = "Status", width = 100, minWidth = 58, weight = 1,
+        tooltip = helpText.UI_HELP_RC_HISTORY_STATUS },
+      winner = { title = "Winner", width = 120, minWidth = 68, weight = 2,
+        tooltip = helpText.UI_HELP_RC_HISTORY_WINNER },
+      item = { title = "Item", width = 170, minWidth = 88, weight = 3,
+        tooltip = "Read-only RCLootCouncil item evidence." },
+      difficulty = { title = "Difficulty", width = 95, minWidth = 62, weight = 1,
+        tooltip = "Recorded raid difficulty." },
+      encounter = { title = "Encounter", width = 150, minWidth = 72, weight = 2,
+        tooltip = (Dibs.L and Dibs.L.UI_HELP_ENCOUNTER_EVIDENCE) or "Raid instance and boss recorded for this award." },
+      location = { title = "Difficulty / encounter", width = 150, minWidth = 92, weight = 2,
+        tooltip = "Recorded raid difficulty and encounter." },
+      classification = { title = "Classification", width = 125, minWidth = 82, weight = 2,
+        tooltip = helpText.UI_HELP_RC_HISTORY_CLASSIFICATION },
+      evidence = { title = "Evidence", width = 180, minWidth = 92, weight = 3,
+        tooltip = helpText.UI_HELP_RC_HISTORY_EVIDENCE },
+      winnerItem = { title = "Winner / item", width = 220, minWidth = 128, weight = 4,
+        tooltip = helpText.UI_HELP_RC_HISTORY_WINNER .. " " .. helpText.UI_HELP_RC_HISTORY_EVIDENCE },
+      candidate = { title = "Candidate", width = 240, minWidth = 120, weight = 4,
+        tooltip = helpText.UI_HELP_RC_HISTORY_WINNER .. " " .. helpText.UI_HELP_RC_HISTORY_EVIDENCE },
+      statusClassification = { title = "Status / classification", width = 170, minWidth = 100, weight = 3,
+        tooltip = helpText.UI_HELP_RC_HISTORY_STATUS .. " " .. helpText.UI_HELP_RC_HISTORY_CLASSIFICATION },
+      review = { title = "Review", width = 90, minWidth = 76, fixed = true, action = true,
+        tooltip = helpText.UI_HELP_RC_HISTORY_REVIEW },
+    }
+    local visibleFieldsByMode = {
+      WIDE = { "date", "status", "winner", "item", "difficulty", "encounter", "classification", "evidence", "review" },
+      MEDIUM = { "date", "status", "winner", "item", "location", "classification", "evidence", "review" },
+      COMPACT = { "date", "winnerItem", "status", "classification", "evidence", "review" },
+      NARROW = { "candidate", "statusClassification", "review" },
+    }
+    local metrics = Dibs.AceGUI.GetLayoutMetrics()
+    local renderedMode
+    self.ReflowHistoryTable = function(_, force, widthOverride)
+      local currentWidth = force ~= false and tonumber(widthOverride) or nil
+      if not currentWidth or currentWidth <= 0 then
+        currentWidth = tonumber(tablePage.root.frame and tablePage.root.frame.GetWidth
+          and tablePage.root.frame:GetWidth()) or 0
+      end
+      if currentWidth <= 0 then currentWidth = getOfficerContentWidth(frame, shell, frame._historyResizeWidth) end
+      if currentWidth <= 0 then currentWidth = getOfficerContentWidth(frame, shell, widthOverride) end
+      if currentWidth <= 0 then currentWidth = 760 end
+      local currentMode = currentWidth >= 900 and "WIDE"
+        or (currentWidth >= 700 and "MEDIUM" or (currentWidth >= 500 and "COMPACT" or "NARROW"))
+      if force == false and renderedMode == currentMode then
+        tablePage.UpdateViewportHeight()
+        return
+      end
+      local visibleKeys = visibleFieldsByMode[currentMode]
+      local columns = {}
+      for _, key in ipairs(visibleKeys) do columns[#columns + 1] = fieldDefinitions[key] end
+      local pageRows, currentPage, totalPages, rowCount = Dibs.AceGUI.GetPageSlice(
+        candidateRecords, self.reconPage, pageSize)
+      self.reconPage = currentPage
+      if self.reconciliationPagination then
+        self.reconPage, totalPages = self.reconciliationPagination.UpdateState(currentPage, rowCount, pageSize)
+      end
+      Dibs.AceGUI.Clear(tablePage.columnHeader)
+      Dibs.AceGUI.Clear(tableHost)
+      if #pageRows == 0 then
+        Dibs.AceGUI.AddLabel(shell, tableHost,
+          helpText.UI_EMPTY_RC_HISTORY_CANDIDATES or "No matching history candidates.", true)
+      else
+        local displayRows = {}
+        for _, record in ipairs(pageRows) do
+          local values = {}
+          for index, key in ipairs(visibleKeys) do
+            if key == "location" then
+              values[index] = record.difficulty .. " / " .. record.encounter
+            elseif key == "winnerItem" then
+              values[index] = record.winner .. " / " .. record.item
+            elseif key == "candidate" then
+              values[index] = record.date .. " | " .. record.winner .. " | " .. record.item
+            elseif key == "statusClassification" then
+              values[index] = record.status .. " / " .. record.classification
+            elseif key == "review" then
+              values[index] = ""
+            else
+              values[index] = record[key]
+            end
+          end
+          values.candidate = record.candidate
+          values.historyDetails = record
+          displayRows[#displayRows + 1] = values
+        end
+        Dibs.AceGUI.AddTable(shell, tableHost, columns, displayRows, 430, function(row)
+          if not row.candidate then return nil end
+          return { text = "Review", callback = function()
+            self.reconSelectedCandidate = row.candidate.candidateId
+            self.transferTechnicalExpanded = false
+            openHistoryTransfer(session, row.candidate)
+          end }
+        end, {
+          widthHint = currentWidth, allowTableSort = false, hideScrollbarWhenFits = true,
+          noScrolling = true, fluidColumns = true, flatBackground = true,
+          headerParent = tablePage.columnHeader,
+          horizontalPadding = metrics.tableHorizontalPadding,
+          scrollbarReserve = metrics.tableScrollbarReserve, columnGap = metrics.tableColumnGap,
+          rowHeight = math.max(metrics.rowHeight, metrics.buttonHeight + 8),
+          cellTooltip = function(row, index)
+            local key = visibleKeys[index]
+            local record = row.historyDetails
+            if record and (key == "candidate" or key == "winnerItem" or key == "location" or key == "statusClassification") then
+              return table.concat({
+                "Date: " .. record.date, "Winner: " .. record.winner, "Item: " .. record.item,
+                "Difficulty: " .. record.difficulty, "Encounter: " .. record.encounter,
+                "Status: " .. record.status, "Classification: " .. record.classification,
+                "Evidence: " .. record.evidence,
+              }, "\n")
+            end
+            return fieldDefinitions[key] and fieldDefinitions[key].tooltip
+          end,
+          emptyText = helpText.UI_EMPTY_RC_HISTORY_CANDIDATES or "No matching history candidates.",
+          contextMenu = function(row)
+            if not row or not row.candidate then return nil end
+            local candidate = row.candidate
+            local entries = {
+              { text = "Review transfer", callback = function()
+                self.transferTechnicalExpanded = false
+                openHistoryTransfer(session, candidate)
+              end },
+              { text = "Show technical evidence", callback = function()
+                self.transferTechnicalExpanded = true
+                openHistoryTransfer(session, candidate)
+              end },
+            }
+            if Dibs.EncounterJournal and type(Dibs.EncounterJournal.OpenLootItem) == "function" then
+              entries[#entries + 1] = { text = "Open Adventure Guide", callback = function() Dibs.EncounterJournal.OpenLootItem(candidate) end }
+            end
+            return entries
+          end,
+        })
+      end
+      self.historyVisibleFields = visibleKeys
+      self.historyTableColumns = columns
+      self.historyLayoutMode = currentMode
+      tablePage.UpdateViewportHeight()
+      renderedMode = currentMode
+    end
+    self:ReflowHistoryTable(true)
+    if shell.AddResizeHandler and not self._historyResizeHandlerInstalled then
+      self._historyResizeHandlerInstalled = true
+      shell:AddResizeHandler(function(_, width)
+        if self.activeTab ~= "history" and self.activeTab ~= "reconciliation" then return end
+        if type(self.ReflowHistoryTable) == "function" then self:ReflowHistoryTable(false, width) end
+      end)
+    end
+    return
+  end
+
+  local function renderLootTypesRoute(self, routeDB, tabs, status)
+    local contextStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin
+      and Dibs.UIRenderStats.Begin(false)
+    local optionsStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin
+      and Dibs.UIRenderStats.Begin(false)
+    local options = Dibs.RCOptions.GetLootTypeOptions()
+    if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
+      Dibs.UIRenderStats.Record("Officer data", "loot-rules-option-tree", optionsStartedAt)
+    end
+    local policy = options and options.types
+    local lootRules = Dibs.LootRules
+    local authority, authorityStatus, authorityDetail
+    local draft, draftReason
+    local ruleStateStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin
+      and Dibs.UIRenderStats.Begin(false)
+    if lootRules then
+      local getAuthorityRules = lootRules.GetAuthorityRulesSnapshot or lootRules.GetAuthoritySnapshot
+      authority, authorityStatus, authorityDetail = getAuthorityRules(routeDB)
+      draft, draftReason = lootRules.GetDraftSnapshot(routeDB)
+    end
+    local status = { status = "UNAVAILABLE" }
+    if lootRules and lootRules.GetStatusWithAuthoritySnapshot then
+      status = lootRules.GetStatusWithAuthoritySnapshot(authority, authorityStatus, authorityDetail, routeDB)
+    elseif lootRules and lootRules.GetStatus then
+      status = lootRules.GetStatus()
+    end
+    if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
+      Dibs.UIRenderStats.Record("Officer data", "loot-rules-state-snapshot", ruleStateStartedAt)
+    end
+    local permissionStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin
+      and Dibs.UIRenderStats.Begin(false)
+    local isGM = Dibs.Permissions and Dibs.Permissions.IsGM and Dibs.Permissions.IsGM() == true
+    local canEditDraft = Dibs.RCOptions and Dibs.RCOptions.CanEditDibsSettings
+      and Dibs.RCOptions.CanEditDibsSettings() == true
+    local buttonTemplateValues = Dibs.RCOptions and Dibs.RCOptions.GetButtonTemplateValues
+      and Dibs.RCOptions.SetButtonTemplateAssignment and Dibs.RCOptions.GetButtonTemplateValues(routeDB) or nil
+    local buttonTemplateLabels = {}
+    for _, label in pairs(buttonTemplateValues or {}) do
+      buttonTemplateLabels[#buttonTemplateLabels + 1] = tostring(label)
+    end
+    local buttonTemplateWidth = Dibs.AceGUI.GetContentSizedActionWidth(buttonTemplateLabels, 110)
+    if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
+      Dibs.UIRenderStats.Record("Officer data", "loot-rules-permission-and-template", permissionStartedAt)
+    end
+    local strings = Dibs.L or {}
+    local statusText = {
+      GUILD_LOOT_RULES_READY = strings.LOOT_RULES_STATUS_READY or "Guild Loot Rules are active.",
+      GUILD_LOOT_RULES_NOT_CONFIGURED = strings.LOOT_RULES_STATUS_NOT_CONFIGURED or "Guild Loot Rules have not been adopted.",
+      LOCAL_LEGACY_ONLY = strings.LOOT_RULES_STATUS_LOCAL_ONLY or "Only local pre-existing Loot Rules are available.",
+      GUILD_LOOT_RULES_SYNC_BEHIND = strings.LOOT_RULES_STATUS_SYNC_BEHIND or "Guild Loot Rules are not synchronized yet.",
+      GUILD_LOOT_RULES_INCOMPATIBLE = strings.LOOT_RULES_STATUS_INCOMPATIBLE or "Guild Loot Rules cannot be read by this client.",
+      UNAVAILABLE = strings.LOOT_RULES_STATUS_UNAVAILABLE or "Loot Rules are unavailable.",
+    }
+    local failureText = {
+      CURRENT_GUILD_MASTER_REQUIRED = strings.LOOT_RULES_GM_ONLY or "Only the Guild Master can change guild Loot Rules.",
+      SYNC_UNAVAILABLE = strings.LOOT_RULES_SYNC_ERROR or "Synchronization is unavailable. The previous guild rules remain active.",
+      GUILD_LOOT_RULES_ALREADY_ADOPTED = strings.LOOT_RULES_ALREADY_ADOPTED or "Guild Loot Rules are already adopted.",
+      GUILD_LOOT_RULES_NOT_CONFIGURED = strings.LOOT_RULES_NOT_ADOPTED or "Adopt guild Loot Rules before publishing changes.",
+      GUILD_LOOT_RULES_UNAVAILABLE = strings.LOOT_RULES_STATUS_UNAVAILABLE or "Loot Rules are unavailable.",
+    }
+    local function failureMessage(reason)
+      return failureText[reason] or (strings.LOOT_RULES_GENERIC_ERROR or "Review the Loot Rules and try again.")
+    end
+    local tone = status.status == "GUILD_LOOT_RULES_READY" and "success" or "warning"
+    Dibs.Midnight.AddStatusBadge(shell, tabs, tone, statusText[status.status] or statusText.UNAVAILABLE)
+    if authority then
+      Dibs.AceGUI.AddLabel(shell, tabs,
+        strings.LOOT_RULES_MANAGED_READ_ONLY or "Managed by guild Loot Rules", true)
+    elseif status.status == "LOCAL_LEGACY_ONLY" then
+      Dibs.AceGUI.AddLabel(shell, tabs,
+        strings.LOOT_RULES_LOCAL_HELP or "These values remain local until the Guild Master reviews and adopts them.", true)
+    else
+      Dibs.AceGUI.AddLabel(shell, tabs,
+        strings.LOOT_RULES_REVIEW_HELP or "Review the complete local draft before the Guild Master adopts it.", true)
+    end
+    local projection = Dibs.RCLootCouncil and Dibs.RCLootCouncil.GetConfigProjectionStatus
+      and Dibs.RCLootCouncil.GetConfigProjectionStatus() or { addonFound = false, additional = {} }
+    if projection.addonFound ~= true then
+      Dibs.AceGUI.AddLabel(shell, tabs,
+        strings.LOOT_RULES_RC_UNAVAILABLE or "RCLootCouncil is not loaded. Standalone Dibs remains available.", true)
+    else
+      Dibs.AceGUI.AddLabel(shell, tabs,
+        strings.LOOT_RULES_RC_PROJECTION or "The Dibs response button follows the active guild rule for each supported type.", true)
+      local default = projection.default
+      Dibs.AceGUI.AddLabel(shell, tabs,
+        (strings.LOOT_RULES_RC_STATUS or "Default response set:") .. " "
+          .. ((default and default.buttonDibIndex and default.responseDibIndex)
+            and (strings.LOOT_RULES_RC_READY or "Dibs ready")
+            or (strings.LOOT_RULES_RC_WAITING or "Waiting for RCLootCouncil")), true)
+    end
+
+    Dibs.AceGUI.AddHeading(shell, tabs,
+      strings.LOOT_RULES_SECTION_TITLE or "Loot type rules",
+      strings.LOOT_RULES_SECTION_HELP or "Guild policy controls both Dibs response buttons and Adventure Guide eligibility.")
+    if canEditDraft then
+      Dibs.AceGUI.AddHeader(shell, tabs,
+        strings.LOOT_RULES_PRESET_TITLE or "Quick presets",
+        strings.LOOT_RULES_PRESET_HELP or "These actions update the draft only; adopt or publish below to activate them.")
+      local presets = Dibs.AceGUI.AddInlineGroup(shell, tabs)
+      local function applyPreset(option)
+        if option and type(option.func) == "function" then
+          option.func()
+          self:Refresh()
+        end
+      end
+      Dibs.AceGUI.AddButton(shell, presets,
+        strings.LOOT_RULES_ENABLE_ALL or "Enable all loot types", function()
+          applyPreset(options and options.enable)
+        end, 180)
+      Dibs.AceGUI.AddButton(shell, presets,
+        strings.LOOT_RULES_DEFAULT_ONLY or "Default loot type only", function()
+          applyPreset(options and options.disable)
+        end, 190)
+    end
+    self.lootTypeControls = {}
+    self.rcLootTypeControls = {}
+    self.rcLootTemplateControls = {}
+    local values = policy and policy.values and policy.values() or {}
+    local supportedKeys = lootRules and lootRules.GetSupportedTypes and lootRules.GetSupportedTypes() or {}
+    local keys = {}
+    for _, typeKey in ipairs(supportedKeys) do
+      local label = tostring(values[typeKey] or typeKey)
+      if string.upper(tostring(typeKey)) ~= "COSMETIC" and not label:match("%(RCLC slot%)$") then
+        keys[#keys + 1] = typeKey
+      end
+    end
+    local templateAssignments = {}
+    if Dibs.RCOptions and Dibs.RCOptions.GetButtonTemplateAssignments then
+      local assignmentsStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin
+        and Dibs.UIRenderStats.Begin(false)
+      templateAssignments = Dibs.RCOptions.GetButtonTemplateAssignments(keys, routeDB) or {}
+      if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
+        Dibs.UIRenderStats.Record("Officer data", "loot-rules-template-assignment-snapshot", assignmentsStartedAt)
+      end
+    end
+    local visibleRules = authority and authority.types
+      or (status.status == "LOCAL_LEGACY_ONLY" or status.status == "GUILD_LOOT_RULES_NOT_CONFIGURED")
+        and draft and draft.types or nil
+    if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
+      Dibs.UIRenderStats.Record("Officer data", "loot-rules-context", contextStartedAt)
+    end
+    local scroll = (tabs and (tabs.type == "ScrollFrame" or tabs.kind == "ScrollFrame")) and tabs
+      or Dibs.AceGUI.AddScrollableList(shell, tabs, 540) or tabs
+    self.lootRulesScroll = scroll
+    self.lootRulesMinimumWindowWidth = shell.layout and shell.layout.minWidth
+    self.lootRulesCards = {}
+    local layoutState = { mode = lootRulesLayoutMode(getOfficerContentWidth(frame, shell)) }
+    local responsiveTargets = {}
+    local enabledText = strings.LOOT_RULES_ENABLED or "Enabled"
+    local disabledText = strings.LOOT_RULES_DISABLED or "Disabled"
+    local guildTitle = strings.LOOT_RULES_GROUP_GUILD or "Guild"
+    local draftTitle = strings.LOOT_RULES_GROUP_DRAFT or "Draft"
+    local localTitle = strings.LOOT_RULES_GROUP_LOCAL or "Local"
+    local rcTitle = strings.LOOT_RULES_FIELD_RC or "RC"
+    local guideTitle = strings.LOOT_RULES_COLUMN_GUIDE or "Adventure Guide"
+    local templateTitle = strings.LOOT_RULES_TEMPLATE_LABEL or "Button template"
+    local templateHelp = strings.LOOT_RULES_TEMPLATE_HELP
+      or "Selects the RCLootCouncil response buttons for this loot type."
+
+    local function decision(value)
+      return value == true and enabledText or disabledText
+    end
+
+    local function readOnlyValue(parent, label, value, wideColumnIndex)
+      if not parent then return nil end
+      local control = Dibs.AceGUI.AddLabel(shell, parent, label .. ": " .. decision(value), not wideColumnIndex)
+      if control and wideColumnIndex then
+        responsiveTargets[#responsiveTargets + 1] = {
+          widget = control, kind = "field", index = wideColumnIndex,
+        }
+      end
+      return control
+    end
+
+    local function lootTypeDescription(typeKey)
+      if Dibs.RCOptions and Dibs.RCOptions.GetLootTypeDescription then
+        return Dibs.RCOptions.GetLootTypeDescription(typeKey)
+      end
+      return strings.LOOT_TYPE_HELP_OTHER or "Other eligible loot that does not match a more specific type."
+    end
+
+    local function addLootTypeLabel(parent, typeKey, wideColumnIndex)
+      local labelText = tostring(values[typeKey] or typeKey)
+      local label = Dibs.AceGUI.AddLabel(shell, parent, labelText, not wideColumnIndex)
+      if label then Dibs.AceGUI.AddTooltip(label, labelText, lootTypeDescription(typeKey)) end
+      if label and wideColumnIndex then
+        responsiveTargets[#responsiveTargets + 1] = {
+          widget = label, kind = "field", index = wideColumnIndex,
+        }
+      end
+      return label
+    end
+
+    local function addDraftCheckbox(parent, typeKey, field, label, wideColumnIndex)
+      if not parent then return nil end
+      local draftRule = draft and draft.types[typeKey] or (visibleRules and visibleRules[typeKey])
+      local control = Dibs.AceGUI.AddCheckBox(shell, parent, label,
+        draftRule and draftRule[field] == true, function(value)
+          local changed, reason = lootRules.SetDraftValue(typeKey, field, value == true)
+          if not changed then self:SetStatus(tostring(reason)); return end
+          self:Refresh()
+        end, wideColumnIndex and 120 or nil)
+      if control and wideColumnIndex then
+        responsiveTargets[#responsiveTargets + 1] = {
+          widget = control, kind = "field", index = wideColumnIndex,
+        }
+      end
+      if field == "rclootcouncil" then
+        self.rcLootTypeControls[typeKey] = control
+      else
+        self.lootTypeControls[typeKey] = control
+      end
+      return control
+    end
+
+    local function addDraftTemplateAssignment(parent, typeKey, showLabel, wideColumnIndex)
+      if not parent or not Dibs.RCOptions or not buttonTemplateValues
+        or not Dibs.RCOptions.SetButtonTemplateAssignment then return nil end
+      local values = buttonTemplateValues
+      local selected = templateAssignments[typeKey]
+        or Dibs.RCOptions.GetButtonTemplateAssignment(typeKey)
+      local wideLayout = layoutState.mode == "WIDE"
+      local control = Dibs.AceGUI.AddDropdown(shell, parent,
+        showLabel and templateTitle or (wideLayout and "" or templateTitle), values, function(templateId)
+        local assigned, reason = Dibs.RCOptions.SetButtonTemplateAssignment(typeKey, templateId)
+        if not assigned then self:SetStatus(tostring(reason)); return end
+        self:Refresh()
+      end, wideLayout and buttonTemplateWidth or (wideColumnIndex and 120 or 220))
+      if control then
+        Dibs.AceGUI.SetValue(control, selected)
+        if type(control.SetText) == "function" then control:SetText(values[selected] or selected) end
+        Dibs.AceGUI.SetDisabled(control,
+          not canEditDraft)
+        Dibs.AceGUI.AddTooltip(control, templateTitle, templateHelp)
+        self.rcLootTemplateControls[typeKey] = control
+        if wideColumnIndex then
+          responsiveTargets[#responsiveTargets + 1] = {
+            widget = control, kind = "contentField", index = wideColumnIndex,
+            preferredWidth = buttonTemplateWidth,
+          }
+        end
+      end
+      return control
+    end
+
+    local function addMediumBlock(parent, title, split)
+      local block = Dibs.AceGUI.Create(shell, "InlineGroup", parent)
+      if block then
+        if block.SetLayout then block:SetLayout("List") end
+        if block.SetTitle then block:SetTitle(title) end
+        if split then
+          responsiveTargets[#responsiveTargets + 1] = { widget = block, kind = "split" }
+        elseif block.SetFullWidth then
+          block:SetFullWidth(true)
+        end
+      end
+      return block
+    end
+
+    local function addGuildFields(parent, rule)
+      readOnlyValue(parent, rcTitle, rule and rule.rclootcouncil)
+      readOnlyValue(parent, guideTitle, rule and rule.adventureGuide)
+    end
+
+    local function addDraftFields(parent, typeKey)
+      addDraftCheckbox(parent, typeKey, "rclootcouncil", rcTitle)
+      addDraftTemplateAssignment(parent, typeKey)
+      addDraftCheckbox(parent, typeKey, "adventureGuide", guideTitle)
+    end
+
+    local function addLocalFields(parent, rule)
+      if not rule then return end
+      readOnlyValue(parent, rcTitle, rule.rclootcouncil)
+      readOnlyValue(parent, guideTitle, rule.adventureGuide)
+    end
+
+    local function addMediumType(typeKey)
+      local row = Dibs.AceGUI.AddInlineGroup(shell, scroll)
+      addLootTypeLabel(row, typeKey)
+      local blocks = Dibs.AceGUI.AddInlineGroup(shell, row)
+      local rule = visibleRules and visibleRules[typeKey]
+      if authority then
+        local guildBlock = addMediumBlock(blocks, guildTitle, canEditDraft)
+        addGuildFields(guildBlock, rule)
+      elseif not canEditDraft then
+        addLocalFields(addMediumBlock(blocks, localTitle, false), rule)
+      end
+      if canEditDraft then
+        local draftBlock = addMediumBlock(blocks, draftTitle, authority ~= nil)
+        addDraftFields(draftBlock, typeKey)
+      else
+        local templateBlock = addMediumBlock(blocks, templateTitle, false)
+        addDraftTemplateAssignment(templateBlock, typeKey)
+      end
+    end
+
+    local function addNarrowType(typeKey)
+      local card = Dibs.AceGUI.AddSection(shell, scroll,
+        tostring(values[typeKey] or typeKey), lootTypeDescription(typeKey))
+      if not card then return end
+      self.lootRulesCards[typeKey] = card
+      local rule = visibleRules and visibleRules[typeKey]
+      if authority then
+        addGuildFields(Dibs.AceGUI.AddSection(shell, card, guildTitle), rule)
+      end
+      if canEditDraft then
+        addDraftFields(Dibs.AceGUI.AddSection(shell, card, draftTitle), typeKey)
+      elseif not authority then
+        addLocalFields(Dibs.AceGUI.AddSection(shell, card, localTitle), rule)
+      end
+      if not canEditDraft then
+        addDraftTemplateAssignment(Dibs.AceGUI.AddSection(shell, card, templateTitle), typeKey)
+      end
+    end
+
+    local function wideHeaders()
+      -- The loot-type name sits above each outlined row, like Rank Rules.
+      layoutState.columnCount = authority and canEditDraft and 5 or 3
+    end
+
+    local function addWideType(typeKey)
+      local rule = visibleRules and visibleRules[typeKey]
+      local title = tostring(values[typeKey] or typeKey)
+      -- Match Rank Rules: the loot type titles the bordered section, while
+      -- its controls stay together in one compact horizontal row.
+      local card = Dibs.AceGUI.AddSection(shell, scroll, title, lootTypeDescription(typeKey))
+      local row = Dibs.AceGUI.AddInlineGroup(shell, card)
+      self.lootRulesCards[typeKey] = card
+      if authority and canEditDraft then
+        readOnlyValue(row, strings.LOOT_RULES_COLUMN_GUILD_RC or (guildTitle .. " " .. rcTitle), rule and rule.rclootcouncil, 1)
+        addDraftCheckbox(row, typeKey, "rclootcouncil", strings.LOOT_RULES_COLUMN_DRAFT_RC or (draftTitle .. " " .. rcTitle), 2)
+        addDraftTemplateAssignment(row, typeKey, false, 3)
+        readOnlyValue(row, strings.LOOT_RULES_COLUMN_GUILD_GUIDE or (guildTitle .. " " .. guideTitle), rule and rule.adventureGuide, 4)
+        addDraftCheckbox(row, typeKey, "adventureGuide", strings.LOOT_RULES_COLUMN_DRAFT_GUIDE or (draftTitle .. " " .. guideTitle), 5)
+      elseif authority then
+        readOnlyValue(row, guildTitle .. " " .. rcTitle, rule and rule.rclootcouncil, 1)
+        addDraftTemplateAssignment(row, typeKey, false, 2)
+        readOnlyValue(row, guildTitle .. " " .. guideTitle, rule and rule.adventureGuide, 3)
+      elseif canEditDraft then
+        addDraftCheckbox(row, typeKey, "rclootcouncil", draftTitle .. " " .. rcTitle, 1)
+        addDraftTemplateAssignment(row, typeKey, false, 2)
+        addDraftCheckbox(row, typeKey, "adventureGuide", draftTitle .. " " .. guideTitle, 3)
+      else
+        readOnlyValue(row, rcTitle, rule and rule.rclootcouncil, 1)
+        addDraftTemplateAssignment(row, typeKey, false, 2)
+        readOnlyValue(row, guideTitle, rule and rule.adventureGuide, 3)
+      end
+    end
+
+    local function updateWidths(contentWidth)
+      local widths = {}
+      local count = layoutState.columnCount or 0
+      if count > 0 then
+        -- The width comes from the Officer content host, while these cells
+        -- live inside both the scroll frame and an InlineGroup card. Reserve
+        -- space for those insets and Flow gaps so the final column does not
+        -- wrap under the first column on Retail.
+        local usable = math.max(1, contentWidth - count * 12 - 32)
+        local proportions = count == 5 and { 0.17, 0.19, 0.25, 0.18, 0.21 }
+          or count == 3 and { 0.30, 0.38, 0.32 }
+          or nil
+        if proportions then
+          for index, proportion in ipairs(proportions) do widths[index] = usable * proportion end
+        else
+          local first = 0.40
+          widths[1] = usable * first
+          for index = 2, count do widths[index] = usable * ((1 - first) / (count - 1)) end
+        end
+      end
+      for _, target in ipairs(responsiveTargets) do
+        local width = target.kind == "field" and widths[target.index] and math.max(96, widths[target.index] - 12)
+          or target.kind == "contentField" and widths[target.index]
+            and math.max(96, math.min(widths[target.index] - 12, target.preferredWidth or 96))
+          or target.kind == "split" and math.max(1, (contentWidth - 16) / 2)
+          or nil
+        if width and target.widget and target.widget.SetWidth then target.widget:SetWidth(width) end
+      end
+      self.lootRulesColumnWidths = widths
+      self.lootRulesColumnCount = count
+      self.lootRulesAvailableWidth = contentWidth
+    end
+
+    local function buildRows()
+      local rowsStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin
+        and Dibs.UIRenderStats.Begin(false)
+      local resetStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin
+        and Dibs.UIRenderStats.Begin(false)
+      local resizeOffset = scroll._dibsResizeOffset
+      Dibs.AceGUI.Clear(scroll)
+      if resizeOffset then
+        scroll._dibsShell = shell
+        scroll._dibsResizeOffset = resizeOffset
+        shell._dibsResponsiveScrolls = shell._dibsResponsiveScrolls or {}
+        local registered = false
+        for _, registeredScroll in ipairs(shell._dibsResponsiveScrolls) do
+          if registeredScroll == scroll then registered = true end
+        end
+        if not registered then
+          shell._dibsResponsiveScrolls[#shell._dibsResponsiveScrolls + 1] = scroll
+        end
+      end
+      responsiveTargets = {}
+      layoutState.columnCount = 0
+      self.lootRulesCards = {}
+      self.lootTypeControls = {}
+      self.rcLootTypeControls = {}
+      if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
+        Dibs.UIRenderStats.Record("Officer data", "loot-rules-content-reset", resetStartedAt)
+      end
+      -- Responsive rebuilds release every child of this viewport. Compose
+      -- guidance after that reset so it survives both mount and resize.
+      renderSetupPageHelp(shell, scroll, self, routeDB)
+      local cardsStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin
+        and Dibs.UIRenderStats.Begin(false)
+      if layoutState.mode == "WIDE" then wideHeaders() end
+      for _, typeKey in ipairs(keys) do
+        if layoutState.mode == "WIDE" then
+          addWideType(typeKey)
+        elseif layoutState.mode == "MEDIUM" then
+          addMediumType(typeKey)
+        else
+          addNarrowType(typeKey)
+        end
+      end
+      if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
+        Dibs.UIRenderStats.Record("Officer data",
+          "loot-rules-card-loop-" .. string.lower(layoutState.mode or "unknown"), cardsStartedAt)
+        Dibs.UIRenderStats.Record("Officer data", "loot-rules-row-build", rowsStartedAt)
+      end
+    end
+
+    local function reflow(contentWidth)
+      contentWidth = math.max(1, tonumber(contentWidth) or self.lootRulesAvailableWidth or 1)
+      local nextMode = lootRulesLayoutMode(contentWidth)
+      if nextMode ~= layoutState.mode then
+        local scrollStatus = scroll.status or scroll.localstatus
+        local scrollValue = tonumber(scrollStatus and scrollStatus.scrollvalue) or 0
+        layoutState.mode = nextMode
+        self.lootRulesLayoutMode = nextMode
+        buildRows()
+        if scroll.DoLayout then scroll:DoLayout() end
+        if scroll.SetScroll then
+          pcall(scroll.SetScroll, scroll, scrollValue)
+        else
+          scroll.localstatus = scroll.localstatus or {}
+          scroll.localstatus.scrollvalue = scrollValue
+        end
+      end
+      updateWidths(contentWidth)
+      if scroll.DoLayout then scroll:DoLayout() end
+      if scroll.FixScroll then scroll:FixScroll() end
+      self.lootRulesLayoutMode = nextMode
+    end
+
+    self.lootRulesResize = reflow
+    self.lootRulesLayoutMode = layoutState.mode
+    buildRows()
+    local layoutStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin
+      and Dibs.UIRenderStats.Begin(false)
+    reflow(getOfficerContentWidth(frame, shell))
+    if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
+      Dibs.UIRenderStats.Record("Officer data", "loot-rules-initial-layout", layoutStartedAt)
+    end
+
+    local footer = Dibs.AceGUI.AddInlineGroup(shell, self.mountedPageHost or tabs)
+    self.lootRulesFooter = footer
+    if isGM and not authority and status.status ~= "GUILD_LOOT_RULES_INCOMPATIBLE"
+      and status.status ~= "UNAVAILABLE" then
+      Dibs.AceGUI.AddButton(shell, footer,
+        strings.LOOT_RULES_ADOPT or "Adopt reviewed Loot Rules", function()
+          local adopted, reason = lootRules.Adopt()
+          self:SetStatus(adopted and (strings.LOOT_RULES_ADOPTED or "Guild Loot Rules adopted.")
+            or ((strings.LOOT_RULES_ACTION_FAILED or "Guild Loot Rules action failed. ") .. failureMessage(reason)),
+            adopted and "success" or "danger")
+          self:Refresh()
+        end, 240)
+    elseif isGM and authority and lootRules.HasDraftChanges() then
+          Dibs.AceGUI.AddButton(shell, footer,
+        strings.LOOT_RULES_PUBLISH or "Publish Loot Rules changes", function()
+          local published, reason = lootRules.PublishDraft()
+          self:SetStatus(published and (strings.LOOT_RULES_PUBLISHED or "Guild Loot Rules published.")
+            or ((strings.LOOT_RULES_PUBLISH_FAILED or "GUILD PUBLISH FAILED. ") .. failureMessage(reason)))
+          self:Refresh()
+        end, 240)
+    elseif not authority and not isGM then
+          Dibs.AceGUI.AddLabel(shell, footer,
+        strings.LOOT_RULES_GM_ADOPTION_ONLY or "Only the Guild Master can adopt guild Loot Rules.", true)
+    end
+    return
+  end
+
   local function renderRoute(self, routeContext)
     local moduleEnabled, renderSetupPageHelp, seasonRegistrationSelection, hasSeasonWorkspace =
       officerRouteDeps.moduleEnabled, officerRouteDeps.renderSetupPageHelp, officerRouteDeps.seasonRegistrationSelection, officerRouteDeps.hasSeasonWorkspace
@@ -7828,594 +11923,7 @@ local function createAceWindow(initialRoute, deferInitialRender)
       Dibs.PlayerUI.RenderSeasonCalendar(shell, tabs, self, true)
       return
     end
-    if self.activeTab == "seasonalRoster" then
-      local labels = Dibs.L or {}
-      self.seasonalRosterTabs, self.seasonalRosterCorrectButton = nil, nil
-      self.seasonalRosterStateButton, self.seasonalRosterCompleteButton = nil, nil
-      local access = Dibs.Permissions and Dibs.Permissions.Evaluate("season.draft.edit")
-      if not access or not access.allowed then
-        Dibs.AceGUI.AddLabel(shell, tabs, Dibs.OfficerUI.SeasonalText("GUILD_ADMIN_REQUIRED"), true)
-        return
-      end
-      Dibs.AceGUI.AddHeader(shell, tabs, labels.SEASONAL_ROSTER_TITLE or "Seasonal Raid Roster",
-        labels.SEASONAL_ROSTER_OFFICER_HELP or "Configure registration and review the season roster.")
-      local seasons, seasonReason = Dibs.SeasonalRoster and Dibs.SeasonalRoster.ListSeasons
-        and Dibs.SeasonalRoster.ListSeasons()
-      if not seasons then
-        Dibs.AceGUI.AddLabel(shell, tabs, labels.SEASONAL_ROSTER_UNAVAILABLE or
-          ("Seasonal roster unavailable: " .. tostring(seasonReason)), true)
-        return
-      end
-      local values, selected = {}, nil
-      for _, season in ipairs(seasons) do
-        local lifecycle = season.lifecycle or { registrationStatus = season.registrationState,
-          seasonStatus = "ACTIVE" }
-        values[season.seasonId] = string.format("%s — %s / %s (%d)", season.name,
-          Dibs.OfficerUI.SeasonalText(lifecycle.registrationStatus), Dibs.OfficerUI.SeasonalText(lifecycle.seasonStatus), season.enrollmentCount or 0)
-        if not selected then selected = season end
-        if season.seasonId == self.seasonalRosterSeasonId then selected = season end
-      end
-      if #seasons == 0 then selected = nil end
-      self.seasonalRosterSeasonId = selected and selected.seasonId or nil
-      self.seasonalRosterNewSeasonButton = Dibs.AceGUI.AddButton(shell, tabs,
-        self.seasonalRosterShowNewSeason and labels.SEASONAL_ROSTER_BACK_SELECTED or labels.SEASONAL_ROSTER_NEW_SEASON,
-        function() self.seasonalRosterShowNewSeason = not self.seasonalRosterShowNewSeason; self:Refresh() end, 260)
-      self.seasonalRosterCreateButton = nil
-      if self.seasonalRosterShowNewSeason then
-        local form = Dibs.AceGUI.AddScrollableList(shell, tabs, 680, 150) or tabs
-        Dibs.AceGUI.KeepScrollPosition(form, self, "seasonalRoster|new")
-        Dibs.OfficerUI.RenderNewSeasonForm(shell, form, self)
-        if self.seasonalRosterMessage then Dibs.AceGUI.AddLabel(shell, form, self.seasonalRosterMessage, true) end
-        return
-      end
-      if selected then
-        local lifecycle = selected.lifecycle or { registrationStatus = selected.registrationState,
-          seasonStatus = "ACTIVE", readOnly = false }
-        local latestHistory = Dibs.SeasonalRoster.GetSeasonRevisionHistory(selected.seasonId, 1)
-        local persistedLifecycle = selected.persistedLifecycleState
-          or (latestHistory and latestHistory[1] and latestHistory[1].lifecycleState) or lifecycle.seasonStatus
-        local select = Dibs.AceGUI.AddDropdown(shell, tabs, labels.SEASONAL_ROSTER_SEASON or "Season", values,
-          function(value)
-            self.seasonalRosterSeasonId = value
-            self.seasonalRosterDraftLoadedSeasonId = nil
-            self.seasonalRosterActivationPreview, self.seasonalRosterReconciliationPreview = nil, nil
-            self.seasonActivateConfirmed, self.seasonReconcileConfirmed = false, false
-            self.seasonalRosterCompleteConfirm = nil
-            self.seasonalRosterArchiveConfirm = nil
-            self:Refresh()
-          end, 320)
-        Dibs.AceGUI.SetValue(select, selected.seasonId)
-        local reason = Dibs.AceGUI.AddEditBox(shell, tabs,
-          labels.SEASONAL_ROSTER_CHANGE_REASON or "Reason for registration state change", function(value)
-            self.seasonalRosterChangeReason = value or ""
-          end, 360)
-        routeFns.setControlText(reason, self.seasonalRosterChangeReason or "")
-        local nextState = selected.registrationState == "OPEN" and "CLOSED" or "OPEN"
-        Dibs.AceGUI.AddLabel(shell, tabs, string.format("%s — %s%s", Dibs.OfficerUI.SeasonalText(lifecycle.seasonStatus),
-          Dibs.OfficerUI.SeasonalText(lifecycle.registrationStatus), lifecycle.archiveAt and (" — "
-            .. routeFns.formatHistoryDate(lifecycle.archiveAt)) or ""), true)
-        if self.seasonalRosterMessage then Dibs.AceGUI.AddLabel(shell, tabs, self.seasonalRosterMessage, true) end
-        local category = self.seasonalRosterPage
-        if category ~= "operations" and category ~= "configuration" and category ~= "roster"
-          and category ~= "identity" and category ~= "history" then category = "operations" end
-        self.seasonalRosterPage = category
-        local categoryTabs = Dibs.AceGUI.AddTabs(shell, {
-          { text = labels.UI_TAB_SEASON_OPERATIONS or "Season Operations", value = "operations",
-            description = labels.UI_TAB_SEASON_OPERATIONS_HELP or "Review season operations." },
-          { text = labels.UI_TAB_CONFIGURATION or "Configuration", value = "configuration",
-            description = labels.UI_TAB_CONFIGURATION_HELP or "Review the season configuration." },
-          { text = labels.UI_TAB_ROSTER or "Roster", value = "roster",
-            description = labels.UI_TAB_ROSTER_HELP or "Review the season roster." },
-          { text = labels.UI_TAB_IDENTITY_REVIEW or "Identity Review", value = "identity",
-            description = labels.UI_TAB_IDENTITY_REVIEW_HELP or "Review character relationships." },
-          { text = labels.UI_TAB_REVISION_HISTORY or "Revision History", value = "history",
-            description = labels.UI_TAB_REVISION_HISTORY_HELP or "Browse season revisions." },
-        }, function(value)
-          if value ~= self.seasonalRosterPage then
-            self.seasonalRosterPage = value
-            self:Refresh()
-          end
-        end, tabs, category)
-        if not categoryTabs then
-          Dibs.AceGUI.AddLabel(shell, tabs, labels.SEASONAL_ROSTER_UNAVAILABLE or "Seasonal roster unavailable.", true)
-          return
-        end
-        self.seasonalRosterTabs = categoryTabs
-        tabs = Dibs.AceGUI.AddScrollableList(shell, categoryTabs, 680, 220) or categoryTabs
-        self._officerRouteScroll = tabs
-        Dibs.AceGUI.KeepScrollPosition(tabs, self,
-          "seasonalRoster|" .. tostring(selected.seasonId) .. "|" .. category)
-        if category == "operations" then
-        Dibs.OfficerUI.RenderSeasonOverview(shell, tabs, self, selected)
-        if not (selected.raidRules or ""):match("%S") and not lifecycle.readOnly then
-          Dibs.AceGUI.AddLabel(shell, tabs, labels.SEASONAL_ROSTER_RULES_MISSING, true)
-        end
-        if not lifecycle.readOnly and lifecycle.seasonStatus ~= "COMPLETED" then
-          self.seasonalRosterStateButton = Dibs.AceGUI.AddButton(shell, tabs, nextState == "OPEN"
-            and (labels.SEASONAL_ROSTER_OPEN or "Open registration")
-            or (labels.SEASONAL_ROSTER_CLOSE or "Close registration"), function()
-          if lifecycle.seasonStatus == "DRAFT" then
-            local config = self.seasonConfig and self.seasonConfig.id == selected.seasonId and self.seasonConfig
-              or { categories = table.concat(selected.categories or {}, ", "), raidDifficulties = selected.raidDifficulties }
-            local choices = seasonRegistrationSelection(config)
-            local saved = table.concat(selected.categories or {}, ", ")
-            if #choices == 0 or saved ~= table.concat(choices, ", ")
-              or saved ~= table.concat(selected.raidDifficulties or {}, ", ") then
-              self.seasonalRosterMessage = labels.SEASONAL_ROSTER_SAVE_CATEGORIES_FIRST
-              self:Refresh()
-              return
-            end
-          end
-          local result = Dibs.SeasonalRoster.SetRegistrationState(selected.seasonId, nextState,
-            selected.revision, Dibs.NewId("seasonal-state"), self.seasonalRosterChangeReason or "Officer registration update")
-          self.seasonalRosterMessage = result.ok and (labels.SEASONAL_ROSTER_STATE_SAVED or "Registration state updated.")
-            or (labels.SEASONAL_ROSTER_SAVE_FAILED or "Change rejected: ") .. Dibs.OfficerUI.SeasonalText(result.code)
-          self:Refresh()
-          end, 180)
-        end
-        if persistedLifecycle == "ACTIVE" then
-          local completeToken = selected.seasonId .. ":" .. tostring(selected.revision)
-          self.seasonalRosterCompleteButton = Dibs.AceGUI.AddButton(shell, tabs,
-            self.seasonalRosterCompleteConfirm == completeToken and labels.SEASONAL_ROSTER_COMPLETE_CONFIRMED
-              or labels.SEASONAL_ROSTER_COMPLETE or "End season", function()
-              if self.seasonalRosterCompleteConfirm ~= completeToken then
-                self.seasonalRosterCompleteConfirm = completeToken
-                self.seasonalRosterMessage = labels.SEASONAL_ROSTER_CONFIRM_COMPLETE
-                self:Refresh()
-                return
-              end
-              self.seasonalRosterCompleteConfirm = nil
-              local result = Dibs.SeasonalRoster.CompleteSeason(selected.seasonId, selected.revision,
-                Dibs.NewId("seasonal-complete"), self.seasonalRosterChangeReason or "", nil)
-              self.seasonalRosterMessage = result.ok and (labels.SEASONAL_ROSTER_COMPLETED or "Season ended.")
-                or (labels.SEASONAL_ROSTER_SAVE_FAILED or "Season was not ended: ") .. Dibs.OfficerUI.SeasonalText(result.code)
-              self:Refresh()
-            end, 150)
-        end
-        if persistedLifecycle == "COMPLETED" and lifecycle.seasonStatus == "ARCHIVED" then
-          local archiveToken = selected.seasonId .. ":" .. tostring(selected.revision)
-          Dibs.AceGUI.AddButton(shell, tabs, self.seasonalRosterArchiveConfirm == archiveToken
-            and labels.SEASONAL_ROSTER_CONFIRM_ARCHIVE or labels.SEASONAL_ROSTER_ARCHIVE, function()
-            if self.seasonalRosterArchiveConfirm ~= archiveToken then
-              self.seasonalRosterArchiveConfirm = archiveToken
-              self.seasonalRosterMessage = labels.SEASONAL_ROSTER_ARCHIVE_HELP; self:Refresh(); return
-            end
-            self.seasonalRosterArchiveConfirm = nil
-            local result = Dibs.SeasonalRoster.ArchiveSeason(selected.seasonId, selected.revision,
-              Dibs.NewId("season-archive"), self.seasonalRosterChangeReason or "")
-            self.seasonalRosterMessage = result.ok and labels.SEASONAL_ROSTER_ARCHIVED
-              or Dibs.OfficerUI.SeasonalText(result.code)
-            self:Refresh()
-          end, 220)
-        end
-        if selected.registrationState == "CLOSED" and (lifecycle.seasonStatus == "REVIEW"
-          or lifecycle.seasonStatus == "READY") then
-          Dibs.AceGUI.AddHeader(shell, tabs, labels.SEASONAL_ROSTER_ACTIVATION_PREVIEW or "Activation preview")
-          Dibs.AceGUI.AddLabel(shell, tabs,
-            labels.SEASONAL_ROSTER_ALLOCATION_PUBLISH_HELP
-              or "Rank Rules are local working values until published here. Activation uses the published season snapshot shared through guild sync.", true)
-          local allocationPublishReason = Dibs.AceGUI.AddEditBox(shell, tabs,
-            labels.SEASONAL_ROSTER_ALLOCATION_PUBLISH_REASON or "Reason for publishing rank allocations",
-            function(value) self.seasonalRosterAllocationPublishReason = value or "" end, 400)
-          routeFns.setControlText(allocationPublishReason, self.seasonalRosterAllocationPublishReason or "")
-          Dibs.AceGUI.AddButton(shell, tabs,
-            labels.SEASONAL_ROSTER_ALLOCATION_PUBLISH or "Publish this season's rank allocations", function()
-              local result = Dibs.SeasonalRoster.PublishRankAllocations(selected.seasonId, selected.revision,
-                Dibs.NewId("season-allocations"), self.seasonalRosterAllocationPublishReason or "", nil)
-              self.seasonalRosterMessage = result.ok
-                and (labels.SEASONAL_ROSTER_ALLOCATION_PUBLISHED or "Season rank allocations published.")
-                or (labels.SEASONAL_ROSTER_SAVE_FAILED or "Change rejected: ") .. Dibs.OfficerUI.SeasonalText(result.code)
-              self.seasonalRosterActivationPreview = nil
-              self.seasonalRosterActivationPreviewSeasonId = nil
-              self:Refresh()
-            end, 320)
-          Dibs.AceGUI.AddButton(shell, tabs, labels.SEASONAL_ROSTER_ACTIVATION_PREVIEW or "Preview season activation", function()
-            local preview, previewReason = Dibs.SeasonalRoster.PreviewActivation(selected.seasonId)
-            self.seasonalRosterActivationPreviewSeasonId = selected.seasonId
-            self.seasonalRosterActivationPreviewRevision = selected.revision
-            self.seasonalRosterActivationPreview = preview
-            self.seasonalRosterActivationPreviewReason = previewReason
-            self.seasonActivateConfirmed, self.seasonActivateToken = false, nil
-            self:Refresh()
-          end, 260)
-          local preview = self.seasonalRosterActivationPreview
-          if self.seasonalRosterActivationPreviewSeasonId == selected.seasonId
-            and self.seasonalRosterActivationPreviewRevision == selected.revision and preview then
-            if preview.ready then
-              Dibs.AceGUI.AddLabel(shell, tabs, string.format(
-                labels.SEASONAL_ROSTER_ACTIVATION_READY or "Preview ready: %d unique Main players, %d starting Dibs. This is not activated.",
-                preview.participantCount, preview.totalAllocation), true)
-              Dibs.OfficerUI.RenderSeasonCommit(shell, tabs, self, selected, preview, false)
-            else
-              Dibs.AceGUI.AddLabel(shell, tabs, string.format(
-                labels.SEASONAL_ROSTER_ACTIVATION_BLOCKED or "Activation preview has %d blocker(s). This is not activated.",
-                #preview.blockers), true)
-              local blockerLimit = math.min(30, #preview.blockers)
-              local activationBlockerLabels = {
-                PERSON_BALANCE_RECONCILIATION_REQUIRED = "SEASONAL_ROSTER_BLOCK_PERSON_BALANCE_RECONCILIATION",
-                PERSON_BALANCE_RESERVATIONS_PENDING = "SEASONAL_ROSTER_BLOCK_PERSON_BALANCE_RESERVATIONS",
-                PERSON_BALANCE_SYNC_UNAVAILABLE = "SEASONAL_ROSTER_BLOCK_PERSON_BALANCE_UNAVAILABLE",
-                RANK_ALLOCATION_NOT_PUBLISHED = "SEASONAL_ROSTER_BLOCK_ALLOCATION_NOT_PUBLISHED",
-                RANK_ALLOCATION_SNAPSHOT_INVALID = "SEASONAL_ROSTER_BLOCK_ALLOCATION_INVALID",
-              }
-              for index = 1, blockerLimit do
-                local blocker = preview.blockers[index]
-                local messageKey = activationBlockerLabels[blocker.code]
-                local message = messageKey and labels[messageKey] or Dibs.OfficerUI.SeasonalText(blocker.code)
-                Dibs.AceGUI.AddLabel(shell, tabs, tostring(message)
-                  .. (blocker.character and (" — " .. blocker.character) or ""), true)
-              end
-              if #preview.blockers > blockerLimit then
-                Dibs.AceGUI.AddLabel(shell, tabs, string.format(labels.SEASONAL_ROSTER_PREVIEW_MORE or "…and %d more",
-                  #preview.blockers - blockerLimit), true)
-              end
-            end
-            if #preview.rows > 0 then
-              local allocationRows = {}
-              local previewPage = math.max(1, math.min(self.seasonalRosterActivationPage or 1, math.max(1, math.ceil(#preview.rows / 20))))
-              for index = (previewPage - 1) * 20 + 1, math.min(previewPage * 20, #preview.rows) do
-                local row = preview.rows[index]
-                allocationRows[#allocationRows + 1] = { row.character, row.categoryId,
-                  row.rankName or row.allocationSource, tostring(row.allocation) }
-              end
-              Dibs.AceGUI.AddHeader(shell, tabs, labels.SEASONAL_ROSTER_ACTIVATION_ROWS or "Activation allocation preview")
-              Dibs.AceGUI.AddTable(shell, tabs, {
-                { title = "Main", width = 180 }, { title = "Season category", width = 140 },
-                { title = "Allocation source", width = 180 }, { title = "Starting Dibs", width = 100 },
-              }, allocationRows, math.min(240, math.max(72, #allocationRows * 22)), nil,
-                { fluidColumns = true, widthHint = 680, shrinkToFit = true })
-              local pager = Dibs.AceGUI.AddPaginationFooter(shell,
-                { footer = Dibs.AceGUI.AddInlineGroup(shell, tabs) }, { showPageSize = false,
-                onPrevious = function() self.seasonalRosterActivationPage = previewPage - 1; self:Refresh() end,
-                onNext = function() self.seasonalRosterActivationPage = previewPage + 1; self:Refresh() end })
-              if pager then pager.UpdateState(previewPage, #preview.rows, 20) end
-            end
-            if #preview.excluded > 0 then
-              Dibs.AceGUI.AddHeader(shell, tabs, labels.SEASONAL_ROSTER_ACTIVATION_EXCLUDED or "Not included in starting allocation")
-              local excludedLimit = math.min(50, #preview.excluded)
-              for index = 1, excludedLimit do
-                local excluded = preview.excluded[index]
-                Dibs.AceGUI.AddLabel(shell, tabs, excluded.character .. " — " .. Dibs.OfficerUI.SeasonalText(excluded.reason), true)
-              end
-              if #preview.excluded > excludedLimit then
-                Dibs.AceGUI.AddLabel(shell, tabs, string.format(labels.SEASONAL_ROSTER_PREVIEW_MORE or "…and %d more",
-                  #preview.excluded - excludedLimit), true)
-              end
-            end
-          elseif self.seasonalRosterActivationPreviewReason then
-            Dibs.AceGUI.AddLabel(shell, tabs, tostring(self.seasonalRosterActivationPreviewReason), true)
-          end
-        end
-        if lifecycle.seasonStatus == "ACTIVE" then
-          Dibs.OfficerUI.RenderSeasonReconciliation(shell, tabs, self, selected)
-        end
-        end
-        if category == "configuration" then
-        Dibs.OfficerUI.RenderSeasonConfiguration(shell, tabs, self, selected, seasons)
-        if not lifecycle.readOnly and lifecycle.seasonStatus ~= "COMPLETED" and lifecycle.seasonStatus ~= "DRAFT" then
-          Dibs.OfficerUI.RenderSeasonPublishedPolicy(shell, tabs, self, selected)
-        elseif lifecycle.seasonStatus ~= "DRAFT" then
-          Dibs.AceGUI.AddRichTextViewer(shell, tabs, labels.SEASONAL_ROSTER_RULES or "Season raid rules",
-            selected.raidRules or "", 680, 160, 8000)
-          Dibs.AceGUI.AddRichTextViewer(shell, tabs, labels.SEASONAL_ROSTER_CORE_POLICY or "Guild promotion criteria",
-            selected.promotionPolicy or "", 680, 100, 4000)
-        end
-        if not lifecycle.readOnly and lifecycle.seasonStatus ~= "COMPLETED" and lifecycle.seasonStatus ~= "DRAFT" then
-          self.seasonalRosterCatalogSections = self.seasonalRosterCatalogSections or {}
-          local catalogParent = Dibs.OfficerUI.RenderSeasonDisclosure(shell, tabs, self,
-            self.seasonalRosterCatalogSections, "catalog", labels.SEASONAL_ROSTER_TECHNICAL_CATALOG,
-            labels.SEASONAL_ROSTER_TECHNICAL_CATALOG_HELP)
-          if catalogParent then
-          Dibs.OfficerUI.RenderSeasonCategoryCatalog(shell, catalogParent, self, selected)
-          end
-        end
-        end
-        if category == "identity" then
-          Dibs.OfficerUI.RenderSeasonIdentity(shell, tabs, self, selected)
-        end
-
-        if category == "roster" then
-        local rows, rowsReason = Dibs.SeasonalRoster.GetOfficerEnrollments(selected.seasonId)
-        if not rows then
-          Dibs.AceGUI.AddLabel(shell, tabs, tostring(rowsReason), true)
-        else
-          local classNames, classIds = Dibs.SeasonalRosterUI.GetClasses()
-          local rosterClasses = {}
-          local rosterSnapshot = Dibs.Identity and Dibs.Identity.GetRosterSnapshot
-            and Dibs.Identity.GetRosterSnapshot() or {}
-          for _, member in ipairs(type(rosterSnapshot) == "table" and rosterSnapshot or {}) do
-            if type(member) == "table" and type(member.memberKey) == "string" then
-              rosterClasses[member.memberKey] = {
-                className = member.className, classFileName = member.classFileName,
-              }
-            end
-          end
-          local classFileNames, specNamesByClass = {}, {}
-          local function enrollmentClassFileName(row)
-            local classFileName = type(row.classFileName) == "string" and string.upper(row.classFileName) or nil
-            if classFileName then return classFileName end
-            local identity = Dibs.Identity
-            local characterKey = identity and identity.CanonicalMemberKey
-              and identity.CanonicalMemberKey(row.character)
-            local rosterClass = characterKey and rosterClasses[characterKey]
-            return rosterClass and type(rosterClass.classFileName) == "string"
-              and string.upper(rosterClass.classFileName) or nil
-          end
-          local function specializationName(classFileName, value)
-            if value == nil or value == "" then return "—" end
-            local classId = classFileName and classIds[classFileName]
-            if not classId then return tostring(value) end
-            if not specNamesByClass[classFileName] then
-              specNamesByClass[classFileName] = Dibs.SeasonalRosterUI.GetSpecializations(classId)
-            end
-            return specNamesByClass[classFileName][tostring(value)] or tostring(value)
-          end
-          local function requestedPathName(requestedPath, categoryId)
-            if requestedPath == "STANDARD" then
-              return labels.SEASONAL_ROSTER_PATH_STANDARD or "Raider"
-            elseif requestedPath == "CORE_PROGRESSION" then
-              if categoryId == "HEROIC" then
-                return labels.SEASONAL_ROSTER_PATH_HEROIC_LEGACY or "Progression (existing request)"
-              end
-              if categoryId == "MYTHIC" then
-                return labels.SEASONAL_ROSTER_PATH_CORE_MYTHIC or "Core Raider (request)"
-              end
-              return labels.SEASONAL_ROSTER_PATH_CORE or "Progression"
-            elseif requestedPath == "CASUAL" then
-              return labels.SEASONAL_ROSTER_PATH_CASUAL or "Casual"
-            end
-            return tostring(requestedPath or "—")
-          end
-          local display = {}
-          local enrollmentChoices = {}
-          for _, row in ipairs(rows) do
-            local classFileName = enrollmentClassFileName(row)
-            local characterKey = Dibs.Identity and Dibs.Identity.CanonicalMemberKey
-              and Dibs.Identity.CanonicalMemberKey(row.character)
-            local rosterClass = characterKey and rosterClasses[characterKey]
-            local className = classFileName and classNames[classFileName]
-              or rosterClass and rosterClass.className
-              or row.className or labels.SEASONAL_ROSTER_UNKNOWN or "Unknown"
-            local pathName = requestedPathName(row.requestedPath, row.categoryId)
-            classFileNames[row.enrollmentId] = classFileName
-            enrollmentChoices[row.enrollmentId] = string.format("%s — %s — %s — %s — %s",
-              tostring(row.character or "—"), tostring(className),
-              tostring(row.categoryId or "—"), pathName, tostring(row.status or "—"))
-            display[#display + 1] = { row.character, className,
-              pathName, row.categoryId,
-              specializationName(classFileName, row.primarySpec),
-              specializationName(classFileName, row.secondarySpec),
-              table.concat(row.roles or {}, ", "), row.status }
-          end
-          local rosterPage = math.max(1, math.min(self.seasonalRosterOfficerPage or 1, math.max(1, math.ceil(#display / 20))))
-          local visibleRows = {}
-          for index = (rosterPage - 1) * 20 + 1, math.min(rosterPage * 20, #display) do visibleRows[#visibleRows + 1] = display[index] end
-          Dibs.AceGUI.AddTable(shell, tabs, {
-            { title = labels.SEASONAL_ROSTER_CHARACTER, width = 170, minWidth = 100, weight = 3 },
-            { title = labels.SEASONAL_ROSTER_CLASS, width = 80, minWidth = 60, weight = 1 },
-            { title = labels.SEASONAL_ROSTER_REQUESTED_PATH, width = 135, minWidth = 90, weight = 2 },
-            { title = labels.SEASONAL_ROSTER_CATEGORY, width = 105, minWidth = 75, weight = 1 },
-            { title = labels.SEASONAL_ROSTER_PRIMARY_SPEC, width = 110, minWidth = 75, weight = 1 },
-            { title = labels.SEASONAL_ROSTER_SECONDARY_SPEC, width = 110, minWidth = 75, weight = 1 },
-            { title = labels.SEASONAL_ROSTER_ROLES, width = 110, minWidth = 70, weight = 1 },
-            { title = labels.SEASONAL_ROSTER_ENROLLMENT_STATUS, width = 95, minWidth = 70, weight = 1 },
-          }, visibleRows, math.min(400, math.max(90, #visibleRows * 24)), nil, {
-            fluidColumns = true, widthHint = 700, shrinkToFit = true,
-            emptyText = labels.SEASONAL_ROSTER_EMPTY or "No players are enrolled for this season yet.",
-          })
-          local pager = Dibs.AceGUI.AddPaginationFooter(shell,
-            { footer = Dibs.AceGUI.AddInlineGroup(shell, tabs) }, { showPageSize = false,
-            onPrevious = function() self.seasonalRosterOfficerPage = rosterPage - 1; self:Refresh() end,
-            onNext = function() self.seasonalRosterOfficerPage = rosterPage + 1; self:Refresh() end })
-          if pager then pager.UpdateState(rosterPage, #display, 20) end
-          if #rows > 0 and not lifecycle.readOnly and lifecycle.seasonStatus ~= "COMPLETED" then
-            local selectedRow
-            for _, row in ipairs(rows) do
-              if row.enrollmentId == self.seasonalRosterEditEnrollmentId then selectedRow = row; break end
-            end
-            if not selectedRow then selectedRow = rows[1] end
-            self.seasonalRosterEditEnrollmentId = selectedRow.enrollmentId
-            local selectedEnrollment = Dibs.AceGUI.AddDropdown(shell, tabs,
-              labels.SEASONAL_ROSTER_EDIT_ENROLLMENT or "Select enrollment to manage", enrollmentChoices,
-              function(value)
-                self.seasonalRosterEditEnrollmentId = value
-                self.seasonalRosterEditLoadedId = nil
-                self:Refresh()
-              end, 420)
-            Dibs.AceGUI.SetValue(selectedEnrollment, selectedRow.enrollmentId)
-            if self.seasonalRosterEditLoadedId ~= selectedRow.enrollmentId
-              or self.seasonalRosterEditLoadedRevision ~= selectedRow.revision then
-              self.seasonalRosterEditLoadedId, self.seasonalRosterEditLoadedRevision = selectedRow.enrollmentId, selectedRow.revision
-              self.seasonalRosterEditCategory = selectedRow.categoryId
-              self.seasonalRosterEditRequestedPath = selectedRow.requestedPath or "STANDARD"
-              self.seasonalRosterEditClassFileName = classFileNames[selectedRow.enrollmentId]
-              self.seasonalRosterEditPrimarySpec = selectedRow.primarySpec
-              self.seasonalRosterEditSecondarySpec = selectedRow.secondarySpec or ""
-              self.seasonalRosterEditRoles = table.concat(selectedRow.roles or {}, ", ")
-              self.seasonalRosterEditStatus = selectedRow.status
-              self.seasonalRosterEditClassChanged = false
-              self.seasonalRosterHeroicPathNotice = nil
-            end
-            local categories = {}
-            for _, category in ipairs(selected.categories or {}) do categories[category] = category end
-            local editCategory = Dibs.AceGUI.AddDropdown(shell, tabs,
-              labels.SEASONAL_ROSTER_CATEGORY or "Roster category", categories,
-              function(value)
-                if value == "HEROIC" and value ~= self.seasonalRosterEditCategory
-                  and self.seasonalRosterEditRequestedPath == "CORE_PROGRESSION" then
-                  self.seasonalRosterEditRequestedPath = "STANDARD"
-                  self.seasonalRosterHeroicPathNotice = true
-                elseif value ~= "HEROIC" then
-                  self.seasonalRosterHeroicPathNotice = nil
-                end
-                self.seasonalRosterEditCategory = value
-                self:Refresh()
-              end, 240)
-            Dibs.AceGUI.SetValue(editCategory, self.seasonalRosterEditCategory)
-            local classOptions = {
-              __NONE__ = labels.SEASONAL_ROSTER_SELECT_CLASS or "Select a class",
-            }
-            for classFileName, className in pairs(classNames) do classOptions[classFileName] = className end
-            local editClass = Dibs.AceGUI.AddDropdown(shell, tabs,
-              labels.SEASONAL_ROSTER_CLASS or "Class", classOptions, function(value)
-                self.seasonalRosterEditClassFileName = value == "__NONE__" and nil or value
-                self.seasonalRosterEditPrimarySpec = ""
-                self.seasonalRosterEditSecondarySpec = ""
-                self.seasonalRosterEditClassChanged = true
-                self:Refresh()
-              end, 240)
-            Dibs.AceGUI.SetValue(editClass, self.seasonalRosterEditClassFileName or "__NONE__")
-            if self.seasonalRosterEditClassChanged then
-              Dibs.AceGUI.AddLabel(shell, tabs, labels.SEASONAL_ROSTER_SPEC_CHOICES_CHANGED
-                or "Class changes cleared the current specialization choices.", true)
-            end
-            local pathOptions = {
-              STANDARD = requestedPathName("STANDARD", selectedRow.categoryId),
-              CASUAL = requestedPathName("CASUAL", selectedRow.categoryId),
-            }
-            if self.seasonalRosterEditCategory ~= "HEROIC"
-              or (selectedRow.categoryId == "HEROIC" and selectedRow.requestedPath == "CORE_PROGRESSION") then
-              pathOptions.CORE_PROGRESSION = requestedPathName("CORE_PROGRESSION", self.seasonalRosterEditCategory)
-            end
-            local editPath = Dibs.AceGUI.AddDropdown(shell, tabs,
-              labels.SEASONAL_ROSTER_REQUESTED_PATH or "Requested raid path", pathOptions,
-              function(value)
-                self.seasonalRosterEditRequestedPath = value
-                self.seasonalRosterHeroicPathNotice = nil
-              end, 300)
-            Dibs.AceGUI.SetValue(editPath, self.seasonalRosterEditRequestedPath or "STANDARD")
-            if self.seasonalRosterHeroicPathNotice then
-              Dibs.AceGUI.AddLabel(shell, tabs, labels.SEASONAL_ROSTER_HEROIC_PATH_RESET
-                or "Progression is not offered for Heroic; the unsaved request was changed to the standard path.", true)
-            end
-            local classId = classIds[self.seasonalRosterEditClassFileName]
-            local specializationValues = Dibs.SeasonalRosterUI.GetSpecializations(classId)
-            local primaryOptions = {
-              __NONE__ = labels.SEASONAL_ROSTER_SELECT_PRIMARY_SPEC or "Select a primary specialization",
-            }
-            local secondaryOptions = {
-              __NONE__ = labels.SEASONAL_ROSTER_NO_SECONDARY_SPEC or "No secondary specialization",
-            }
-            for specId, specName in pairs(specializationValues) do
-              primaryOptions[specId], secondaryOptions[specId] = specName, specName
-            end
-            local function retainUnavailableSpec(options, value)
-              if type(value) == "string" and value ~= "" and options[value] == nil then
-                options[value] = (labels.SEASONAL_ROSTER_SPEC_UNAVAILABLE or "Unrecognized specialization (%s)")
-                  :format(value)
-              end
-            end
-            retainUnavailableSpec(primaryOptions, self.seasonalRosterEditPrimarySpec)
-            retainUnavailableSpec(secondaryOptions, self.seasonalRosterEditSecondarySpec)
-            local editPrimary = Dibs.AceGUI.AddDropdown(shell, tabs,
-              labels.SEASONAL_ROSTER_PRIMARY_SPEC or "Primary specialization", primaryOptions, function(value)
-                self.seasonalRosterEditPrimarySpec = value == "__NONE__" and "" or value
-              end, 260)
-            Dibs.AceGUI.SetValue(editPrimary, self.seasonalRosterEditPrimarySpec or "__NONE__")
-            local editSecondary = Dibs.AceGUI.AddDropdown(shell, tabs,
-              labels.SEASONAL_ROSTER_SECONDARY_SPEC or "Secondary specialization", secondaryOptions, function(value)
-                self.seasonalRosterEditSecondarySpec = value == "__NONE__" and "" or value
-              end, 260)
-            Dibs.AceGUI.SetValue(editSecondary, self.seasonalRosterEditSecondarySpec or "__NONE__")
-            local editRoles = Dibs.AceGUI.AddEditBox(shell, tabs,
-              labels.SEASONAL_ROSTER_ROLES or "Roles (TANK, HEALER, DAMAGER)", function(value)
-                self.seasonalRosterEditRoles = value or ""
-              end, 300)
-            routeFns.setControlText(editRoles, self.seasonalRosterEditRoles)
-            local statusOptions = {
-              PENDING_REVIEW = labels.SEASONAL_ROSTER_PENDING_REVIEW or "Pending review",
-              ACTIVE = labels.SEASONAL_ROSTER_APPROVED or "Approved",
-              REJECTED = labels.SEASONAL_ROSTER_REJECTED or "Rejected",
-              WITHDRAWN = labels.SEASONAL_ROSTER_WITHDRAWN or "Withdrawn",
-              REMOVED = labels.SEASONAL_ROSTER_REMOVED or "Removed",
-            }
-            local editStatus = Dibs.AceGUI.AddDropdown(shell, tabs,
-              labels.SEASONAL_ROSTER_ENROLLMENT_STATUS or "Enrollment status", statusOptions,
-              function(value) self.seasonalRosterEditStatus = value end, 240)
-            Dibs.AceGUI.SetValue(editStatus, self.seasonalRosterEditStatus)
-            local correctionReason = Dibs.AceGUI.AddEditBox(shell, tabs,
-              labels.SEASONAL_ROSTER_ADMIN_REASON or "Required reason for this correction", function(value)
-                self.seasonalRosterAdminReason = value or ""
-              end, 420)
-            routeFns.setControlText(correctionReason, self.seasonalRosterAdminReason or "")
-            self.seasonalRosterCorrectButton = Dibs.AceGUI.AddButton(shell, tabs,
-              labels.SEASONAL_ROSTER_SAVE_CORRECTION or "Save roster correction", function()
-                local roles = {}
-                for role in tostring(self.seasonalRosterEditRoles or ""):gmatch("[^,]+") do
-                  role = role:match("^%s*(.-)%s*$")
-                  if role ~= "" then roles[#roles + 1] = string.upper(role) end
-                end
-                local result = Dibs.SeasonalRoster.AdminUpdateEnrollment(selected.seasonId,
-                  selectedRow.enrollmentId, { categoryId = self.seasonalRosterEditCategory,
-                    requestedPath = self.seasonalRosterEditRequestedPath,
-                    classFileName = self.seasonalRosterEditClassFileName,
-                    primarySpec = self.seasonalRosterEditPrimarySpec,
-                    secondarySpec = self.seasonalRosterEditSecondarySpec ~= "" and self.seasonalRosterEditSecondarySpec or nil,
-                    keepSecondarySpec = false,
-                    roles = roles, status = self.seasonalRosterEditStatus }, selectedRow.revision,
-                  self.seasonalRosterAdminReason or "", Dibs.NewId("seasonal-admin-edit"))
-                self.seasonalRosterMessage = result.ok
-                  and (labels.SEASONAL_ROSTER_CORRECTION_SAVED or "Roster correction saved.")
-                  or (labels.SEASONAL_ROSTER_SAVE_FAILED or "Correction rejected: ") .. Dibs.OfficerUI.SeasonalText(result.code)
-                self.seasonalRosterEditLoadedId = nil
-                self:Refresh()
-              end, 190)
-          end
-        end
-        end
-        if category == "history" then
-        local historyParent = tabs
-        local access = Dibs.Wizard.GetNavigationAccess(nil, routeDB)
-        if hasSeasonWorkspace(routeDB, access) then
-          Dibs.AceGUI.AddLabel(shell, historyParent, labels.UI_LEGACY_SEASON_HELP, true)
-          for _, entry in ipairs({
-            { route = "seasons", label = labels.UI_LEGACY_SEASONS },
-            { route = "ranks", label = labels.UI_LEGACY_RANKS },
-          }) do
-            if officerRouteVisible(entry.route, routeDB) then
-              Dibs.AceGUI.AddButton(shell, historyParent, entry.label, function()
-                self:ActivateRoute(entry.route)
-              end, 260)
-            end
-          end
-        end
-        Dibs.AceGUI.AddHeader(shell, historyParent, labels.SEASONAL_ROSTER_REVISION_HISTORY or "Season revision history")
-        local revisionHistory, historyReason = Dibs.SeasonalRoster.GetSeasonRevisionHistory(selected.seasonId, 10)
-        if not revisionHistory then
-          Dibs.AceGUI.AddLabel(shell, historyParent, tostring(historyReason), true)
-        elseif #revisionHistory == 0 then
-          Dibs.AceGUI.AddLabel(shell, historyParent, labels.SEASONAL_ROSTER_NO_REVISION_HISTORY or "No season revisions yet.", true)
-        else
-          local historyRows = {}
-          for _, revision in ipairs(revisionHistory) do
-            historyRows[#historyRows + 1] = {
-              tostring(revision.revision), tostring(revision.action), tostring(revision.reason),
-              tostring(revision.updatedBy), routeFns.formatHistoryDate(revision.updatedAt),
-              "rules " .. tostring(revision.rulesRevision), tostring(revision.lifecycleState),
-            }
-          end
-          Dibs.AceGUI.AddTable(shell, historyParent, {
-            { title = "Revision", width = 65 }, { title = "Action", width = 145 },
-            { title = "Reason", width = 220 }, { title = "Officer", width = 130 },
-            { title = "Updated", width = 120 }, { title = "Rules", width = 75 },
-            { title = "Lifecycle", width = 115 },
-          }, historyRows, math.min(240, math.max(72, #historyRows * 22)), nil, {
-            fluidColumns = true, widthHint = 700, shrinkToFit = true,
-            onRowClick = function(row)
-              self.seasonRevisionSelected = tonumber(row and row[1])
-              self.seasonRevisionSelectedSeasonId = selected.seasonId
-              self:Refresh()
-            end,
-          })
-          Dibs.OfficerUI.RenderSeasonRevisionDetail(shell, historyParent, self, selected)
-        end
-        end
-      else
-        Dibs.AceGUI.AddLabel(shell, tabs, labels.SEASONAL_ROSTER_NO_SEASONS or "No raid seasons have been configured yet.", true)
-        if self.seasonalRosterMessage then Dibs.AceGUI.AddLabel(shell, tabs, self.seasonalRosterMessage, true) end
-      end
-      return
-    end
+    if self.activeTab == "seasonalRoster" then renderSeasonalRosterRoute(self, routeFns, routeDB, tabs, seasons, current, status) return end
     if (self.activeTab == "ranks" or self.activeTab == "seasons")
       and hasSeasonWorkspace(routeDB, Dibs.Wizard.GetNavigationAccess(nil, routeDB)) then
       local labels = Dibs.L or {}
@@ -8444,1089 +11952,18 @@ local function createAceWindow(initialRoute, deferInitialRender)
       simpleHandler(tabs, shell, self, routeContext)
       return
     end
-    if self.activeTab == "developer" then
-      if Dibs.DeveloperUI and Dibs.DeveloperUI.GetProjection then
-        local projection = Dibs.DeveloperUI.GetProjection()
-        if projection.visible then
-          self.developerSandboxButton = Dibs.AceGUI.AddButton(shell, tabs, projection.active and "Refresh developer sandbox" or "Open developer sandbox", function()
-            local sandbox = Dibs.DeveloperSandbox
-            local ok, reason = true, nil
-            if sandbox and not sandbox.IsActive() then
-              ok, reason = sandbox.EnterSandbox({ clone = true })
-            elseif sandbox and sandbox.RefreshSandbox then
-              ok, reason = sandbox.RefreshSandbox()
-            end
-            if not ok then
-              self:SetStatus("Unable to activate developer sandbox: " .. tostring(reason or "unknown error"))
-            end
-            self:Refresh()
-          end, 210)
-          if Dibs.Midnight and Dibs.Midnight.AddSandboxBanner then
-            Dibs.Midnight.AddSandboxBanner(shell, tabs, projection)
-          end
-          Dibs.AceGUI.AddLabel(shell, tabs, "Provider: " .. tostring(projection.provider) .. " | Role: " .. tostring(projection.role or "none")
-            .. " | Coordinator: " .. tostring(projection.coordinatorState), true)
-        else
-          Dibs.AceGUI.AddLabel(shell, tabs, "Developer Mode required.", true)
-        end
-      end
-      return
-    end
-    if self.activeTab == "diagnostics" then
-      local healthText = Dibs.L or {}
-      local healthEvaluateStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin(false)
-      local health = Dibs.HealthUI and Dibs.HealthUI.Evaluate
-        and Dibs.HealthUI.Evaluate({ db = routeDB }) or nil
-      if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
-        Dibs.UIRenderStats.Record("Officer data", "diagnostics-health-evaluate", healthEvaluateStartedAt)
-      end
-      Dibs.AceGUI.AddHeading(shell, tabs, healthText.HEALTH_DASHBOARD_TITLE or "Data health",
-        healthText.HEALTH_DASHBOARD_INTRO or "Bounded operational health for the current guild and client.")
-      local diagnosticActions = Dibs.AceGUI.AddInlineGroup(shell, tabs)
-      Dibs.AceGUI.AddButton(shell, diagnosticActions, healthText.DISPUTE_OPERATION_STATE_HISTORY_REPORT, function()
-        local report, reason = Dibs.OfficerUI.OpenHistoricalCorrectionReport(routeDB.activeLedgerId or "guild-primary")
-        if not report then self:SetStatus(tostring(reason)) end
-      end, 240)
-      if health and health.status ~= "DENIED" then
-        local healthSection = Dibs.AceGUI.AddSection(shell, tabs, "Current health",
-          "Current status for the Dibs services used by this character.")
-        local overallTone = health.status == "READY" and "success"
-          or (health.status == "BLOCKED" and "danger" or "warning")
-        Dibs.Midnight.AddStatusBadge(shell, healthSection, overallTone,
-          tostring(health.status))
-        Dibs.AceGUI.AddLabel(shell, healthSection, string.format(healthText.HEALTH_DASHBOARD_VERSION or "Addon version: %s | SavedVariables schema: %s",
-          tostring(health.version), tostring(health.schemaVersion or "unknown")), true)
-        Dibs.AceGUI.AddLabel(shell, healthSection, string.format(healthText.HEALTH_DASHBOARD_STATUS or "Overall status: %s | Blocking: %d | Warnings: %d",
-          tostring(health.status), tonumber(health.blockingCount) or 0, tonumber(health.warningCount) or 0), true)
-        local serviceSection = Dibs.AceGUI.AddSection(shell, tabs, "Service status",
-          "A quick view of the services used by the addon.")
-        local serviceNames = {
-          persistence = "SavedVariables",
-          readiness = "Raid readiness",
-          rclootcouncil = "RCLootCouncil",
-          sync = "Guild synchronization",
-          backup = "Local backup",
-        }
-        local function readableReason(reason)
-          if type(reason) == "table" then
-            local codes = {}
-            for key, enabled in pairs(reason) do
-              if type(key) == "number" then
-                codes[#codes + 1] = tostring(enabled)
-              elseif enabled then
-                codes[#codes + 1] = tostring(key)
-              end
-            end
-            table.sort(codes)
-            reason = table.concat(codes, ", ")
-          end
-          return tostring(reason or ""):gsub("_", " ")
-        end
-        local serviceRows = {}
-        for _, item in ipairs(health.checks or {}) do
-          local reason = readableReason(item.reason)
-          local detail = tostring(item.detail or "No additional details.")
-          if reason ~= "" then detail = reason .. "\n" .. detail end
-          serviceRows[#serviceRows + 1] = {
-            serviceNames[item.id] or tostring(item.id), tostring(item.state or "unavailable"):upper(), detail,
-          }
-        end
-        local metrics = Dibs.AceGUI.GetLayoutMetrics()
-        Dibs.AceGUI.AddTable(shell, serviceSection, {
-          { title = healthText.HEALTH_DASHBOARD_SERVICE or "Service", width = 170, minWidth = 135, weight = 1 },
-          { title = healthText.HEALTH_DASHBOARD_STATE or "State", width = 110, minWidth = 90, fixed = true, align = "CENTER" },
-          { title = healthText.HEALTH_DASHBOARD_DETAILS_COLUMN or "Details", width = 500, minWidth = 180, weight = 4, wrap = true },
-        }, serviceRows, nil, nil, {
-          noScrolling = true, fluidColumns = true, disableContextMenu = true,
-          widthHint = getOfficerContentWidth(frame, shell),
-          horizontalPadding = metrics.tableHorizontalPadding,
-          scrollbarReserve = 0, columnGap = metrics.tableColumnGap,
-          rowHeight = 48,
-          emptyText = healthText.HEALTH_DASHBOARD_NO_CHECKS or "No service checks are available.",
-        })
-        Dibs.AceGUI.AddButton(shell, diagnosticActions, self.showHealthTechnical
-          and (healthText.HEALTH_DASHBOARD_HIDE_DETAILS or "Hide technical health details")
-          or (healthText.HEALTH_DASHBOARD_DETAILS or "Show technical health details"), function()
-          self.showHealthTechnical = not self.showHealthTechnical
-          self:Refresh()
-        end, 240)
-        if self.showHealthTechnical then
-          local technical = Dibs.AceGUI.AddSection(shell, tabs, "Technical details",
-            "Detailed service state for troubleshooting.")
-          local technicalBody = Dibs.AceGUI.Create(shell, "SimpleGroup", technical) or technical
-          if technicalBody ~= technical then
-            if technicalBody.SetFullWidth then technicalBody:SetFullWidth(true) end
-            if technicalBody.SetLayout then technicalBody:SetLayout("List") end
-          end
-          Dibs.AceGUI.AddLabel(shell, technicalBody, "Persistence\n" .. tostring(health.persistence and health.persistence.state or "unknown"), true)
-          Dibs.AceGUI.AddLabel(shell, technicalBody, "Synchronization\n" .. tostring(health.sync and health.sync.state or "unknown"), true)
-          Dibs.AceGUI.AddLabel(shell, technicalBody, "RCLootCouncil\n" .. tostring(health.rclootcouncil and health.rclootcouncil.status or "unknown"), true)
-        end
-      else
-        Dibs.AceGUI.AddLabel(shell, tabs, healthText.HEALTH_DASHBOARD_NO_REPORT or "Health report unavailable.", true)
-      end
-      local reviewText = Dibs.L or {}
-      local anomalyScanStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin(false)
-      local findingScan = Dibs.HealthUI and Dibs.HealthUI.ScanAnomalies
-        and Dibs.HealthUI.ScanAnomalies() or { status = "UNAVAILABLE", anomalies = {}, count = 0, sources = {} }
-      if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
-        Dibs.UIRenderStats.Record("Officer data", "diagnostics-anomaly-scan", anomalyScanStartedAt)
-      end
-      Dibs.AceGUI.AddHeader(shell, tabs,
-        reviewText.HEALTH_REVIEW_TITLE or "Review findings",
-        reviewText.HEALTH_REVIEW_INTRO or "Read-only review of guild data findings and Great Vault items.")
-      if findingScan.status == "DENIED" then
-        Dibs.AceGUI.AddLabel(shell, tabs, reviewText.HEALTH_REVIEW_DENIED or "Administrative review is unavailable.", true)
-      else
-        local unavailableSource = false
-        for _, source in pairs(findingScan.sources or {}) do
-          if source.status ~= "AVAILABLE" then unavailableSource = true; break end
-        end
-        if unavailableSource or findingScan.status == "UNAVAILABLE" then
-          Dibs.AceGUI.AddLabel(shell, tabs,
-            reviewText.HEALTH_REVIEW_UNAVAILABLE or "Some review sources are unavailable; this is not a clean scan.", true)
-        end
-        local findingRows = {}
-        for _, finding in ipairs(findingScan.anomalies or {}) do
-          local categoryKey = "HEALTH_REVIEW_CATEGORY_" .. tostring(finding.category or "")
-          findingRows[#findingRows + 1] = {
-            reviewText[categoryKey] or tostring(finding.category or "Unknown"),
-            tostring(finding.status or "UNAVAILABLE"),
-            tostring(finding.detail or ""),
-            "",
-            findingId = finding.id,
-            nextAction = finding.action,
-          }
-        end
-        if #findingRows == 0 and findingScan.status == "HEALTHY" then
-          Dibs.AceGUI.AddLabel(shell, tabs,
-            reviewText.HEALTH_REVIEW_EMPTY or "No data findings need review.", true)
-        elseif #findingRows > 0 then
-          Dibs.AceGUI.AddTable(shell, tabs, {
-            { title = "Category", width = 190, minWidth = 145, weight = 1 },
-            { title = "Status", width = 120, minWidth = 96, fixed = true, align = "CENTER" },
-            { title = "Details", width = 460, minWidth = 180, weight = 3, wrap = true },
-            { title = reviewText.HEALTH_REVIEW_ACTION or "Action", width = 140, minWidth = 115, action = true,
-              actionLabels = { reviewText.HEALTH_REVIEW_PREVIEW or "Preview finding" } },
-          }, findingRows, nil, function(row)
-            return {
-              text = reviewText.HEALTH_REVIEW_PREVIEW or "Preview finding",
-              callback = function()
-                local preview = Dibs.HealthUI.BuildCorrectionPreview(row.findingId)
-                self.healthFindingPreview = preview
-                if preview.status ~= "PREVIEW" then
-                  self:SetStatus(reviewText.HEALTH_REVIEW_PREVIEW_FAILED or "Unable to preview this finding: "
-                    .. tostring(preview.reason or preview.status))
-                end
-                self:Refresh()
-              end,
-            }
-          end, {
-            fluidColumns = true, disableContextMenu = true,
-            widthHint = getOfficerContentWidth(frame, shell),
-            rowHeight = 48,
-          })
-        end
-        local preview = self.healthFindingPreview
-        if preview then
-          if preview.status == "PREVIEW" and preview.finding then
-            Dibs.AceGUI.AddHeader(shell, tabs,
-              reviewText.HEALTH_REVIEW_PREVIEW_TITLE or "Finding preview",
-              reviewText.HEALTH_REVIEW_PREVIEW_INTRO or "This preview does not change saved data.")
-            local categoryKey = "HEALTH_REVIEW_CATEGORY_" .. tostring(preview.finding.category or "")
-            Dibs.AceGUI.AddLabel(shell, tabs,
-              (reviewText[categoryKey] or tostring(preview.finding.category or "Unknown")) .. "\n"
-                .. tostring(preview.finding.detail or ""), true)
-            if preview.nextAction == "OPEN_VAULT_REVIEW" then
-              Dibs.AceGUI.AddButton(shell, diagnosticActions,
-                reviewText.HEALTH_REVIEW_OPEN_VAULT or "Open Vault review", function()
-                  if type(self.SelectTab) == "function" then self.SelectTab("vault") end
-                end, 190)
-            else
-              Dibs.AceGUI.AddLabel(shell, tabs,
-                reviewText.HEALTH_REVIEW_INVESTIGATE_ONLY or "No automatic correction is available; investigate or export the report.", true)
-            end
-          else
-            Dibs.AceGUI.AddLabel(shell, tabs,
-              reviewText.HEALTH_REVIEW_PREVIEW_FAILED or "Unable to preview this finding.", true)
-          end
-        end
-        Dibs.AceGUI.AddButton(shell, diagnosticActions,
-          reviewText.HEALTH_REVIEW_EXPORT or "Export health report", function()
-            local exported, reportOrReason = Dibs.HealthUI.ExportAnomalies()
-            if not exported then
-              self.healthFindingExport = nil
-              self:SetStatus((reviewText.HEALTH_REVIEW_EXPORT_FAILED or "Health report export failed: ")
-                .. tostring(reportOrReason or "UNKNOWN_ERROR"))
-            else
-              self.healthFindingExport = exported
-              self:SetStatus(reviewText.HEALTH_REVIEW_EXPORTED or "Health report exported. Copy the complete text below.")
-            end
-            self:Refresh()
-          end, 210)
-        if self.healthFindingExport then
-          Dibs.AceGUI.AddSelectableText(shell, tabs,
-            reviewText.HEALTH_REVIEW_EXPORT_TEXT or "Health report (copy this text)",
-            self.healthFindingExport, 700, 180)
-        end
-        Dibs.AceGUI.AddHeader(shell, tabs,
-          reviewText.AUDIT_EXPORT_TITLE or "Anonymous audit export",
-          reviewText.AUDIT_EXPORT_INTRO or "A bounded audit report without player identities or executable transactions.")
-        Dibs.AceGUI.AddButton(shell, diagnosticActions,
-          reviewText.AUDIT_EXPORT_BUTTON or "Export anonymized audit", function()
-            local encoder = Dibs.AuditExport and Dibs.AuditExport.EncodeReport
-            local exported, reportOrReason
-            if type(encoder) == "function" then
-              exported, reportOrReason = encoder()
-            else
-              reportOrReason = "EXPORT_UNAVAILABLE"
-            end
-            if type(exported) ~= "string" then
-              self.anonymousAuditExport = nil
-              self:SetStatus((reviewText.AUDIT_EXPORT_FAILED or "Anonymous audit export failed: ")
-                .. tostring(reportOrReason or "UNKNOWN_ERROR"))
-            else
-              self.anonymousAuditExport = exported
-              self:SetStatus(reviewText.AUDIT_EXPORT_SUCCESS or "Anonymous audit exported. Copy the complete text below.")
-            end
-            self:Refresh()
-          end, 230)
-        if self.anonymousAuditExport then
-          Dibs.AceGUI.AddSelectableText(shell, tabs,
-            reviewText.AUDIT_EXPORT_COPY or "Anonymous audit report (copy this text)",
-            self.anonymousAuditExport, 700, 180)
-        end
-      end
-      Dibs.AceGUI.AddButton(shell, diagnosticActions, self.showRuntimeDiagnostics
-        and (healthText.HEALTH_DASHBOARD_HIDE_RUNTIME or "Hide runtime diagnostics")
-        or (healthText.HEALTH_DASHBOARD_SHOW_RUNTIME or "Show runtime diagnostics"), function()
-        self.showRuntimeDiagnostics = not self.showRuntimeDiagnostics
-        self:Refresh()
-      end, 240)
-      if self.showRuntimeDiagnostics then
-        Dibs.AceGUI.AddHeader(shell, tabs, "Runtime diagnostics", "Bounded diagnostic information for the local Officer session.")
-        Dibs.AceGUI.AddSelectableText(shell, tabs, "Copyable report", Dibs.BuildDebugReport and Dibs.BuildDebugReport() or "Diagnostics unavailable.", 820, 220)
-        local moduleDiagnostics = Dibs.OperationalPolicy and Dibs.OperationalPolicy.GetModuleManagementDiagnostics
-          and Dibs.OperationalPolicy.GetModuleManagementDiagnostics(nil)
-        if moduleDiagnostics then
-          Dibs.AceGUI.AddHeader(shell, tabs, "Module management", "Bounded governance and authorization state.")
-          Dibs.AceGUI.AddLabel(shell, tabs,
-            "Governance initialized: " .. (moduleDiagnostics.governanceInitialized and "yes" or "no") .. "\n" ..
-            "Governance active: " .. (moduleDiagnostics.governanceActive and "yes" or "no") .. "\n" ..
-            "Governance revision: " .. tostring(moduleDiagnostics.governanceRevision) .. "\n" ..
-            "Canonical player: " .. tostring(moduleDiagnostics.canonicalPlayer or "unavailable") .. "\n" ..
-            "Governance GM: " .. tostring(moduleDiagnostics.governanceGM or "unavailable") .. "\n" ..
-            "GM identity match: " .. (moduleDiagnostics.gmIdentityMatch and "yes" or "no") .. "\n" ..
-            "Operational policy ready: " .. (moduleDiagnostics.operationalPolicyReady and "yes" or "no") .. "\n" ..
-            "canManageModules: " .. (moduleDiagnostics.canManageModules and "yes" or "no") .. "\n" ..
-            "Blocking reason: " .. tostring(moduleDiagnostics.blockingReason or "none"), true)
-        end
-      end
-      return
-    end
+    if self.activeTab == "developer" then renderDeveloperRoute(self, tabs) return end
+    if self.activeTab == "diagnostics" then renderDiagnosticsRoute(self, routeDB, tabs, current, status) return end
     if self.activeTab == "installation" then
       renderInstallationPage(shell, tabs, self, type(routeContext) == "table" and routeContext.db or nil)
       return
     end
 
-    if self.activeTab == "sync" then
-      local helpText = Dibs.L or {}
-      local tablePage = Dibs.AceGUI.AddTablePage(shell, tabs, {
-        footer = true, boundsFrame = navigation.content,
-      })
-      if not tablePage then return end
-      self.syncTablePage = tablePage
-      local pageHeader = tablePage.header
-      renderSetupPageHelp(shell, pageHeader, self, routeDB)
-      local groupCount = type(GetNumGroupMembers) == "function" and tonumber(GetNumGroupMembers()) or 0
-      local inRaid = type(IsInRaid) == "function" and IsInRaid() == true
-      local defaultRosterScope = inRaid and "RAID" or (groupCount > 0 and "PARTY" or "GUILD")
-      self.syncRosterScope = self.syncRosterScope or defaultRosterScope
-      local rosterScopeLabels = { GUILD = "Guild", PARTY = "Party", RAID = "Raid" }
-      local pageSize = tonumber(self.syncRosterPageSize) or 20
-      if pageSize ~= 10 and pageSize ~= 20 and pageSize ~= 30 and pageSize ~= 50 then pageSize = 20 end
-      self.syncRosterPageSize = pageSize
-      local query = string.lower(trimText(self.syncRosterQuery or ""))
-      local projection = Dibs.OfficerUI.BuildSynchronizationProjection(self.syncRosterScope, {
-        page = self.syncRosterPage, pageSize = pageSize, query = query,
-        db = type(routeContext) == "table" and routeContext.db or nil,
-      })
-      local pagination = projection.pagination or { page = 1, pageSize = pageSize, totalMatches = #projection.peers, totalPages = 1 }
-      local rosterScope = rosterScopeLabels[self.syncRosterScope] or "Guild"
-      Dibs.AceGUI.AddHeading(shell, pageHeader, "Guild synchronization", helpText.UI_HELP_SYNC_STATUS)
-      local rosterControls = Dibs.AceGUI.AddInlineGroup(shell, pageHeader)
-      self.syncRosterSelector = Dibs.AceGUI.AddDropdown(shell, rosterControls, "Roster view", {
-        GUILD = "Guild", PARTY = "Party", RAID = "Raid",
-      }, function(value)
-        self.syncRosterSearchGeneration = (self.syncRosterSearchGeneration or 0) + 1
-        self.syncRosterScope = value
-        self.syncRosterPage = 1
-        self:Refresh()
-      end, 180)
-      Dibs.AceGUI.SetValue(self.syncRosterSelector, self.syncRosterScope)
-      Dibs.AceGUI.AddLabel(shell, pageHeader, "Search matches character names and rank names. Roster details are prepared only for the visible page; synchronization remains guild-scoped.", true)
-      local searchControls = Dibs.AceGUI.AddInlineGroup(shell, pageHeader)
-      self.syncRosterSearch = Dibs.AceGUI.AddEditBox(shell, searchControls, "Search member", function(value)
-        self.syncRosterQuery = value or ""
-        self.syncRosterPage = 1
-        self.syncRosterSearchGeneration = (self.syncRosterSearchGeneration or 0) + 1
-        local generation = self.syncRosterSearchGeneration
-        local refreshSearch = function()
-          if self.activeTab ~= "sync" or generation ~= self.syncRosterSearchGeneration then return end
-          self.syncRosterRestoreFocus = true
-          self:Refresh()
-        end
-        if Dibs.Ace3 and Dibs.Ace3.ScheduleTimer then
-          Dibs.Ace3.ScheduleTimer(refreshSearch, 0.2)
-        else
-          refreshSearch()
-        end
-      end, 240)
-      routeFns.setControlText(self.syncRosterSearch, self.syncRosterQuery or "")
-      if self.syncRosterRestoreFocus then
-        self.syncRosterRestoreFocus = nil
-        focusControlAtEnd(self.syncRosterSearch)
-      end
-      Dibs.AceGUI.AddButton(shell, searchControls, "Clear", function()
-        self.syncRosterSearchGeneration = (self.syncRosterSearchGeneration or 0) + 1
-        self.syncRosterRestoreFocus = nil
-        self.syncRosterQuery, self.syncRosterPage = "", 1
-        self:Refresh()
-      end, 60)
-      local syncSummary = Dibs.AceGUI.AddLabel(shell, pageHeader,
-        "Transport: " .. tostring(projection.state.state or "unknown") ..
-        " | Protocol: " .. tostring(projection.protocolState) ..
-        " | Policy: " .. tostring(projection.policy) ..
-        " | Season catalog revision: " .. tostring(projection.seasonCatalogRevision) ..
-        " | Pending award proposals: " .. tostring(projection.pendingAwardProposals) ..
-        "\nLocal baseline: " .. tostring(projection.localBaselineStatus or "Unknown") ..
-        "\nRoster view: " .. rosterScope .. " (" .. tostring(projection.peerCount) .. " matching members)", true)
-      Dibs.AceGUI.AddTooltip(syncSummary, "Synchronization status", helpText.UI_HELP_SYNC_STATUS)
-      if projection.state.state == "SYNC_BEHIND" then
-        Dibs.Midnight.AddStatusBadge(shell, pageHeader, "warning",
-          helpText.SYNC_LOCAL_BEHIND_LABEL or "This client is behind")
-        Dibs.AceGUI.AddLabel(shell, pageHeader,
-          helpText.SYNC_LOCAL_BEHIND_ACTION
-            or "Keep an up-to-date Officer client online, then retry synchronization.", true)
-        local reasonLines = {}
-        for _, row in ipairs(projection.state.reasons or {}) do
-          reasonLines[#reasonLines + 1] = "- " .. tostring(row.description) .. " (" .. tostring(row.code) .. ")"
-        end
-        if #reasonLines > 0 then
-          Dibs.AceGUI.AddLabel(shell, pageHeader, (helpText.SYNC_BEHIND_REASONS_LABEL or "Why this client is behind:")
-            .. "\n" .. table.concat(reasonLines, "\n"), true)
-        end
-        local fixControls = Dibs.AceGUI.AddInlineGroup(shell, pageHeader)
-        local fixButton = Dibs.AceGUI.AddButton(shell, fixControls, helpText.SYNC_FIX_AUTO_BUTTON or "Fix synchronization", function()
-          local result = Dibs.OfficerUI.FixSynchronization("AUTO")
-          self.syncFixStatus = result.message
-          self:Refresh()
-        end, 170)
-        Dibs.AceGUI.AddTooltip(fixButton, helpText.SYNC_FIX_LABEL or "Fix synchronization", helpText.UI_HELP_SYNC_FIX)
-        local verifyButton = Dibs.AceGUI.AddButton(shell, fixControls, helpText.SYNC_FIX_VERIFY_BUTTON or "Verify again", function()
-          local result = Dibs.OfficerUI.FixSynchronization("VERIFY")
-          self.syncFixStatus = result.message
-          self:Refresh()
-        end, 130)
-        Dibs.AceGUI.AddTooltip(verifyButton, helpText.SYNC_FIX_VERIFY_BUTTON or "Verify again", helpText.UI_HELP_SYNC_FIX_VERIFY)
-        local localGuildRole = Dibs.Permissions and Dibs.Permissions.GetGuildRole and Dibs.Permissions.GetGuildRole(nil) or "player"
-        if localGuildRole == "gm" or localGuildRole == "officer" then
-          local forceButton = Dibs.AceGUI.AddButton(shell, fixControls, helpText.SYNC_FIX_FORCE_BUTTON or "Force clear...", function()
-            openReasonConfirmation({
-              title = "Dibs | " .. (helpText.SYNC_FIX_FORCE_TITLE or "Force-clear synchronization state"),
-              width = 520, height = 440, positionId = "DibsSyncForceClear",
-              heading = helpText.SYNC_FIX_FORCE_TITLE or "Force-clear synchronization state",
-              help = helpText.UI_HELP_SYNC_FIX_FORCE,
-              summary = { { helpText.SYNC_FIX_REASONS_SUMMARY or "Recorded reasons", formatSyncReasonCodes((function()
-                local codes = {}
-                for _, row in ipairs(projection.state.reasons or {}) do codes[#codes + 1] = row.code end
-                return codes
-              end)()) } },
-              notice = helpText.SYNC_FIX_FORCE_NOTICE
-                or "Only the local behind flag is cleared. No ledger or Dibs data is changed. Peers will mark this client behind again if data is still missing.",
-              defaultReason = "SYNC_STATE_STUCK",
-              reasons = {
-                SYNC_STATE_STUCK = helpText.SYNC_FIX_FORCE_REASON_STUCK or "Synchronization state is stuck",
-                OTHER = "Other",
-              },
-              confirmLabel = helpText.SYNC_FIX_FORCE_CONFIRM or "Force clear",
-              onConfirm = function(reason)
-                local result = Dibs.OfficerUI.FixSynchronization("FORCE", reason)
-                if not result.ok then return false, result.message end
-                self.syncFixStatus = result.message
-                return true
-              end,
-            })
-          end, 130)
-          Dibs.AceGUI.AddTooltip(forceButton, helpText.SYNC_FIX_FORCE_BUTTON or "Force clear...", helpText.UI_HELP_SYNC_FIX_FORCE)
-        end
-      end
-      if self.syncFixStatus then
-        Dibs.AceGUI.AddLabel(shell, pageHeader, self.syncFixStatus, true)
-      end
-      local localSyncRole = Dibs.Permissions and Dibs.Permissions.GetGuildRole and Dibs.Permissions.GetGuildRole(nil) or "player"
-      if localSyncRole == "gm" or localSyncRole == "officer" then
-        local peerControls = Dibs.AceGUI.AddInlineGroup(shell, pageHeader)
-        local peerTarget = Dibs.AceGUI.AddEditBox(shell, peerControls, helpText.SYNC_PEER_TARGET_LABEL or "Peer character", function(value)
-          self.syncPeerTarget = trimText(value or "")
-        end, 200)
-        routeFns.setControlText(peerTarget, self.syncPeerTarget or "")
-        local probeButton = Dibs.AceGUI.AddButton(shell, peerControls, helpText.SYNC_PEER_PROBE_BUTTON or "Probe peer", function()
-          local target = self.syncPeerTarget or ""
-          local sent, reasonCode = false, "SYNC_UNAVAILABLE"
-          if Dibs.Sync and Dibs.Sync.ProbePeer then sent, reasonCode = Dibs.Sync.ProbePeer(target) end
-          self.syncFixStatus = sent and string.format(helpText.SYNC_PEER_PROBE_SENT or "Sync probe sent to %s. Use Show report after the reply.", target)
-            or ((helpText.SYNC_PEER_ACTION_FAILED or "Peer action failed: ") .. tostring(reasonCode))
-          self:Refresh()
-        end, 110)
-        Dibs.AceGUI.AddTooltip(probeButton, helpText.SYNC_PEER_PROBE_BUTTON or "Probe peer", helpText.UI_HELP_SYNC_PEER_PROBE)
-        Dibs.AceGUI.AddButton(shell, peerControls, helpText.SYNC_PEER_REPORT_BUTTON or "Show report", function()
-          local probe = Dibs.Sync and Dibs.Sync.GetPeerSyncProbe and Dibs.Sync.GetPeerSyncProbe(self.syncPeerTarget or "")
-          self.syncFixStatus = Dibs.Sync and Dibs.Sync.FormatSyncProbeReport and Dibs.Sync.FormatSyncProbeReport(probe)
-            or "Synchronization probe unavailable."
-          self:Refresh()
-        end, 110)
-        local repairControls = Dibs.AceGUI.AddInlineGroup(shell, pageHeader)
-        local repairButton = Dibs.AceGUI.AddButton(shell, repairControls, helpText.SYNC_PEER_REPAIR_BUTTON or "Repair peer", function()
-          local target = self.syncPeerTarget or ""
-          local sent, reasonCode = false, "SYNC_UNAVAILABLE"
-          if Dibs.Sync and Dibs.Sync.RepairPeer then sent, reasonCode = Dibs.Sync.RepairPeer(target) end
-          self.syncFixStatus = sent and string.format(helpText.SYNC_PEER_REPAIR_SENT or "Recovery requested for %s. Wait for its reply, then probe again to check progress.", target)
-            or ((helpText.SYNC_PEER_ACTION_FAILED or "Peer action failed: ") .. tostring(reasonCode))
-          self:Refresh()
-        end, 110)
-        Dibs.AceGUI.AddTooltip(repairButton, helpText.SYNC_PEER_REPAIR_BUTTON or "Repair peer", helpText.UI_HELP_SYNC_PEER_REPAIR)
-        local guildRepair = Dibs.AceGUI.AddButton(shell, repairControls, helpText.SYNC_GUILD_REPAIR_BUTTON or "Resynchronize guild", function()
-          local sent, reasonCode = false, "SYNC_UNAVAILABLE"
-          if Dibs.Sync and Dibs.Sync.RepairGuild then sent, reasonCode = Dibs.Sync.RepairGuild() end
-          self.syncFixStatus = sent and (helpText.SYNC_GUILD_REPAIR_SENT
-            or "Recovery requested from online guild members. Replies confirm startup, not completion. Probe a member to check progress.")
-            or ((helpText.SYNC_PEER_ACTION_FAILED or "Peer action failed: ") .. tostring(reasonCode))
-          self:Refresh()
-        end, 180)
-        Dibs.AceGUI.AddTooltip(guildRepair, helpText.SYNC_GUILD_REPAIR_BUTTON or "Resynchronize guild", helpText.UI_HELP_SYNC_GUILD_REPAIR)
-      end
-      Dibs.AceGUI.AddLabel(shell, pageHeader, "Synchronized: Pre-Dibs requests, guild policy, season catalog, vault acquisition summaries, and ledger digests when V2 enforcement is active. Live loot candidates, votes, responses, and item transfers are never synchronized.", true)
-      local announceLabel = projection.state.state == "SYNC_BEHIND"
-        and (helpText.SYNC_RETRY_BUTTON or "Retry synchronization")
-        or (helpText.SYNC_ANNOUNCE_BUTTON or "Announce presence")
-      local announce = Dibs.AceGUI.AddButton(shell, rosterControls, announceLabel, function()
-        local catalog = Dibs.Seasons and Dibs.Seasons.GetCatalogState and Dibs.Seasons.GetCatalogState() or {}
-        if tonumber(catalog.catalogRevision) == 0 and Dibs.Seasons and Dibs.Seasons.PublishCatalog then
-          Dibs.Seasons.PublishCatalog(Dibs.GetPlayerName and Dibs.GetPlayerName() or nil, "SYNC_BOOTSTRAP")
-        end
-        if Dibs.Sync and Dibs.Sync.OnLifecycle then
-          Dibs.Sync.OnLifecycle("OFFICER_SYNC_PAGE")
-        elseif Dibs.Sync and Dibs.Sync.Send then
-          Dibs.Sync.Send({ type = "HELLO", protocolState = Dibs.Sync.GetProtocolState and Dibs.Sync.GetProtocolState() or "LEGACY_LOCAL", lifecycle = "OFFICER_SYNC_PAGE" }, "GUILD")
-        end
-        self:Refresh()
-      end, 130)
-      Dibs.AceGUI.AddTooltip(announce, "Announce presence", helpText.UI_HELP_ANNOUNCE_PRESENCE)
-      if not (Dibs.Governance and Dibs.Governance.IsV2Enforced and Dibs.Governance.IsV2Enforced()) then
-        Dibs.AceGUI.AddLabel(shell, pageHeader, "Guild Ledger: Not enabled. Use Guild Ledgers to activate DIBS for this guild.", true)
-        Dibs.AceGUI.AddButton(shell, pageHeader, helpText.SETUP_ASSISTANT_ACTION_GUILD_CONFIGURATION or "Open Guild Ledgers", function()
-          self:ActivateRoute("installation")
-        end, 150)
-      end
-      local rows = {}
-      for _, peer in ipairs(projection.peers) do
-        local presentation = peer.presentation or Dibs.OfficerUI.GetSynchronizationPeerPresentation(peer)
-        rows[#rows + 1] = {
-          peer.playerName,
-          peer.online and "Online" or "Offline",
-          tostring(peer.addonStatus or "Unknown") .. (peer.addonVersion and peer.addonVersion ~= "unknown" and (" " .. peer.addonVersion) or ""),
-          peer.compatibility,
-          presentation.label,
-          peer.baselineStatus or "Unknown",
-          presentation.nextAction,
-          peer.lastSeenAt > 0 and date("%Y-%m-%d %H:%M", peer.lastSeenAt) or "Never",
-          peerData = peer,
-        }
-      end
-      self.syncRosterPage = pagination.page
-      local metrics = Dibs.AceGUI.GetLayoutMetrics()
-      self.syncRosterPagination = Dibs.AceGUI.AddPaginationFooter(shell, tablePage, {
-        pageSize = pageSize,
-        onPrevious = function()
-          self.syncRosterPage = math.max(1, self.syncRosterPage - 1)
-          self:Refresh()
-        end,
-        onNext = function()
-          self.syncRosterPage = math.min(pagination.totalPages, self.syncRosterPage + 1)
-          self:Refresh()
-        end,
-        pageSizes = { ["10"] = "10", ["20"] = "20", ["30"] = "30", ["50"] = "50" },
-        onPageSizeChanged = function(value)
-          local nextSize = tonumber(value)
-          if nextSize == 10 or nextSize == 20 or nextSize == 30 or nextSize == 50 then
-            self.syncRosterPageSize, self.syncRosterPage = nextSize, 1
-            self:Refresh()
-          end
-        end,
-      })
-      self.syncRosterPagination.UpdateState(pagination.page, pagination.totalMatches, pageSize)
-      local emptyText
-      if #rows == 0 then
-        if query ~= "" then
-          emptyText = "No synchronization peers match this search."
-        elseif self.syncRosterScope == "PARTY" then
-          emptyText = "No Party roster is active."
-        elseif self.syncRosterScope == "RAID" then
-          emptyText = "No Raid roster is active."
-        else
-          emptyText = "No Guild roster is available."
-        end
-      end
-      Dibs.AceGUI.AddTable(shell, tablePage.scroll, {
-        { title = "Player", width = 180, minWidth = 130, weight = 3, align = "LEFT", wrap = true, tooltip = helpText.UI_HELP_SYNC_PEER },
-        { title = "Online", width = 68, minWidth = 68, fixed = true, align = "LEFT", tooltip = helpText.UI_HELP_SYNC_ONLINE },
-        { title = "Addon", width = 120, minWidth = 96, weight = 2, align = "LEFT", wrap = true, tooltip = "Detected status and addon version." },
-        { title = "Compatibility", width = 120, minWidth = 100, weight = 2, align = "LEFT", wrap = true, tooltip = helpText.UI_HELP_SYNC_COMPATIBILITY },
-        { title = "Status", width = 155, minWidth = 120, weight = 3, align = "LEFT", wrap = true, tooltip = helpText.UI_HELP_SYNC_PEER },
-        { title = "Baseline", width = 95, minWidth = 80, weight = 1, align = "LEFT", wrap = true, tooltip = helpText.UI_HELP_EXISTING_DIBS_DATA },
-        { title = "Next action", width = 220, minWidth = 160, weight = 4, align = "LEFT", wrap = true, tooltip = "The safest next step for this character." },
-        { title = "Last response", width = 145, minWidth = 130, weight = 2, align = "LEFT", wrap = true, tooltip = helpText.UI_HELP_SYNC_LAST_RESPONSE },
-      }, rows, nil, nil, {
-        noScrolling = true, fluidColumns = true, headerParent = tablePage.columnHeader,
-        widthHint = getOfficerContentWidth(frame, shell),
-        horizontalPadding = metrics.tableHorizontalPadding,
-        scrollbarReserve = metrics.tableScrollbarReserve, columnGap = metrics.tableColumnGap,
-        rowHeight = math.max(metrics.rowHeight, metrics.buttonHeight + 8, 36), emptyText = emptyText,
-        disableContextMenu = true,
-        cellTooltip = function(row, index)
-          if (index == 5 or index == 7) and row.peerData then
-            local peer = row.peerData
-            return string.format("Catalog %d | Policy %d | Governance %d | Requests %d | Vault %d | Ledger %d",
-              tonumber(peer.seasonCatalogRevision) or 0, tonumber(peer.policyRevision) or 0,
-              tonumber(peer.governanceRevision) or 0, tonumber(peer.predibRevision) or 0,
-              tonumber(peer.vaultRevision) or 0, tonumber(peer.ledgerRevision) or 0)
-          end
-          return nil
-        end,
-      })
-      Dibs.AceGUI.SetValue(self.syncRosterPagination.pageSize, tostring(pageSize))
-      tablePage.UpdateViewportHeight()
-      return
-    end
+    if self.activeTab == "sync" then renderSyncRoute(self, routeFns, routeDB, tabs, progress, status) return end
 
-    if self.activeTab == "setup" or self.activeTab == "guildSetup" then
-      local setupText = Dibs.L or {}
-      local guildScope = self.activeTab == "guildSetup"
-      local report = Dibs.SetupAssistant and Dibs.SetupAssistant.Evaluate
-        and Dibs.SetupAssistant.Evaluate({ scope = guildScope and "guild" or "raid", db = routeDB }) or {
-        status = "UNAVAILABLE", checks = {}, blockingCount = 0,
-      }
-      if guildScope then
-        Dibs.AceGUI.AddHeader(shell, tabs, setupText.GUILD_SETUP_CHECKS_TITLE or "Guild Setup Checks",
-          setupText.GUILD_SETUP_CHECKS_INTRO or "Verify the one-time guild configuration and synchronization. Use Raid Readiness before each raid.")
-      else
-        Dibs.AceGUI.AddHeader(shell, tabs, setupText.SETUP_ASSISTANT_TITLE or "Raid Readiness",
-          setupText.SETUP_ASSISTANT_INTRO or "Assess whether DIBS is ready for this raid.")
-      end
-      local sections = {
-        { id = "core", labelKey = "SETUP_ASSISTANT_SECTION_CORE" },
-        { id = "raid", labelKey = "SETUP_ASSISTANT_SECTION_RAID" },
-        { id = "rclootcouncil", labelKey = "SETUP_ASSISTANT_SECTION_RC" },
-        { id = "loot", labelKey = "SETUP_ASSISTANT_SECTION_LOOT" },
-        { id = "sync", labelKey = "SETUP_ASSISTANT_SECTION_SYNC" },
-      }
-      local sectionChecks, sectionReadyCounts, attentionChecks = {}, {}, {}
-      for _, section in ipairs(sections) do
-        sectionChecks[section.id], sectionReadyCounts[section.id] = {}, { ready = 0, total = 0 }
-      end
-      local readyCount, attentionCount, checkCount = 0, 0, 0
-      local statePresentation = {
-        ready = { marker = "[OK]", tone = "success", labelKey = "SETUP_ASSISTANT_STATE_READY" },
-        blocked = { marker = "[X]", tone = "danger", labelKey = "SETUP_ASSISTANT_STATE_BLOCKED" },
-        degraded = { marker = "[!]", tone = "warning", labelKey = "SETUP_ASSISTANT_STATE_WARNING" },
-        unavailable = { marker = "[ ]", tone = "info", labelKey = "SETUP_ASSISTANT_STATE_UNAVAILABLE" },
-        skipped = { marker = "[i]", tone = "info", labelKey = "SETUP_ASSISTANT_STATE_SKIPPED" },
-      }
-      local function addSetupStatus(parent, state, fullWidth)
-        local presentation = statePresentation[state] or {
-          marker = "[?]", tone = "normal", labelKey = "SETUP_ASSISTANT_STATE_UNKNOWN",
-        }
-        local label = setupText[presentation.labelKey] or "Unknown"
-        local badge = Dibs.AceGUI.AddLabel(shell, parent, presentation.marker .. " " .. label, fullWidth)
-        if badge then
-          badge.dibsMidnightStatus = presentation.tone
-          if Dibs.AceGUI.AddTooltip then Dibs.AceGUI.AddTooltip(badge, label, label) end
-        end
-        return badge
-      end
-      local function priority(item)
-        if item.state == "blocked" then return 1 end
-        if item.state == "degraded" then return 2 end
-        if item.state == "unavailable" then return 3 end
-        if item.state == "ready" then return 4 end
-        if item.state == "skipped" then return 5 end
-        return 6
-      end
-      for index, item in ipairs(report.checks or {}) do
-        local presentation = Dibs.SetupAssistant.GetCheckPresentation(item.id)
-        local group = sectionChecks[presentation.section] and presentation.section or "core"
-        if item.state ~= "skipped" then
-          checkCount = checkCount + 1
-          sectionReadyCounts[group].total = sectionReadyCounts[group].total + 1
-          if item.state == "ready" then
-            readyCount = readyCount + 1
-            sectionReadyCounts[group].ready = sectionReadyCounts[group].ready + 1
-          else
-            attentionCount = attentionCount + 1
-          end
-        end
-        local entry = { item = item, presentation = presentation, index = index }
-        sectionChecks[group][#sectionChecks[group] + 1] = entry
-        if item.state ~= "ready" and item.state ~= "skipped" then attentionChecks[#attentionChecks + 1] = entry end
-      end
-      table.sort(attentionChecks, function(first, second)
-        local firstPriority, secondPriority = priority(first.item), priority(second.item)
-        if firstPriority == secondPriority then return first.index < second.index end
-        return firstPriority < secondPriority
-      end)
+    if (self.activeTab == "setup" or self.activeTab == "guildSetup") then renderSetupRoute(self, routeDB, tabs, current, status) return end
 
-      local overallState = report.status == "READY_FOR_RAID" and "ready"
-        or (report.status == "NEEDS_ATTENTION" and "degraded"
-          or (report.status == "UNAVAILABLE" and "unavailable" or "unknown"))
-      local summary = Dibs.AceGUI.AddSection(shell, tabs, setupText.SETUP_ASSISTANT_SUMMARY or "At a glance")
-      addSetupStatus(summary, overallState, true)
-      Dibs.AceGUI.AddLabel(shell, summary, string.format(
-        setupText.SETUP_ASSISTANT_ATTENTION_COUNT or "%d items need attention", attentionCount), true)
-      Dibs.AceGUI.AddLabel(shell, summary, string.format(
-        setupText.SETUP_ASSISTANT_READY_COUNT or "%d / %d checks ready", readyCount, checkCount), true)
-      for _, item in ipairs(report.checks or {}) do
-        if item.id == "guild_loot_rules" and item.statusCode then
-          Dibs.AceGUI.AddLabel(shell, summary, string.format(
-            setupText.SETUP_ASSISTANT_LOOT_AUTHORITY_STATUS or "Guild Loot Rules: %s", item.statusCode), true)
-          break
-        end
-      end
-      if not guildScope then
-        for _, item in ipairs(report.checks or {}) do
-          if item.id == "raid_context" and item.state == "unavailable" then
-            Dibs.AceGUI.AddLabel(shell, summary,
-              setupText.SETUP_ASSISTANT_OUTSIDE_RAID or "Outside a raid, some live checks are unavailable.", true)
-            break
-          end
-        end
-        Dibs.AceGUI.AddHeader(shell, summary,
-          setupText.READINESS_ACTIONS or "Pre-raid checks",
-          setupText.READINESS_ACTIONS_HELP or "Run the current check or open a bounded report.")
-        local readinessStatus = Dibs.Readiness and Dibs.Readiness.GetStatusText
-          and Dibs.Readiness.GetStatusText(true)
-        if readinessStatus then Dibs.AceGUI.AddLabel(shell, summary, readinessStatus, true) end
-        local readinessActions = Dibs.AceGUI.AddInlineGroup(shell, summary)
-        Dibs.AceGUI.AddButton(shell, readinessActions,
-          setupText.READINESS_RUN_CHECK or "Run readiness check", function()
-            local result, reason
-            if Dibs.Readiness and type(Dibs.Readiness.Run) == "function" then
-              result, reason = Dibs.Readiness.Run()
-            else
-              reason = "UNAVAILABLE"
-            end
-            self:SetStatus(result and ("Readiness: " .. tostring(result.status))
-              or ("Readiness unavailable: " .. tostring(reason or "unknown")))
-            self:Refresh()
-          end, 160)
-        Dibs.AceGUI.AddButton(shell, readinessActions,
-          setupText.READINESS_OPEN_SAFE_REPORT or "Open readiness report", function()
-            local reportShell, report, reason
-            if Dibs.Readiness and type(Dibs.Readiness.OpenReport) == "function" then
-              reportShell, report, reason = Dibs.Readiness.OpenReport("safe")
-            else
-              reason = "UNAVAILABLE"
-            end
-            self:SetStatus(reportShell and "Safe readiness report opened."
-              or (report and "Safe readiness report opened in chat fallback."
-                or ("Report unavailable: " .. tostring(reason or "unknown"))))
-            self:Refresh()
-          end, 180)
-      end
-
-      if #attentionChecks > 0 then
-        Dibs.AceGUI.AddHeader(shell, tabs, setupText.SETUP_ASSISTANT_NEEDS_ATTENTION_SECTION or "Needs attention")
-        Dibs.AceGUI.AddLabel(shell, tabs, setupText.SETUP_HELP_HOVER, true)
-        for _, entry in ipairs(attentionChecks) do
-          local item, presentation = entry.item, entry.presentation
-          local row = Dibs.AceGUI.AddInlineGroup(shell, tabs)
-          local badge = addSetupStatus(row, item.state, false)
-          local details = Dibs.AceGUI.Create(shell, "SimpleGroup", row)
-          if details then
-            if details.SetLayout then details:SetLayout("List") end
-            if details.SetRelativeWidth then details:SetRelativeWidth(0.52) end
-          end
-          Dibs.AceGUI.AddLabel(shell, details or row,
-            setupText[presentation.labelKey] or setupText.SETUP_ASSISTANT_CHECK_OTHER or "Additional check", true)
-          local impact = item.impact and trimText(item.impact) or ""
-          if impact ~= "" then Dibs.AceGUI.AddLabel(shell, details or row, impact, true) end
-          local remediation = Dibs.SetupAssistant.GetGuidance(item.id, item.reasonCode, item.remediation)
-          if remediation ~= "" and remediation ~= "No action required." then
-            Dibs.AceGUI.AddLabel(shell, details or row,
-              string.format(setupText.SETUP_ASSISTANT_NEXT_STEP or "Next: %s", remediation), true)
-          end
-          local actionText = setupText[presentation.actionKey] or setupText.SETUP_ASSISTANT_ACTION_REFRESH or "Refresh"
-          local actionButton = Dibs.AceGUI.AddButton(shell, row, actionText, function()
-            if presentation.route then self:ActivateRoute(presentation.route) else self:Refresh() end
-          end, 170)
-          local help = setupIssueHelp({
-            explanation = item.impact, nextAction = remediation, reasonCode = item.reasonCode,
-          })
-          Dibs.AceGUI.AddTooltip(badge, setupText[presentation.labelKey], help)
-          Dibs.AceGUI.AddTooltip(actionButton, actionText, help)
-          if badge and badge.SetRelativeWidth then badge:SetRelativeWidth(0.20) end
-          if actionButton then
-            if actionButton.SetAutoWidth then actionButton:SetAutoWidth(false) end
-            if actionButton.SetRelativeWidth then actionButton:SetRelativeWidth(0.28) end
-          end
-        end
-      end
-
-      local readySection = Dibs.AceGUI.AddSection(shell, tabs,
-        setupText.SETUP_ASSISTANT_READY_SECTION or "Ready")
-      local hasReadySummary = false
-      for _, section in ipairs(sections) do
-        local counts = sectionReadyCounts[section.id]
-        if counts.ready > 0 then
-          hasReadySummary = true
-          local row = Dibs.AceGUI.AddInlineGroup(shell, readySection)
-          local readyBadge = addSetupStatus(row, "ready", false)
-          local label = Dibs.AceGUI.AddLabel(shell, row, setupText[section.labelKey] or section.id, false)
-          local countLabel = Dibs.AceGUI.AddLabel(shell, row, string.format(
-            setupText.SETUP_ASSISTANT_GROUP_READY_COUNT or "%d / %d checks ready",
-            counts.ready, counts.total), false)
-          if readyBadge and readyBadge.SetRelativeWidth then readyBadge:SetRelativeWidth(0.18) end
-          if label and label.SetRelativeWidth then label:SetRelativeWidth(0.42) end
-          if countLabel and countLabel.SetRelativeWidth then countLabel:SetRelativeWidth(0.40) end
-          if self.setupShowAllChecks == true then
-            for _, entry in ipairs(sectionChecks[section.id]) do
-              if entry.item.state == "ready" and not (entry.item.id == "loot_types" and entry.item.scopeLabel) then
-                local detailRow = Dibs.AceGUI.AddInlineGroup(shell, readySection)
-                addSetupStatus(detailRow, "ready", false)
-                Dibs.AceGUI.AddLabel(shell, detailRow,
-                  setupText[entry.presentation.labelKey] or setupText.SETUP_ASSISTANT_CHECK_OTHER or "Additional check", false)
-              end
-            end
-          end
-          if section.id == "loot" then
-            for _, entry in ipairs(sectionChecks[section.id]) do
-              if entry.item.id == "loot_types" and entry.item.state == "ready" and entry.item.scopeLabel then
-                local scopeRow = Dibs.AceGUI.AddInlineGroup(shell, readySection)
-                addSetupStatus(scopeRow, "ready", false)
-                Dibs.AceGUI.AddLabel(shell, scopeRow,
-                  setupText[entry.presentation.labelKey] or setupText.SETUP_ASSISTANT_CHECK_LOOT or "Loot rules", false)
-                Dibs.AceGUI.AddLabel(shell, scopeRow, entry.item.scopeLabel, false)
-                Dibs.AceGUI.AddLabel(shell, readySection, entry.item.scopeExplanation or "", true)
-              end
-            end
-          end
-        end
-      end
-      if not hasReadySummary then
-        Dibs.AceGUI.AddLabel(shell, readySection,
-          setupText.SETUP_ASSISTANT_NO_READY_CHECKS or "No checks are ready yet.", true)
-      end
-      Dibs.AceGUI.AddButton(shell, readySection, self.setupShowAllChecks
-        and (setupText.SETUP_ASSISTANT_HIDE_COMPLETED or "Hide completed checks")
-        or (setupText.SETUP_ASSISTANT_SHOW_ALL_CHECKS or "Show all checks"), function()
-        self.setupShowAllChecks = not self.setupShowAllChecks
-        self:Refresh()
-      end, 170)
-
-      local tools = Dibs.AceGUI.AddSection(shell, tabs, setupText.SETUP_ASSISTANT_TOOLS or "Tools")
-      local utilityRow = Dibs.AceGUI.AddInlineGroup(shell, tools)
-      local refreshButton = Dibs.AceGUI.AddButton(shell, utilityRow,
-        setupText.SETUP_ASSISTANT_REFRESH or "Refresh readiness", function()
-          self:Refresh()
-        end, 150)
-      local dryRunButton = Dibs.AceGUI.AddButton(shell, utilityRow,
-        setupText.SETUP_ASSISTANT_DRY_RUN or "Run local dry-run", function()
-          local result, reason
-          if Dibs.SetupAssistant and Dibs.SetupAssistant.RunDryRun then
-            result, reason = Dibs.SetupAssistant.RunDryRun({
-              item = 275658,
-              winner = Dibs.GetPlayerName and Dibs.GetPlayerName() or "",
-              response = "DIB",
-              status = "finalized",
-              sessionIdentity = "setup-assistant-ui",
-            }, { allowPlayer = true })
-          end
-          self:SetStatus(result and string.format(setupText.SETUP_ASSISTANT_DRY_RUN_RESULT or "Local dry-run: %s", tostring(result.outcome))
-            or string.format(setupText.SETUP_ASSISTANT_DRY_RUN_UNAVAILABLE or "Dry-run unavailable: %s", tostring(reason)))
-          self:Refresh()
-        end, 150)
-      local technicalButton = Dibs.AceGUI.AddButton(shell, utilityRow,
-        self.setupShowTechnicalDetails and (setupText.SETUP_ASSISTANT_HIDE_TECHNICAL or "Hide technical details")
-          or (setupText.SETUP_ASSISTANT_SHOW_TECHNICAL or "Technical details"), function()
-          self.setupShowTechnicalDetails = not self.setupShowTechnicalDetails
-          self:Refresh()
-        end, 190)
-      for _, button in ipairs({ refreshButton, dryRunButton, technicalButton }) do
-        if button then
-          if button.SetAutoWidth then button:SetAutoWidth(false) end
-          if button.SetRelativeWidth then button:SetRelativeWidth(0.33) end
-        end
-      end
-      if technicalButton then
-        Dibs.AceGUI.AddTooltip(technicalButton, setupText.SETUP_ASSISTANT_SHOW_TECHNICAL or "Technical details",
-          setupText.SETUP_ASSISTANT_TECHNICAL_HELP)
-      end
-      if self.setupShowTechnicalDetails then
-        Dibs.AceGUI.AddHeader(shell, tools, setupText.SETUP_ASSISTANT_TECHNICAL_TITLE or "Technical details",
-          setupText.SETUP_ASSISTANT_TECHNICAL_HELP)
-        for _, item in ipairs(report.checks or {}) do
-          local required = item.required == true and (setupText.SETUP_ASSISTANT_REQUIRED_YES or "Yes")
-            or (setupText.SETUP_ASSISTANT_REQUIRED_NO or "No")
-          Dibs.AceGUI.AddLabel(shell, tools, string.format(
-            setupText.SETUP_ASSISTANT_TECHNICAL_SUMMARY or "%s | State: %s | Required: %s | Reason: %s | Source: %s",
-            tostring(item.id), tostring(item.state), required, tostring(item.reasonCode or item.statusCode or "none"), tostring(item.source or "unknown")), true)
-          if item.impact then Dibs.AceGUI.AddLabel(shell, tools, string.format(
-            setupText.SETUP_ASSISTANT_TECHNICAL_IMPACT or "Impact: %s", tostring(item.impact)), true) end
-          if item.remediation then Dibs.AceGUI.AddLabel(shell, tools, string.format(
-            setupText.SETUP_ASSISTANT_TECHNICAL_REMEDIATION or "Remediation: %s", tostring(item.remediation)), true) end
-        end
-      end
-      if report.dryRun then
-        Dibs.AceGUI.AddLabel(shell, tools, string.format(setupText.SETUP_ASSISTANT_LAST_DRY_RUN or "Last local dry-run: %s (%s)",
-          tostring(report.dryRun.outcome or "unknown"), tostring(setupText.SETUP_ASSISTANT_NO_LIVE_CHANGES or "no live changes")), true)
-      end
-      return
-    end
-
-    if self.activeTab == "modules" then
-      local policy = Dibs.OperationalPolicy
-          local policyReadStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin()
-          local registry = Dibs.FeatureRegistry
-          local coreDefinitions = policy and policy.GetCoreModuleDefinitions and policy.GetCoreModuleDefinitions() or {}
-          local definitions = policy and policy.GetModuleDefinitions and policy.GetModuleDefinitions() or {}
-          local canonicalModules = policy and policy.GetModuleValues and policy.GetModuleValues(routeDB) or {}
-          local effectiveStates = registry and registry.GetEffectiveStates
-            and registry.GetEffectiveStates(canonicalModules, coreDefinitions, definitions) or {}
-          local copyModules = function(value)
-            return Dibs.DeepCopy and Dibs.DeepCopy(value or {}) or value or {}
-          end
-          if not self.moduleAuthoritativeModules then self.moduleAuthoritativeModules = copyModules(canonicalModules) end
-          if not self.moduleDraft then self.moduleDraft = copyModules(self.moduleAuthoritativeModules) end
-          local draft = self.moduleDraft
-          local authoritativeModules = self.moduleAuthoritativeModules
-          for _, definition in ipairs(definitions) do
-            if draft[definition.key] == nil then draft[definition.key] = canonicalModules[definition.key] == true end
-          end
-          local dirty = false
-          for _, definition in ipairs(definitions) do
-            if draft[definition.key] ~= authoritativeModules[definition.key] then dirty = true; break end
-          end
-          if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
-            Dibs.UIRenderStats.Record("Officer data", "modules-policy-snapshot", policyReadStartedAt)
-          end
-          local authorizationStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin()
-          local moduleDiagnostics = policy and policy.GetModuleManagementDiagnostics and policy.GetModuleManagementDiagnostics(nil, routeDB) or {
-            canManageModules = false, blockingReason = "POLICY_UNAVAILABLE", blockingMessage = "Module management unavailable.",
-          }
-          if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
-            Dibs.UIRenderStats.Record("Officer data", "modules-authorization", authorizationStartedAt)
-          end
-          local canWrite = moduleDiagnostics.canManageModules == true
-          if dirty then
-            moduleUiDebug("MODULE_UI_DIRTY dirty=true")
-          end
-          -- Diagnostics already read the canonical governance state while
-          -- checking module authority. Reuse that result for the heading.
-          local governanceReady = moduleDiagnostics.governanceInitialized == true
-          local modulesViewStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin()
-          local modulesGovernanceUiStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin(false)
-          local modulesGovernanceHeadingStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin(false)
-          Dibs.AceGUI.AddHeading(shell, tabs, "Module Policy", "GM authority: " .. (canWrite and "Ready" or "Read-only")
-            .. " | Governance: " .. (governanceReady and "Adopted" or "Not adopted"))
-          if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
-            Dibs.UIRenderStats.Record("Officer data", "modules-governance-heading", modulesGovernanceHeadingStartedAt)
-          end
-          local modulesGovernanceStatusStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin(false)
-      if not governanceReady then
-        Dibs.AceGUI.AddLabel(shell, tabs, "Module management unavailable", true)
-        Dibs.AceGUI.AddLabel(shell, tabs, "Guild governance must be initialized first.", true)
-        local canInitialize = Dibs.Governance and Dibs.Governance.CanAdoptInitial and Dibs.Governance.CanAdoptInitial(nil) == true
-        if canInitialize then
-          Dibs.AceGUI.AddLabel(shell, tabs, "Only the verified Guild Master can initialize module governance.", true)
-          if self.governanceBootstrapPending then
-            Dibs.AceGUI.AddHeader(shell, tabs, "Initialize Guild Governance", "Review this canonical guild bootstrap before confirming.")
-            local guildName = type(GetGuildInfo) == "function" and GetGuildInfo("player") or "Unavailable"
-            Dibs.AceGUI.AddLabel(shell, tabs, "Guild\n" .. tostring(guildName or "Unavailable")
-              .. "\n\nGuild Master\n" .. tostring(Dibs.GetPlayerName and Dibs.GetPlayerName() or "Unavailable")
-              .. "\n\nThis will initialize canonical Dibs governance for this guild.\nIt does not delete or modify existing Dibs history.", true)
-            Dibs.AceGUI.AddButton(shell, tabs, "Cancel", function()
-              self.governanceBootstrapPending = nil
-              self:Refresh()
-            end, 90)
-            Dibs.AceGUI.AddButton(shell, tabs, "Initialize", function()
-              local authorized, authorizationReason = Dibs.Governance.CanAdoptInitial(nil)
-              if not authorized then
-                self.governanceBootstrapError = authorizationReason or "GUILD_MASTER_REQUIRED"
-                self.governanceBootstrapPending = nil
-                self:Refresh()
-                return
-              end
-              local ok, reason = Dibs.Governance.AdoptInitial(nil, {
-                reason = "MODULE_MANAGEMENT_BOOTSTRAP",
-                officerAuthorityRule = { kind = "CURRENT_ROSTER_RANK", maxRankIndex = 1 },
-                policyWriterRule = { kind = "GOVERNANCE_ONLY" },
-              })
-              if not ok then
-                self.governanceBootstrapError = reason or "GOVERNANCE_BOOTSTRAP_FAILED"
-              else
-                self.governanceBootstrapError = nil
-              end
-              self.governanceBootstrapPending = nil
-              self:Refresh()
-            end, 100)
-          else
-            Dibs.AceGUI.AddButton(shell, tabs, "Initialize Guild Governance", function()
-              self.governanceBootstrapPending = true
-              self.governanceBootstrapError = nil
-              self:Refresh()
-            end, 210)
-          end
-        else
-          Dibs.AceGUI.AddLabel(shell, tabs, "Only the Guild Master can initialize it.", true)
-        end
-        if self.governanceBootstrapError then
-          Dibs.AceGUI.AddLabel(shell, tabs, "Initialization failed: " .. tostring(self.governanceBootstrapError), true)
-        end
-      elseif not canWrite then
-        Dibs.AceGUI.AddLabel(shell, tabs, "Module management unavailable", true)
-        Dibs.AceGUI.AddLabel(shell, tabs, moduleDiagnostics.blockingMessage or tostring(moduleDiagnostics.blockingReason or "Authorization could not be verified."), true)
-      end
-          if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
-            Dibs.UIRenderStats.Record("Officer data", "modules-governance-status-ui", modulesGovernanceStatusStartedAt)
-          end
-          if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
-            Dibs.UIRenderStats.Record("Officer data", "modules-governance-ui", modulesGovernanceUiStartedAt)
-          end
-          local featureCatalogStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin(false)
-          -- Build complete feature list from FeatureRegistry for richer metadata
-          local allFeatures = registry and registry.ListFeatures
-            and registry.ListFeatures(coreDefinitions, definitions) or {}
-          local featureByKey = {}
-          for _, f in ipairs(allFeatures) do featureByKey[f.key] = f end
-          if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
-            Dibs.UIRenderStats.Record("Officer data", "modules-feature-catalog", featureCatalogStartedAt)
-          end
-          -- Core Services section
-          local coreFeaturesStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin(false)
-          local coreSection = Dibs.AceGUI.AddSection(shell, tabs, "Core Services", "These services are always enabled and cannot be changed.")
-          for _, definition in ipairs(coreDefinitions) do
-            local f = featureByKey[definition.key]
-            local desc = f and f.description and f.description ~= "" and (" - " .. f.description) or ""
-            local dep = f and f.requires and (" [Requires: " .. f.requires .. "]") or ""
-            Dibs.AceGUI.AddLabel(shell, coreSection, definition.label .. " - LOCKED (Always enabled)" .. desc .. dep, true)
-          end
-          if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
-            Dibs.UIRenderStats.Record("Officer data", "modules-core-features-ui", coreFeaturesStartedAt)
-          end
-          -- Optional Features section with full metadata and working controls
-          local optionalFeaturesStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin(false)
-          local optionalSection = Dibs.AceGUI.AddSection(shell, tabs, "Optional Features", "Guild-wide activation is stored in the operational policy. Changes require GM authority and adopted governance.")
-          self.moduleControls = {}
-          for _, definition in ipairs(definitions) do
-            local f = featureByKey[definition.key]
-            local effectiveState = effectiveStates[definition.key]
-            local isEnabled = draft[definition.key] == true
-            local depBlocked = definition.requires and draft[definition.requires] ~= true
-            local label = f and f.label or definition.label
-            local desc = f and f.description and f.description ~= "" and f.description or ""
-            local category = f and f.category or "optional"
-            local defaultEnabled = f and f.defaultEnabled ~= false
-            local scope = f and f.scope or "guild"
-            local canDisable = f and f.canDisable == true
-            local depText = definition.requires and ("Requires: " .. definition.requires) or ""
-            local statusText = ""
-            if effectiveState then
-              if effectiveState.enabled then
-                statusText = " | Effective: ENABLED"
-              else
-                statusText = " | Effective: DISABLED"
-                if effectiveState.reasonCode then
-                  statusText = statusText .. " (" .. tostring(effectiveState.reasonCode) .. ")"
-                end
-              end
-            end
-            local featureSection = Dibs.AceGUI.AddSection(shell, optionalSection,
-              label .. " [" .. category .. "]", (desc ~= "" and desc .. " " or "") .. depText)
-            Dibs.AceGUI.AddLabel(shell, featureSection,
-              statusText ~= "" and statusText:sub(4) or "Not evaluated", true)
-            local control = Dibs.AceGUI.AddCheckBox(shell, featureSection, "Enable for guild", isEnabled, function(value)
-              if value == isEnabled then return end
-              -- Validate dependency: if enabling and dependency is disabled, auto-enable dependency
-              if value and definition.requires and draft[definition.requires] ~= true then
-                draft[definition.requires] = true
-              end
-              -- If disabling, check if any dependents are still enabled
-              if not value and registry and registry.GetDependents then
-                local dependents = registry.GetDependents(definition.key)
-                local blockedDependents = {}
-                for _, depId in ipairs(dependents) do
-                  if draft[depId] == true then
-                    table.insert(blockedDependents, depId)
-                  end
-                end
-                if #blockedDependents > 0 then
-                  self:SetStatus("Cannot disable " .. label .. ": dependent features active - " .. table.concat(blockedDependents, ", "))
-                  return
-                end
-              end
-              -- Special case: disabling rclootcouncil also disables historicalReconciliation
-              if definition.key == "rclootcouncil" and value ~= true and self.moduleDraft.historicalReconciliation ~= false then
-                self.moduleDraft.historicalReconciliation = false
-              end
-              draft[definition.key] = value
-              moduleUiDebug("MODULE_UI_CLICK module=" .. tostring(definition.key)
-                .. " oldDraft=" .. tostring(isEnabled)
-                .. " newDraft=" .. tostring(value)
-                .. " canManageModules=" .. tostring(canWrite))
-              self:Refresh()
-            end)
-            -- Disable control if: no write permission, dependency blocked
-            self.moduleControls[definition.key] = control
-            Dibs.AceGUI.SetDisabled(control, not canWrite or depBlocked)
-            if depBlocked then
-              Dibs.AceGUI.AddLabel(shell, featureSection,
-                "Blocked: requires " .. tostring(definition.requires) .. " to be enabled first.", true)
-            end
-          end
-          if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
-            Dibs.UIRenderStats.Record("Officer data", "modules-optional-features-ui", optionalFeaturesStartedAt)
-          end
-          local moduleActionsStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin(false)
-          local moduleActions = Dibs.AceGUI.AddInlineGroup(shell, optionalSection)
-          if dirty then
-            Dibs.AceGUI.AddLabel(shell, moduleActions, "Unsaved changes", true)
-            Dibs.AceGUI.AddButton(shell, moduleActions, "Reset", function()
-              self.moduleDraft = copyModules(self.moduleAuthoritativeModules)
-              self:Refresh()
-            end, 80)
-          end
-          if dirty then
-            local save = Dibs.AceGUI.AddButton(shell, moduleActions, "Save changes", function()
-              local authorized, authorizationReason = policy.CanChangeModules(nil)
-              if not authorized then self:SetStatus("Unable to save module settings: " .. tostring(authorizationReason or "authorization required")); return end
-              local ok, reason = policy.ChangeModules(self.moduleDraft, nil, "MODULE_ENABLEMENT")
-              self:SetStatus(ok and "Module settings saved." or (reason == "MODULE_DEPENDENCY_RCLootCouncil" and "Historical Reconciliation requires RCLootCouncil." or "Unable to save module settings: " .. tostring(reason or "unknown error")))
-              if ok then
-                self.moduleAuthoritativeModules = copyModules(policy.GetModuleValues and policy.GetModuleValues() or self.moduleDraft)
-                self.moduleDraft = copyModules(self.moduleAuthoritativeModules)
-              end
-              self:Refresh()
-            end, 140)
-            Dibs.AceGUI.SetDisabled(save, not canWrite)
-          end
-          if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
-            Dibs.UIRenderStats.Record("Officer data", "modules-actions-ui", moduleActionsStartedAt)
-          end
-          if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
-            Dibs.UIRenderStats.Record("Officer data", "modules-view-build", modulesViewStartedAt)
-          end
-          return
-        end
+    if self.activeTab == "modules" then renderModulesRoute(self, routeDB, tabs, status) return end
 
     -- Render the canonical Officer options directly from the shared
     -- AceConfig table.  This keeps Seasons, Rank Rules, Settings, Pre-Dibs,
@@ -9642,1481 +12079,11 @@ local function createAceWindow(initialRoute, deferInitialRender)
       return
     end
 
-    if self.activeTab == "eligibility" then
-      local labels = Dibs.L or {}
-      local seasonId = currentId or (Dibs.GetCurrentSeasonId and Dibs.GetCurrentSeasonId() or nil)
-      local sharedIdentity = moduleEnabled("seasonalRoster", routeDB)
-        and officerRouteVisible("seasonalRoster", routeDB)
-        and Dibs.SeasonalRoster and Dibs.SeasonalRoster.GetSeasonLifecycle
-        and Dibs.SeasonalRoster.GetSeasonLifecycle(seasonId)
-      local category = self.eligibilityPage
-      if category ~= "policy" and category ~= "identity" and category ~= "balance" then category = "policy" end
-      if sharedIdentity and category == "identity" then category = "policy" end
-      self.eligibilityPage = category
-      Dibs.AceGUI.AddHeading(shell, tabs, "Protected loot eligibility",
-        labels.UI_HELP_LOOT_ELIGIBILITY or "Shows which loot categories may use Dibs under the active guild policy.")
-      local categories = {
-        { text = labels.UI_TAB_LOOT_POLICY or "Loot Policy", value = "policy", description = labels.UI_TAB_LOOT_POLICY_HELP },
-      }
-      if not sharedIdentity then
-        categories[#categories + 1] = { text = labels.UI_TAB_MAIN_ALT_REVIEW or "Main/Alt Review",
-          value = "identity", description = labels.UI_TAB_MAIN_ALT_REVIEW_HELP }
-      end
-      categories[#categories + 1] = { text = labels.UI_TAB_BALANCE_REVIEW or "Balance Review",
-        value = "balance", description = labels.UI_TAB_BALANCE_REVIEW_HELP }
-      local categoryTabs = Dibs.AceGUI.AddTabs(shell, categories, function(value)
-        if value ~= self.eligibilityPage then
-          self.eligibilityPage = value
-          self:Refresh()
-        end
-      end, tabs, category)
-      if not categoryTabs then
-        Dibs.AceGUI.AddLabel(shell, tabs, labels.UI_TAB_UNAVAILABLE or "Categories unavailable.", true)
-        return
-      end
-      self.eligibilityTabs = categoryTabs
-      local scroll = Dibs.AceGUI.AddScrollableList(shell, categoryTabs, 700, 100) or categoryTabs
-      self._officerRouteScroll = scroll
-      renderSetupPageHelp(shell, scroll, self, routeDB)
-      if sharedIdentity then
-        Dibs.AceGUI.AddLabel(shell, scroll, labels.UI_IDENTITY_SHARED_HELP, true)
-        Dibs.AceGUI.AddButton(shell, scroll, labels.UI_OPEN_SEASON_IDENTITY, function()
-          Dibs.PlayerUI.OpenSeasonPage(self, seasonId, "identity", true)
-        end, 260)
-      end
-      self.eligibilityAdvanced = self.eligibilityAdvanced == true
-      local recommendedSection, eligibilityProjection
-      if category == "policy" then
-      local eligibilityProjectionStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin(false)
-      eligibilityProjection = Dibs.OfficerUI.GetEligibilityProjection(seasonId, {
-        expanded = self.eligibilityAdvanced, db = routeDB,
-      })
-      if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
-        Dibs.UIRenderStats.Record("Officer data", "eligibility-policy-projection", eligibilityProjectionStartedAt)
-      end
-      recommendedSection = Dibs.AceGUI.AddSection(shell, scroll, "Recommended categories",
-        "The active preset describes the default eligibility policy. Customize only when guild rules require it.")
-      Dibs.AceGUI.AddLabel(shell, recommendedSection,
-        eligibilityProjection.preset.label .. ": " .. eligibilityProjection.preset.description, true)
-      local categoryRows = {}
-      for _, category in ipairs(eligibilityProjection.categories or {}) do
-        categoryRows[#categoryRows + 1] = {
-          category.label,
-          category.state == "allow" and "Allowed" or "Blocked",
-          category.reason,
-          category = category,
-        }
-      end
-      Dibs.AceGUI.AddTable(shell, recommendedSection, {
-        { title = "Category", width = 150, tooltip = "Semantic loot category." },
-        { title = "Recommended", width = 100, tooltip = "Recommended presentation state." },
-        { title = "Reason", width = 420, tooltip = "Safe explanation for the current state." },
-      }, categoryRows, 220, nil, {
-        noScrolling = true,
-        contextMenu = function(row)
-          local category = row and row.category
-          if not category or not category.customizable then return {} end
-          return { { text = "Customize category", callback = function()
-            self.eligibilityCategoryKey = category.key
-            self.eligibilityAdvanced = true
-            self:Refresh()
-          end } }
-        end,
-      })
-      end
-      local eligibility = Dibs.CharacterEligibility
-      local relationships, relationshipError = {}, nil
-      local mainChanges, mainChangeError = {}, nil
-      if category ~= "policy" then
-      local relationshipReadStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin(false)
-      if eligibility and eligibility.ListRelationships then
-        relationships, relationshipError = eligibility.ListRelationships(Dibs.GetPlayerName(), seasonId, routeDB)
-      end
-      if eligibility and eligibility.ListMainChanges then
-        mainChanges, mainChangeError = eligibility.ListMainChanges(Dibs.GetPlayerName(), seasonId, routeDB)
-      end
-      if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
-        Dibs.UIRenderStats.Record("Officer data", "eligibility-relationship-reads", relationshipReadStartedAt)
-      end
-      relationships = type(relationships) == "table" and relationships or {}
-      mainChanges = type(mainChanges) == "table" and mainChanges or {}
-      end
-      if category == "identity" then
-      local relationshipSection = Dibs.AceGUI.AddSection(shell, scroll, "Main / alt declarations",
-        "Review player declarations. Approved links affect protected-loot history; rejected or suspended links do not.")
-      Dibs.AceGUI.AddHeader(shell, relationshipSection, "Main / alt declarations",
-        "Review pending character links and inspect previously reviewed declarations.")
-      local reasonControl = Dibs.AceGUI.AddEditBox(shell, relationshipSection, "Review reason", function(value)
-        self.eligibilityReviewReason = value or ""
-      end, 360)
-      routeFns.setControlText(reasonControl, self.eligibilityReviewReason or "")
-      local relationshipRows = {}
-      for _, relationship in ipairs(relationships) do
-        relationshipRows[#relationshipRows + 1] = {
-          tostring(relationship.mainCharacterName or relationship.mainCharacterId or "?"),
-          tostring(relationship.altCharacterName or relationship.altCharacterId or "?"),
-          tostring(relationship.status or "unknown"),
-          tostring(relationship.reviewReason or relationship.reason or ""),
-          relationshipId = relationship.relationshipId,
-        }
-      end
-      Dibs.AceGUI.AddTable(shell, relationshipSection, {
-        { title = "Main", width = 150 },
-        { title = "Alt", width = 150 },
-        { title = "Status", width = 100 },
-        { title = "Reason", width = 260 },
-      }, relationshipRows, 180)
-      if relationshipError then
-        Dibs.AceGUI.AddLabel(shell, relationshipSection, "Could not load declarations: " .. tostring(relationshipError), true)
-      elseif #relationshipRows == 0 then
-        Dibs.AceGUI.AddLabel(shell, relationshipSection, "No Main / alt declarations for this season.", true)
-      end
-      for _, relationship in ipairs(relationships) do
-        if relationship.status == "pending" then
-          local relationshipId = relationship.relationshipId
-          local altName = tostring(relationship.altCharacterName or relationship.altCharacterId or "alt")
-          local actions = Dibs.AceGUI.AddInlineGroup(shell, relationshipSection)
-          local function reviewRelationship(status)
-            local result = Dibs.OfficerUI.ReviewEligibilityRelationship(
-              relationshipId, status, self.eligibilityReviewReason)
-            self:SetStatus(result and result.ok and ("Declaration " .. status .. ".")
-              or (result and tostring(result.diagnostic or result.reasonCode) or "Review failed."))
-            self:Refresh()
-          end
-          Dibs.AceGUI.AddButton(shell, actions, "Approve " .. altName, function()
-            reviewRelationship("approved")
-          end, 130)
-          Dibs.AceGUI.AddButton(shell, actions, "Reject " .. altName, function()
-            reviewRelationship("rejected")
-          end, 130)
-          Dibs.AceGUI.AddButton(shell, actions, "Suspend " .. altName, function()
-            reviewRelationship("suspended")
-          end, 130)
-        end
-      end
-      local mainChangeSection = Dibs.AceGUI.AddSection(shell, scroll, "Main-change requests",
-        "Approving a request starts the standard probation period (14 days by default).")
-      local mainChangeRows = {}
-      for _, change in ipairs(mainChanges) do
-        mainChangeRows[#mainChangeRows + 1] = {
-          tostring(change.oldMainName or change.oldMainId or "?"),
-          tostring(change.newMainName or change.newMainId or "?"),
-          tostring(change.status or "unknown"),
-          tostring(change.reason or ""),
-          changeId = change.changeId,
-        }
-      end
-      Dibs.AceGUI.AddTable(shell, mainChangeSection, {
-        { title = "Current main", width = 150 },
-        { title = "Requested main", width = 150 },
-        { title = "Status", width = 100 },
-        { title = "Reason", width = 260 },
-      }, mainChangeRows, 150)
-      if mainChangeError then
-        Dibs.AceGUI.AddLabel(shell, mainChangeSection, "Could not load main-change requests: " .. tostring(mainChangeError), true)
-      elseif #mainChangeRows == 0 then
-        Dibs.AceGUI.AddLabel(shell, mainChangeSection, "No Main-change requests for this season.", true)
-      end
-      for _, change in ipairs(mainChanges) do
-        if change.status == "pending" then
-          local changeId = change.changeId
-          local newMainName = tostring(change.newMainName or change.newMainId or "main")
-          Dibs.AceGUI.AddButton(shell, mainChangeSection,
-            "Approve " .. newMainName .. " (14-day probation)", function()
-              local result = Dibs.OfficerUI.ReviewEligibilityMainChange(changeId, {
-                reason = self.eligibilityReviewReason,
-              })
-              self:SetStatus(result and result.ok and "Main change approved with probation."
-                or (result and tostring(result.diagnostic or result.reasonCode) or "Review failed."))
-              self:Refresh()
-            end, 270)
-        end
-      end
-      end
-      if category == "balance" then
-      local reconciliationCharacters, reconciliationChoices = {}, {}
-      for _, relationship in ipairs(relationships) do
-        if relationship.status == "approved" then
-          local mainId, altId = relationship.mainCharacterId, relationship.altCharacterId
-          local mainName = tostring(relationship.mainCharacterName or mainId or "")
-          local altName = tostring(relationship.altCharacterName or altId or "")
-          if mainId and not reconciliationChoices[mainId] then
-            reconciliationCharacters[#reconciliationCharacters + 1] = mainId
-            reconciliationChoices[mainId] = mainName
-          end
-          if altId and not reconciliationChoices[altId] then
-            reconciliationCharacters[#reconciliationCharacters + 1] = altId
-            reconciliationChoices[altId] = altName
-          end
-        end
-      end
-      if #reconciliationCharacters > 0 and Dibs.SeasonalRoster
-        and Dibs.SeasonalRoster.GetBalanceReconciliationPreview then
-        table.sort(reconciliationCharacters, function(a, b)
-          return tostring(reconciliationChoices[a]) < tostring(reconciliationChoices[b])
-        end)
-        local reconciliationSection = Dibs.AceGUI.AddSection(shell, scroll,
-          "Main/Alt Dibs balance review",
-          "Review every linked balance. The selected Main balance is retained; other balances are not added.")
-        local rosterSeasons, rosterSeasonReason = Dibs.SeasonalRoster.ListSeasons()
-        rosterSeasons = type(rosterSeasons) == "table" and rosterSeasons or {}
-        local rosterSeasonChoices, selectedRosterSeason = {}, nil
-        for _, rosterSeason in ipairs(rosterSeasons) do
-          rosterSeasonChoices[rosterSeason.seasonId] = rosterSeason.name
-          if not selectedRosterSeason or rosterSeason.identitySeasonId == seasonId then selectedRosterSeason = rosterSeason end
-          if rosterSeason.seasonId == self.eligibilityRosterSeasonId then selectedRosterSeason = rosterSeason end
-        end
-        if #rosterSeasons > 0 then
-          if not selectedRosterSeason or not rosterSeasonChoices[self.eligibilityRosterSeasonId] then
-            self.eligibilityRosterSeasonId = selectedRosterSeason.seasonId
-          end
-          local rosterSeasonSelector = Dibs.AceGUI.AddDropdown(shell, reconciliationSection,
-            "Roster season", rosterSeasonChoices, function(value)
-              self.eligibilityRosterSeasonId = value
-              self:Refresh()
-            end, 260)
-          Dibs.AceGUI.SetValue(rosterSeasonSelector, self.eligibilityRosterSeasonId)
-        end
-        local previewCharacter = self.eligibilityReconciliationCharacter
-        if not reconciliationChoices[previewCharacter] then previewCharacter = reconciliationCharacters[1] end
-        self.eligibilityReconciliationCharacter = previewCharacter
-        local characterSelector = Dibs.AceGUI.AddDropdown(shell, reconciliationSection,
-          "Linked character", reconciliationChoices, function(value)
-            self.eligibilityReconciliationCharacter = value
-            self:Refresh()
-          end, 280)
-        Dibs.AceGUI.SetValue(characterSelector, previewCharacter)
-        local preview, previewReason
-        if #rosterSeasons > 0 then
-          preview, previewReason = Dibs.SeasonalRoster.GetBalanceReconciliationPreview(
-            self.eligibilityRosterSeasonId, previewCharacter, Dibs.GetPlayerName())
-        else
-          previewReason = rosterSeasonReason or "NO_ROSTER_SEASON"
-        end
-        if preview then
-          local balanceRows = {}
-          for _, source in ipairs(preview.sourceBalances or {}) do
-            balanceRows[#balanceRows + 1] = { source.character,
-              tostring(source.balance), tostring(source.pendingReservations or 0),
-              source.characterKey == preview.mainCharacterKey and "Retain Main balance" or "Review / correction" }
-          end
-          Dibs.AceGUI.AddTable(shell, reconciliationSection, {
-            { title = "Character", width = 180 }, { title = "Current balance", width = 120 },
-            { title = "Pending Dibs", width = 110 }, { title = "Review", width = 180 },
-          }, balanceRows, 140, nil, { noScrolling = true })
-          Dibs.AceGUI.AddLabel(shell, reconciliationSection,
-            "Proposed person balance: " .. tostring(preview.resultingPersonBalance), true)
-          Dibs.AceGUI.AddLabel(shell, reconciliationSection,
-            ((Dibs.L or {}).SEASONAL_ROSTER_BALANCE_ACTIVATION_BLOCKED
-              or "Season activation remains blocked: %s."):format(tostring(preview.activationBlockReason)), true)
-          local correctionReason = Dibs.AceGUI.AddEditBox(shell, reconciliationSection,
-            (Dibs.L or {}).SEASONAL_ROSTER_BALANCE_CORRECTION_REASON or "Reason for this balance correction",
-            function(value)
-              self.eligibilityReconciliationReason = value or ""
-              self.eligibilityBalanceConfirmed = false
-              if self.eligibilityBalanceConfirmControl then Dibs.AceGUI.SetValue(self.eligibilityBalanceConfirmControl, false) end
-            end, 360)
-          if correctionReason and correctionReason.SetText then
-            correctionReason:SetText(self.eligibilityReconciliationReason or "")
-          end
-          Dibs.AceGUI.AddLabel(shell, reconciliationSection,
-            (Dibs.L or {}).SEASONAL_ROSTER_BALANCE_CORRECTION_HELP
-              or "Each button appends one audited correction and sets that linked Alt balance to zero. The selected Main balance is retained.", true)
-          if not preview.pendingReservations then
-            local previewToken = tostring(self.eligibilityRosterSeasonId) .. ":" .. tostring(preview.previewId)
-            if self.eligibilityBalancePreviewToken ~= previewToken then
-              self.eligibilityBalancePreviewToken, self.eligibilityBalanceConfirmed = previewToken, false
-            end
-            self.eligibilityBalanceConfirmControl = Dibs.AceGUI.AddCheckBox(shell, reconciliationSection,
-              (Dibs.L or {}).SEASONAL_ROSTER_BALANCE_CONFIRM, self.eligibilityBalanceConfirmed == true,
-              function(value) self.eligibilityBalanceConfirmed = value == true end)
-            for _, adjustment in ipairs(preview.adjustments or {}) do
-              local targetName = adjustment.character
-              local expectedPreview = {
-                previewId = preview.previewId,
-                sourceLedgerRevision = preview.sourceLedgerRevision,
-                eligibilityRevision = preview.eligibilityRevision,
-                mainCharacterKey = preview.mainCharacterKey,
-                personGroupId = preview.personGroupId,
-                ledgerId = preview.ledgerId,
-              }
-              Dibs.AceGUI.AddButton(shell, reconciliationSection,
-                ((Dibs.L or {}).SEASONAL_ROSTER_BALANCE_CORRECT_ALT or "Set %s balance to 0"):format(targetName), function()
-                  if not self.eligibilityBalanceConfirmed or self.eligibilityBalancePreviewToken ~= previewToken then
-                    self:SetStatus(Dibs.OfficerUI.SeasonalText("CONFIRMATION_REQUIRED")); return
-                  end
-                  if not tostring(self.eligibilityReconciliationReason or ""):find("%S") then
-                    self:SetStatus(Dibs.OfficerUI.SeasonalText("REASON_REQUIRED")); return
-                  end
-                  self.eligibilityBalanceConfirmed = false
-                  local operationId = Dibs.NewId and Dibs.NewId("main-alt-reconciliation")
-                  local result = Dibs.SeasonalRoster.ApplyLegacyBalanceCorrection(
-                    self.eligibilityRosterSeasonId, targetName, expectedPreview,
-                    self.eligibilityReconciliationReason, operationId, true, Dibs.GetPlayerName())
-                  self:SetStatus(result and result.ok
-                    and ((Dibs.L or {}).SEASONAL_ROSTER_BALANCE_CORRECTED or "Balance correction recorded.")
-                    or ((Dibs.L or {}).SEASONAL_ROSTER_BALANCE_CORRECTION_FAILED or "Balance correction failed: ")
-                      .. Dibs.OfficerUI.SeasonalText(result and (result.code or result.diagnostic) or "SERVICE_UNAVAILABLE"))
-                  self:Refresh()
-                end, 360)
-            end
-          end
-        else
-          Dibs.AceGUI.AddLabel(shell, reconciliationSection,
-            "Balance preview unavailable: " .. tostring(previewReason), true)
-        end
-      elseif relationshipError then
-        Dibs.AceGUI.AddLabel(shell, scroll, "Could not load declarations: " .. tostring(relationshipError), true)
-      elseif not eligibility or not eligibility.ListRelationships or not Dibs.SeasonalRoster
-        or not Dibs.SeasonalRoster.GetBalanceReconciliationPreview then
-        Dibs.AceGUI.AddLabel(shell, scroll, labels.UI_ELIGIBILITY_BALANCE_UNAVAILABLE
-          or "Balance review unavailable.", true)
-      else
-        Dibs.AceGUI.AddLabel(shell, scroll, labels.UI_ELIGIBILITY_NO_APPROVED
-          or "No approved Main / alt declarations for this season.", true)
-      end
-      end
-      if category ~= "policy" then return end
-      Dibs.AceGUI.AddButton(shell, recommendedSection, self.eligibilityAdvanced and "Hide Customize" or "Customize", function()
-        self.eligibilityAdvanced = not self.eligibilityAdvanced
-        self:Refresh()
-      end, 140)
-      if not self.eligibilityAdvanced then
-        return
-      end
-      local customSection = Dibs.AceGUI.AddSection(shell, scroll, "Custom eligibility",
-        "Choose a category to review or adjust its protected-loot policy.")
-      local customRows = {}
-      for _, category in ipairs(eligibilityProjection.categories or {}) do
-        local enabled = category.currentState and category.currentState.enabled
-        customRows[#customRows + 1] = {
-          category.label,
-          enabled == false and "Blocked" or "Allowed",
-          category = category,
-        }
-      end
-      self.eligibilityCategoryKey = self.eligibilityCategoryKey or (eligibilityProjection.categories[1] and eligibilityProjection.categories[1].key)
-      local selectedCategory
-      for _, category in ipairs(eligibilityProjection.categories or {}) do
-        if category.key == self.eligibilityCategoryKey then selectedCategory = category break end
-      end
-      Dibs.AceGUI.AddTable(shell, customSection, {
-        { title = "Category", width = 220, tooltip = "Semantic loot category." },
-        { title = "State", width = 110, tooltip = "Current policy state." },
-      }, customRows, 190, nil, {
-        onRowClick = function(row)
-          if row and row.category then self.eligibilityCategoryKey = row.category.key; self:Refresh() end
-        end,
-        contextMenu = function(row)
-          local category = row and row.category
-          if not category then return {} end
-          self.eligibilityCategoryKey = category.key
-          if not category.editable then return { { text = "View reason", callback = function() self:Refresh() end } } end
-          return {
-            { text = "Allow", callback = function() self.eligibilityDraftState = "allow"; self:Refresh() end },
-            { text = "Block", callback = function() self.eligibilityDraftState = "block"; self:Refresh() end },
-            { text = "Reset to recommended", callback = function() self.eligibilityDraftState = nil; self:Refresh() end },
-            { text = "View reason", callback = function() self:Refresh() end },
-          }
-        end,
-      })
-      if selectedCategory then
-        local family = selectedCategory.semanticFamily
-        local policy = Dibs.CharacterEligibility and Dibs.CharacterEligibility.GetPolicy
-          and Dibs.CharacterEligibility.GetPolicy(seasonId, family) or nil
-        local enabled = self.eligibilityDraftState == "allow"
-          or (self.eligibilityDraftState ~= "block" and selectedCategory.currentState.enabled ~= false)
-        local selectedSection = Dibs.AceGUI.AddSection(shell, customSection, selectedCategory.label,
-          "Current state: " .. (enabled and "Allowed" or "Blocked") .. ". " .. tostring(selectedCategory.reason or "No additional reason available."))
-        if selectedCategory.editable then
-          self.eligibilityPolicyDrafts = self.eligibilityPolicyDrafts or {}
-          local draftKey = tostring(seasonId) .. ":" .. tostring(family)
-          local draft = self.eligibilityPolicyDrafts[draftKey] or {
-            difficultyScope = policy and policy.difficultyScope or "ALL",
-            enforcementOutcome = policy and policy.enforcementOutcome or "block",
-            completionThreshold = tostring(policy and policy.completionThreshold or 4),
-          }
-          local detail = Dibs.AceGUI.AddInlineGroup(shell, selectedSection)
-          local scope = Dibs.AceGUI.AddDropdown(shell, detail, "Difficulty scope", { ALL = "All difficulties", SAME = "Same difficulty" },
-            function(value) draft.difficultyScope = value; self.eligibilityPolicyDrafts[draftKey] = draft end, 220)
-          Dibs.AceGUI.SetValue(scope, draft.difficultyScope)
-          local outcome = Dibs.AceGUI.AddDropdown(shell, detail, "Duplicate outcome", { block = "Block", downgrade = "Downgrade", review = "Officer review", warn = "Warn", allow = "Allow" },
-            function(value) draft.enforcementOutcome = value; self.eligibilityPolicyDrafts[draftKey] = draft end, 220)
-          Dibs.AceGUI.SetValue(outcome, draft.enforcementOutcome)
-          local threshold
-          if family == "TOKEN" then
-            threshold = Dibs.AceGUI.AddEditBox(shell, detail, "Curio completion slots",
-              function(value) draft.completionThreshold = value; self.eligibilityPolicyDrafts[draftKey] = draft end, 120)
-            routeFns.setControlText(threshold, draft.completionThreshold)
-          end
-          Dibs.AceGUI.AddButton(shell, detail, "Save", function()
-            local payload = {
-              seasonId = seasonId, family = family, enabled = enabled,
-              difficultyScope = policy and policy.difficultyScope or "ALL",
-              enforcementOutcome = policy and policy.enforcementOutcome or "BLOCK",
-            }
-            if scope and scope.GetValue then payload.difficultyScope = scope:GetValue() end
-            if outcome and outcome.GetValue then payload.enforcementOutcome = outcome:GetValue() end
-            if threshold then payload.completionThreshold = tonumber(getControlText(threshold)) or 4 end
-            local result = Dibs.OfficerUI.SaveEligibilityPolicy(payload)
-            self.eligibilityDraftState = nil
-            if result.ok then self.eligibilityPolicyDrafts[draftKey] = nil end
-            self:SetStatus(result.ok and "Protected-loot policy saved." or (result.diagnostic or "Unable to save protected-loot policy."))
-            self:Refresh()
-          end, 90)
-          Dibs.AceGUI.AddButton(shell, detail, "Cancel", function()
-            self.eligibilityDraftState = nil
-            self.eligibilityAdvanced = false
-            self.eligibilityPolicyDrafts[draftKey] = nil
-            self:Refresh()
-          end, 90)
-        end
-      end
-      return
-    end
+    if self.activeTab == "eligibility" then renderEligibilityRoute(self, routeFns, routeDB, tabs, current, currentId, status) return end
 
-    if self.activeTab == "disputes" then
-      -- The queue can contain evidence, controls and a full audit timeline;
-      -- keep it inside its own scrollable content area instead of letting the
-      -- TreeGroup clip the resolution actions below the fold.
-      local requestPageRoot = tabs
-      local helpText = Dibs.L or {}
-      local requestChildrenBefore = #(requestPageRoot.children or {})
-      local requestRenderComplete = false
-      local function finishRequestRender(requestCount)
-        if requestRenderComplete then return end
-        requestRenderComplete = true
-        uiDebug("ROUTE=requests RENDER_END PAGE_ROOT=" .. widgetIdentity(requestPageRoot)
-          .. " CONTENT_HOST=" .. widgetIdentity(contentHost)
-          .. " REQUEST_COUNT=" .. tostring(tonumber(requestCount) or 0)
-          .. " SELECTED_REQUEST=" .. tostring(self.disputeSelectedId or "nil")
-          .. " CHILD_COUNT_BEFORE=" .. tostring(requestChildrenBefore)
-          .. " CHILD_COUNT_AFTER=" .. tostring(#(requestPageRoot.children or {})))
-      end
-      uiDebug("ROUTE=requests RENDER_BEGIN PAGE_ROOT=" .. widgetIdentity(requestPageRoot)
-        .. " CONTENT_HOST=" .. widgetIdentity(contentHost)
-        .. " REQUEST_COUNT=pending SELECTED_REQUEST=" .. tostring(self.disputeSelectedId or "nil")
-        .. " CHILD_COUNT_BEFORE=" .. tostring(requestChildrenBefore))
-      local tablePage = Dibs.AceGUI.AddTablePage(shell, tabs, {
-        footer = true, boundsFrame = navigation.content,
-      })
-      if not tablePage then finishRequestRender(0); return end
-      self.disputeTablePage = tablePage
-      local pageHeader = tablePage.header
-      Dibs.AceGUI.AddHeader(shell, pageHeader, "Officer review requests", helpText.UI_HELP_REVIEW_REQUESTS)
-      local statusChoices = { [""] = "All statuses" }
-      for key, value in pairs(Dibs.Disputes and Dibs.Disputes.GetStatuses and Dibs.Disputes.GetStatuses() or {}) do
-        statusChoices[value] = value == "Closed" and (Dibs.L.REQUEST_CLOSED or "Closed")
-          or value == "Archived" and (Dibs.L.REQUEST_ARCHIVED or "Archived") or value
-      end
-      self.disputeStatusFilter = self.disputeStatusFilter or ""
-      self.disputeQuery = self.disputeQuery or ""
-      local filterSection = Dibs.AceGUI.AddInlineGroup(shell, pageHeader)
-      local filter = Dibs.AceGUI.AddDropdown(shell, filterSection, "Status", statusChoices, function(value)
-        self.disputeStatusFilter = value or ""
-        self.disputePage = 1
-        self:Refresh()
-      end, 190)
-      Dibs.AceGUI.SetValue(filter, self.disputeStatusFilter)
-      local strings = Dibs.L or {}
-      local followUpFilter = Dibs.AceGUI.AddDropdown(shell, filterSection, strings.REQUEST_QUEUE_FILTER or "Follow-up",
-        { all = strings.REQUEST_ALL or "All requests", due = strings.REQUEST_DUE or "Due",
-          assigned = strings.REQUEST_ASSIGNED_ME or "Assigned to me", waiting = strings.REQUEST_WAITING or "Waiting for player",
-          resolved = strings.REQUEST_CONCLUDED or "Concluded", archived = strings.REQUEST_ARCHIVED or "Archived" }, function(value)
-          self.disputeFollowUpFilter, self.disputePage = value or "all", 1
-          self:Refresh()
-        end, 190)
-      Dibs.AceGUI.SetValue(followUpFilter, self.disputeFollowUpFilter or "all")
-      self.disputeSearchBox = Dibs.AceGUI.AddEditBox(shell, filterSection, "Search", function(value)
-        self.disputeQuery = value or ""
-        self.disputePage = 1
-        self:Refresh()
-      end, 300)
-      routeFns.setControlText(self.disputeSearchBox, self.disputeQuery)
-      Dibs.AceGUI.AddButton(shell, filterSection, "Clear", function()
-        self.disputeQuery, self.disputeStatusFilter, self.disputeSelectedId = "", "", nil
-        self.disputeFollowUpFilter = "all"
-        self:Refresh()
-      end, 70)
+    if self.activeTab == "disputes" then renderDisputesRoute(self, routeFns, routeDB, tabs, current, status) return end
 
-      local pageSize = tonumber(self.disputePageSize) or 10
-      if pageSize ~= 5 and pageSize ~= 10 and pageSize ~= 15 and pageSize ~= 20 then pageSize = 10 end
-      self.disputePageSize = pageSize
-      local requests, queueReason, queueTotalCount, queuePage = {}, nil, nil, nil
-      local queuePreflightPassed = false
-      if Dibs.Disputes and Dibs.Disputes.ListForOfficer then
-        requests, queueReason, queueTotalCount, queuePage = Dibs.Disputes.ListForOfficer(nil, {
-          status = self.disputeStatusFilter ~= "" and self.disputeStatusFilter or nil,
-          query = self.disputeQuery,
-          filter = self.disputeFollowUpFilter,
-          page = self.disputePage,
-          pageSize = pageSize,
-          db = routeDB,
-        })
-        queuePreflightPassed = queueReason == nil
-      end
-      if queueReason then
-        self.disputeQueueError = "Officer access required: " .. tostring(queueReason)
-        finishRequestRender(0)
-        requests = {}
-      else
-        self.disputeQueueError = nil
-        -- ListForOfficer has just verified that Requests is enabled and that
-        -- this viewer is an Officer. Reuse that module check for this render;
-        -- Pump still checks Developer Mode and Independent Raid isolation.
-        -- Reminder scanning is handled by Sync lifecycle, so only flush delivery.
-        local deliveryPumpStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin
-          and Dibs.UIRenderStats.Begin(false)
-        if queuePreflightPassed and Dibs.RequestDelivery then Dibs.RequestDelivery.Pump(true, true, routeDB) end
-        if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
-          Dibs.UIRenderStats.Record("Officer data", "disputes-request-delivery-pump", deliveryPumpStartedAt)
-        end
-      end
-      uiDebug("ROUTE=requests REQUEST_COUNT=" .. tostring(#(requests or {})))
-      local displayRequests, pageNumber, totalPages, rowCount
-      if type(queueTotalCount) == "number" then
-        displayRequests = requests
-        pageNumber = tonumber(queuePage) or 1
-        totalPages = math.max(1, math.ceil(queueTotalCount / pageSize))
-        rowCount = queueTotalCount
-      else
-        displayRequests, pageNumber, totalPages, rowCount = Dibs.AceGUI.GetPageSlice(requests,
-          self.disputePage, pageSize)
-      end
-      self.disputePage = pageNumber
-      local requestRows = {}
-      local rowPresentationStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin
-        and Dibs.UIRenderStats.Begin(false)
-      for _, request in ipairs(displayRequests) do
-        local presentation = buildOfficerRequestRow(request)
-        requestRows[#requestRows + 1] = {
-          routeFns.formatHistoryDate(request.createdAt or request.updatedAt),
-          presentation.details.player,
-          presentation.details.item,
-          presentation.status.label,
-          request = request,
-        }
-      end
-      if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
-        Dibs.UIRenderStats.Record("Officer data", "disputes-row-presentation", rowPresentationStartedAt)
-      end
-      self.disputePagination = Dibs.AceGUI.AddPaginationFooter(shell, tablePage, {
-        pageSize = pageSize,
-        onPrevious = function()
-          self.disputePage = math.max(1, self.disputePage - 1)
-          self:Refresh()
-        end,
-        onNext = function()
-          self.disputePage = math.min(totalPages, self.disputePage + 1)
-          self:Refresh()
-        end,
-        onPageSizeChanged = function(value)
-          local nextSize = tonumber(value)
-          if nextSize == 5 or nextSize == 10 or nextSize == 15 or nextSize == 20 then
-            self.disputePageSize, self.disputePage = nextSize, 1
-            self:Refresh()
-          end
-        end,
-      })
-      self.disputePagination.UpdateState(pageNumber, rowCount, pageSize)
-      local metrics = Dibs.AceGUI.GetLayoutMetrics()
-      local tableBuildStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin
-        and Dibs.UIRenderStats.Begin(false)
-      Dibs.AceGUI.AddTable(shell, tablePage.scroll, {
-        { title = "Date", width = 145, minWidth = 112, weight = 2, tooltip = helpText.UI_HELP_REVIEW_REQUESTS },
-        { title = "Player", width = 125, minWidth = 100, weight = 2, tooltip = helpText.UI_HELP_REVIEW_REQUESTS },
-        { title = "Item / Request", width = 220, minWidth = 150, weight = 3, tooltip = helpText.UI_HELP_REVIEW_REQUESTS },
-        { title = "Status", width = 135, minWidth = 100, weight = 2, tooltip = helpText.UI_HELP_REVIEW_REQUESTS },
-      }, requestRows, nil, nil, {
-        noScrolling = true, fluidColumns = true, headerParent = tablePage.columnHeader,
-        widthHint = getOfficerContentWidth(frame, shell),
-        horizontalPadding = metrics.tableHorizontalPadding,
-        scrollbarReserve = metrics.tableScrollbarReserve, columnGap = metrics.tableColumnGap,
-        rowHeight = math.max(metrics.rowHeight, metrics.buttonHeight + 8),
-        emptyText = self.disputeQueueError or "No requests match the current filters.",
-        allowTableSort = false,
-        onRowClick = function(row)
-          if row and row.request then
-            openRequestDetail(row.request)
-          end
-        end,
-        contextMenu = function(row)
-          if not row.request then return nil end
-          return {
-            { text = "Open request", callback = function() openRequestDetail(row.request) end },
-            { text = "View player Dibs", callback = function()
-              local playerName = requestPlayerPresentation(row.request)
-              if Dibs.PlayerUI and Dibs.PlayerUI.Show then Dibs.PlayerUI.Show(playerName ~= "" and playerName or nil) end
-            end },
-            { text = "View player history", callback = function()
-              local playerName = requestPlayerPresentation(row.request)
-              if Dibs.Message then Dibs.Message("Player history: " .. tostring(playerName ~= "" and playerName or "Unavailable")) end
-            end },
-            { text = "Copy Name-Realm", callback = function()
-              local playerName = requestPlayerPresentation(row.request)
-              if Dibs.Message then Dibs.Message("Name-Realm: " .. tostring(playerName ~= "" and playerName or "Unavailable")) end
-            end },
-            { text = "Copy item link", callback = function()
-              local evidence = row.request.evidence and row.request.evidence[1] or {}
-              local item = evidence.item or evidence.itemID or row.request.itemName or row.request.itemID or "Unavailable"
-              if Dibs.Message then Dibs.Message("Item: " .. tostring(item)) end
-            end },
-          }
-        end,
-      })
-      if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
-        Dibs.UIRenderStats.Record("Officer data", "disputes-table-build", tableBuildStartedAt)
-      end
-      Dibs.AceGUI.SetValue(self.disputePagination.pageSize, tostring(pageSize))
-      tablePage.UpdateViewportHeight()
-
-      finishRequestRender(#(requests or {}))
-
-      if false and self.disputeSelectedId then
-        local selected = Dibs.Disputes.GetRequest(self.disputeSelectedId, nil)
-        if selected then
-          local evidence = selected.evidence and selected.evidence[1] or {}
-          local summary = requestEvidencePresentation(selected, evidence)
-          local detailSection = Dibs.AceGUI.AddSection(shell, tabs, "Request", "Review the request in plain language before opening advanced officer tools.")
-          Dibs.AceGUI.AddPropertyTable(shell, detailSection, {
-            { "Player", summary.player ~= "" and summary.player or "Missing player information" },
-            { "Item / request", summary.item ~= "" and summary.item or "Missing item information" },
-            { "Status", tostring(selected.status or "Open") },
-            { "Issue", summary.issue ~= "" and summary.issue or "Other" },
-            { "Note", summary.note ~= "" and summary.note or "No note provided" },
-            { "Evidence", summary.evidence },
-          }, 260)
-          self.disputeTechnicalExpanded = self.disputeTechnicalExpanded == true
-          Dibs.AceGUI.AddButton(shell, tabs, self.disputeTechnicalExpanded and "Hide technical details" or "Show technical details", function()
-            self.disputeTechnicalExpanded = not self.disputeTechnicalExpanded
-            self:Refresh()
-          end, 190)
-          if self.disputeTechnicalExpanded then
-            local technicalSection = Dibs.AceGUI.AddSection(shell, tabs, "Technical details", "Diagnostic evidence is available when an Officer needs to investigate the request.")
-            local unavailable = evidence.unavailableFields and table.concat(evidence.unavailableFields, ", ") or "none"
-            Dibs.AceGUI.AddPropertyTable(shell, technicalSection, {
-              { "Evidence source", tostring(evidence.source or "Unavailable") },
-              { "Integration", tostring(evidence.integrationStatus or "Unavailable") },
-              { "Integration reason", tostring(evidence.integrationReason or "Unavailable") },
-              { "Transaction", tostring(evidence.transactionRef or "Unavailable") },
-              { "Award/history reference", tostring(evidence.awardRef or evidence.historyRef or "Unavailable") },
-              { "Unavailable fields", unavailable },
-            }, 260)
-          end
-
-          local resolutionSection = Dibs.AceGUI.AddSection(shell, tabs, "Review actions", "Choose the normal next step. Advanced officer tools are separate.")
-          self.disputeReason = self.disputeReason or ""
-          local dangerousButtons = {}
-          local updateDangerousButtons
-          local reason = Dibs.AceGUI.AddEditBox(shell, resolutionSection, "Reason or question", function(value)
-            self.disputeReason = value or ""
-            if updateDangerousButtons then updateDangerousButtons() end
-          end, 540)
-          routeFns.setControlText(reason, self.disputeReason)
-
-          local function resolve(action, options)
-            options = options or {}
-            options.reason = self.disputeReason
-            local result, resolveReason = Dibs.Disputes.Resolve(self.disputeSelectedId, action, options, nil)
-            self.disputeStatusMessage = result and ("Request updated: " .. tostring(result.request and result.request.status or "done"))
-              or ("Unable to update request: " .. tostring(resolveReason or "unknown error"))
-            if result then
-              self.disputeReason, self.disputeAmount = "", ""
-              self.disputeCorrectPlayer, self.disputeCorrectItem = nil, nil
-              self.disputeCorrectPlayerQuery, self.disputeCorrectItemQuery = "", ""
-              self.disputeCorrectItemKey = nil
-              self.disputeCorrectionFiltersInitialized = false
-              self.disputeTargetRequestId = nil
-              self.disputeConfirmed = false
-            end
-            self:Refresh()
-          end
-
-          local function protectedActionDecision(actionId)
-            if not Dibs.Permissions or type(Dibs.Permissions.Evaluate) ~= "function" then return nil end
-            local ok, decision = pcall(Dibs.Permissions.Evaluate, actionId, nil)
-            return ok and decision or nil
-          end
-          local function protectedActionAllowed(actionId)
-            local decision = protectedActionDecision(actionId)
-            return decision and decision.allowed == true
-          end
-          local function hasTargetCorrectionSelection()
-            return trimText(self.disputeCorrectPlayer) ~= ""
-              or (self.disputeCorrectItemKey ~= nil and trimText(self.disputeCorrectItem) ~= "")
-          end
-          local terminal = selected.status == "Resolved" or selected.status == "Rejected"
-          updateDangerousButtons = function()
-            local authorized = trimText(self.disputeReason) ~= "" and self.disputeConfirmed == true and not terminal
-            local adjustmentDecision = protectedActionDecision("ledger.adjust")
-            local allowed = {
-              authorized and protectedActionAllowed("ledger.adjust"),
-              authorized and protectedActionAllowed("ledger.refund"),
-              authorized and protectedActionAllowed("ledger.adjust"),
-              authorized and protectedActionAllowed("ledger.adjust"),
-              authorized and adjustmentDecision and adjustmentDecision.allowed and adjustmentDecision.role == "gm",
-              authorized and hasTargetCorrectionSelection(),
-            }
-            for index, control in ipairs(dangerousButtons) do
-              Dibs.AceGUI.SetDisabled(control, not allowed[index])
-            end
-          end
-          local actionGroup = Dibs.AceGUI.AddInlineGroup(shell, resolutionSection)
-          local reviewButton = Dibs.AceGUI.AddButton(shell, actionGroup, "Start review", function() resolve("under_review") end, 110)
-          local questionButton = Dibs.AceGUI.AddButton(shell, actionGroup, "Ask for information", function() resolve("ask_information", { question = self.disputeReason }) end, 150)
-          local noCorrection = Dibs.AceGUI.AddButton(shell, actionGroup, (Dibs.L or {}).REQUEST_RESOLVE_NO_CORRECTION or "Close without correction", function() resolve("no_correction") end, 210)
-          local duplicate = Dibs.AceGUI.AddButton(shell, actionGroup, "Mark duplicate", function() resolve("duplicate", { duplicateOf = self.disputeDuplicateId }) end, 110)
-          local reject = Dibs.AceGUI.AddButton(shell, actionGroup, "Reject", function() resolve("reject") end, 80)
-          local reopen = Dibs.AceGUI.AddButton(shell, actionGroup, "Reopen", function() resolve("reopen") end, 80)
-          Dibs.AceGUI.SetDisabled(reviewButton, terminal)
-          Dibs.AceGUI.SetDisabled(questionButton, terminal)
-          Dibs.AceGUI.SetDisabled(noCorrection, terminal or trimText(self.disputeReason) == "")
-          Dibs.AceGUI.SetDisabled(duplicate, terminal)
-          Dibs.AceGUI.SetDisabled(reject, terminal or trimText(self.disputeReason) == "")
-          Dibs.AceGUI.SetDisabled(reopen, not terminal)
-          Dibs.AceGUI.AddLabel(shell, resolutionSection, self.disputeStatusMessage or "Choose an action. Advanced officer tools require authorization, a reason, and explicit confirmation.", true)
-
-          self.disputeAdvancedExpanded = self.disputeAdvancedExpanded == true
-          Dibs.AceGUI.AddButton(shell, tabs, self.disputeAdvancedExpanded and "Hide advanced officer tools" or "Show advanced officer tools", function()
-            self.disputeAdvancedExpanded = not self.disputeAdvancedExpanded
-            self:Refresh()
-          end, 230)
-
-          local targetButton
-          local correction, refund, revoke, import, adjustment
-          if self.disputeAdvancedExpanded then
-            local advancedSection = Dibs.AceGUI.AddSection(shell, tabs, "Advanced officer tools", "Administrative corrections are separate from the normal review workflow.")
-            self.disputeAmount = self.disputeAmount or ""
-            local amount = Dibs.AceGUI.AddEditBox(shell, advancedSection, "Balance change", function(value) self.disputeAmount = value or "" end, 180)
-            routeFns.setControlText(amount, self.disputeAmount)
-            self.disputeConfirmed = self.disputeConfirmed == true
-            Dibs.AceGUI.AddCheckBox(shell, advancedSection, "I understand this changes recorded Dibs data", self.disputeConfirmed, function(value)
-              self.disputeConfirmed = value == true
-              if updateDangerousButtons then updateDangerousButtons() end
-            end, 360)
-
-            if selected.category == "wrong_item_player" then
-              local targetSection = Dibs.AceGUI.AddSection(shell, advancedSection, "Correct item or player", "Use this only when the request target is wrong. The existing correction service keeps original evidence immutable.")
-            Dibs.AceGUI.AddPropertyTable(shell, targetSection, {
-              { "Current player", tostring(evidence.winner or selected.player and selected.player.name or "Unavailable") },
-              { "Current item", tostring(evidence.item or evidence.itemID or "Unavailable") },
-            }, 90)
-            if self.disputeTargetRequestId ~= selected.requestId then
-              self.disputeTargetRequestId = selected.requestId
-              self.disputeCorrectPlayer, self.disputeCorrectItem = nil, nil
-              self.disputeCorrectPlayerQuery, self.disputeCorrectItemQuery = "", ""
-              self.disputeCorrectItemKey = nil
-            end
-            self.disputeCorrectPlayerQuery = self.disputeCorrectPlayerQuery or ""
-            self.disputeCorrectItemQuery = self.disputeCorrectItemQuery or ""
-
-            local playerGroup = Dibs.AceGUI.AddInlineGroup(shell, targetSection)
-            local playerChoices, playerCount = buildGuildMemberChoices("", self.disputeCorrectPlayer)
-            local correctedPlayerDropdown
-            local correctedPlayerSearch = Dibs.AceGUI.AddEditBox(shell, playerGroup, "Search guild players", function(value)
-              self.disputeCorrectPlayerQuery = value or ""
-              local choices = buildGuildMemberChoices(self.disputeCorrectPlayerQuery, self.disputeCorrectPlayer)
-              if self.disputeCorrectPlayer and choices[self.disputeCorrectPlayer] == nil then
-                self.disputeCorrectPlayer = nil
-              end
-              if correctedPlayerDropdown and correctedPlayerDropdown.SetList then correctedPlayerDropdown:SetList(choices) end
-              if correctedPlayerDropdown then
-                if self.disputeCorrectPlayer then Dibs.AceGUI.SetValue(correctedPlayerDropdown, self.disputeCorrectPlayer)
-                else Dibs.AceGUI.SetText(correctedPlayerDropdown, "Select a guild player...") end
-              end
-            end, 250)
-            routeFns.setControlText(correctedPlayerSearch, self.disputeCorrectPlayerQuery)
-            correctedPlayerDropdown = Dibs.AceGUI.AddDropdown(shell, playerGroup, "Correct player", playerChoices, function(value)
-              self.disputeCorrectPlayer = value and tostring(value) ~= "" and tostring(value) or nil
-            end, 270)
-            if correctedPlayerDropdown then
-              if self.disputeCorrectPlayer and playerChoices[self.disputeCorrectPlayer] then
-                Dibs.AceGUI.SetValue(correctedPlayerDropdown, self.disputeCorrectPlayer)
-                Dibs.AceGUI.SetText(correctedPlayerDropdown, playerChoices[self.disputeCorrectPlayer])
-              else
-                self.disputeCorrectPlayer = nil
-                Dibs.AceGUI.SetText(correctedPlayerDropdown, "Select a guild player...")
-              end
-            end
-            if playerCount == 0 then
-              Dibs.AceGUI.AddLabel(shell, targetSection, "No guild roster is available. Refresh the guild roster before correcting a player.", true)
-              Dibs.AceGUI.AddButton(shell, targetSection, "Refresh guild roster", function()
-                if type(_G.GuildRoster) == "function" then pcall(_G.GuildRoster) end
-                self:Refresh()
-              end, 150)
-            end
-
-            local itemCatalog, itemMeta = {}, {}
-            if Dibs.EncounterJournal and type(Dibs.EncounterJournal.GetLootCatalog) == "function" then
-              itemCatalog, itemMeta = Dibs.EncounterJournal.GetLootCatalog("", { limit = 3500 })
-            end
-                    local candidateContext = itemCandidateContext(selected, evidence)
-            self.disputeItemCatalogByKey = {}
-            for _, item in ipairs(itemCatalog or {}) do self.disputeItemCatalogByKey[tostring(item.key)] = item end
-
-            self.disputeCorrectExpansionID = filterValue(self.disputeCorrectExpansionID)
-            self.disputeCorrectSeasonID = filterValue(self.disputeCorrectSeasonID)
-            self.disputeCorrectRaidID = filterValue(self.disputeCorrectRaidID)
-            self.disputeCorrectBossID = filterValue(self.disputeCorrectBossID)
-            local initialFilterRender = not self.disputeCorrectionFiltersInitialized
-            local currentExpansion = getCurrentExpansionID()
-            if initialFilterRender and self.disputeCorrectExpansionID == nil and currentExpansion ~= nil then
-              self.disputeCorrectExpansionID = tostring(currentExpansion)
-            end
-            local function normalizeCorrectionFilters()
-              local state = {
-                expansionID = self.disputeCorrectExpansionID,
-                seasonID = self.disputeCorrectSeasonID,
-                raidID = self.disputeCorrectRaidID,
-                bossID = self.disputeCorrectBossID,
-              }
-              local expansionChoices, seasonChoices, raidChoices, bossChoices, filterMeta
-              for _ = 1, 4 do
-                expansionChoices, seasonChoices, raidChoices, bossChoices, filterMeta = buildAdventureGuideFilterChoices(itemCatalog, state)
-                local changed = false
-                if not state.expansionID and state.seasonID then state.seasonID = nil; changed = true end
-                if state.expansionID and not expansionChoices[state.expansionID] then state.expansionID = nil; changed = true end
-                if state.seasonID and not seasonChoices[state.seasonID] then state.seasonID = nil; changed = true end
-                if state.raidID and not raidChoices[state.raidID] then state.raidID = nil; changed = true end
-                if state.bossID and not bossChoices[state.bossID] then state.bossID = nil; changed = true end
-                if not changed then break end
-              end
-              self.disputeCorrectExpansionID = state.expansionID
-              self.disputeCorrectSeasonID = state.seasonID
-              self.disputeCorrectRaidID = state.raidID
-              self.disputeCorrectBossID = state.bossID
-              return expansionChoices, seasonChoices, raidChoices, bossChoices, filterMeta
-            end
-            local expansionChoices, seasonChoices, raidChoices, bossChoices, filterMeta = normalizeCorrectionFilters()
-            if initialFilterRender and not self.disputeCorrectSeasonID and self.disputeCorrectExpansionID then
-              local currentSeasonID = Dibs.EncounterJournal and Dibs.EncounterJournal.GetCurrentGameSeason
-                and select(1, Dibs.EncounterJournal.GetCurrentGameSeason()) or nil
-              if currentSeasonID and seasonChoices[tostring(currentSeasonID)] then
-                self.disputeCorrectSeasonID = tostring(currentSeasonID)
-                expansionChoices, seasonChoices, raidChoices, bossChoices, filterMeta = normalizeCorrectionFilters()
-              end
-            end
-            self.disputeCorrectionFiltersInitialized = true
-            local filterGroup = Dibs.AceGUI.AddInlineGroup(shell, targetSection)
-            local function refreshCorrectionFilters()
-              self:Refresh()
-            end
-            local expansionDropdown = Dibs.AceGUI.AddDropdown(shell, filterGroup, "Expansion", expansionChoices, function(value)
-              self.disputeCorrectExpansionID = filterValue(value)
-              refreshCorrectionFilters()
-            end, 180)
-            local seasonDropdown = Dibs.AceGUI.AddDropdown(shell, filterGroup, "Season", seasonChoices, function(value)
-              self.disputeCorrectSeasonID = filterValue(value)
-              refreshCorrectionFilters()
-            end, 180)
-            local raidDropdown = Dibs.AceGUI.AddDropdown(shell, filterGroup, "Raid", raidChoices, function(value)
-              self.disputeCorrectRaidID = filterValue(value)
-              refreshCorrectionFilters()
-            end, 220)
-            local bossDropdown = Dibs.AceGUI.AddDropdown(shell, filterGroup, "Boss", bossChoices, function(value)
-              self.disputeCorrectBossID = filterValue(value)
-              refreshCorrectionFilters()
-            end, 220)
-            Dibs.AceGUI.SetValue(expansionDropdown, self.disputeCorrectExpansionID or "")
-            Dibs.AceGUI.SetValue(seasonDropdown, self.disputeCorrectSeasonID or "")
-            Dibs.AceGUI.SetValue(raidDropdown, self.disputeCorrectRaidID or "")
-            Dibs.AceGUI.SetValue(bossDropdown, self.disputeCorrectBossID or "")
-            Dibs.AceGUI.SetDisabled(seasonDropdown, not self.disputeCorrectExpansionID or not filterMeta.hasSeasonMetadata)
-
-            local itemGroup = Dibs.AceGUI.AddInlineGroup(shell, targetSection)
-            local searchGroup = Dibs.AceGUI.AddInlineGroup(shell, targetSection)
-            local correctedItemDropdown
-            local itemSearchState
-            local openLootRules = function()
-              self:SelectTab("lootTypes")
-            end
-            local correctedItemSearch = Dibs.AceGUI.AddEditBox(shell, searchGroup, "Search Adventure Guide", function(value)
-              self.disputeCorrectItemQuery = value or ""
-              local searchContext = itemCandidateContext(selected, evidence)
-              searchContext.expansionID = self.disputeCorrectExpansionID
-              searchContext.seasonID = self.disputeCorrectSeasonID
-              searchContext.raidID = self.disputeCorrectRaidID
-              searchContext.bossID = self.disputeCorrectBossID
-              local choices, _, filteredByRules = buildAdventureGuideItemChoices(itemCatalog, self.disputeCorrectItemQuery, self.disputeCorrectItemKey, 200, searchContext)
-              if self.disputeCorrectItemKey and choices[self.disputeCorrectItemKey] == nil then
-                self.disputeCorrectItemKey, self.disputeCorrectItem = nil, nil
-              end
-              if correctedItemDropdown and correctedItemDropdown.SetList then correctedItemDropdown:SetList(choices) end
-              if correctedItemDropdown then
-                if self.disputeCorrectItemKey then Dibs.AceGUI.SetValue(correctedItemDropdown, self.disputeCorrectItemKey)
-                else Dibs.AceGUI.SetText(correctedItemDropdown, "Select an Adventure Guide item...") end
-              end
-              if itemSearchState then
-                itemSearchState:SetText(filteredByRules and "No eligible items match the current Loot Rules." or (next(choices or {}) == nil and "No eligible raid items found." or ""))
-              end
-            end, 360)
-            routeFns.setControlText(correctedItemSearch, self.disputeCorrectItemQuery)
-            local filteredContext = itemCandidateContext(selected, evidence)
-            filteredContext.expansionID = self.disputeCorrectExpansionID
-            filteredContext.seasonID = self.disputeCorrectSeasonID
-            filteredContext.raidID = self.disputeCorrectRaidID
-            filteredContext.bossID = self.disputeCorrectBossID
-            local itemChoices, itemCount, filteredByRules = buildAdventureGuideItemChoices(itemCatalog, self.disputeCorrectItemQuery, self.disputeCorrectItemKey, 200, filteredContext)
-            correctedItemDropdown = Dibs.AceGUI.AddDropdown(shell, itemGroup, "Correct item", itemChoices, function(value)
-              local item = value and self.disputeItemCatalogByKey and self.disputeItemCatalogByKey[tostring(value)] or nil
-              if item then
-                self.disputeCorrectItemKey = tostring(item.key)
-                self.disputeCorrectItem = item.itemLink or ("item:" .. tostring(item.itemID))
-              else
-                self.disputeCorrectItemKey, self.disputeCorrectItem = nil, nil
-              end
-            end, 430)
-            if correctedItemDropdown then
-              if self.disputeCorrectItemKey and itemChoices[self.disputeCorrectItemKey] then
-                Dibs.AceGUI.SetValue(correctedItemDropdown, self.disputeCorrectItemKey)
-                Dibs.AceGUI.SetText(correctedItemDropdown, itemChoices[self.disputeCorrectItemKey])
-              else
-                self.disputeCorrectItemKey, self.disputeCorrectItem = nil, nil
-                Dibs.AceGUI.SetText(correctedItemDropdown, "Select an Adventure Guide item...")
-              end
-            end
-            if not itemMeta.available then
-              local reason = tostring(itemMeta.reason or "ADVENTURE_GUIDE_UNAVAILABLE")
-              Dibs.AceGUI.AddLabel(shell, targetSection, "Adventure Guide items are unavailable (" .. reason .. "). Open the Adventure Guide once, then reopen this request.", true)
-              Dibs.AceGUI.AddButton(shell, targetSection, "Refresh Adventure Guide items", function()
-                if Dibs.EncounterJournal and type(Dibs.EncounterJournal.InvalidateLootCatalog) == "function" then
-                  Dibs.EncounterJournal.InvalidateLootCatalog()
-                end
-                self:Refresh()
-              end, 210)
-            else
-              itemSearchState = Dibs.AceGUI.AddLabel(shell, targetSection, filteredByRules
-                and "No eligible items match the current Loot Rules."
-                or (itemCount > 0
-                and (tostring(itemCount) .. " eligible raid item candidates loaded. Search matches boss, item name, and ID.")
-                or "No eligible raid items found."), true)
-              if filteredByRules then Dibs.AceGUI.AddButton(shell, targetSection, "Open Loot Rules", openLootRules, 150) end
-            end
-            targetButton = Dibs.AceGUI.AddButton(shell, targetSection, "Apply target correction", function()
-              if not hasTargetCorrectionSelection() then
-                self.disputeStatusMessage = "Select a replacement player or item before applying the correction."
-                self:Refresh()
-                return
-              end
-              resolve("correct_target", {
-                confirmed = self.disputeConfirmed,
-                playerName = trimText(self.disputeCorrectPlayer) ~= "" and trimText(self.disputeCorrectPlayer) or nil,
-                itemID = self.disputeCorrectItemKey and self.disputeItemCatalogByKey and self.disputeItemCatalogByKey[self.disputeCorrectItemKey] and self.disputeItemCatalogByKey[self.disputeCorrectItemKey].itemID or nil,
-                itemLink = trimText(self.disputeCorrectItem) ~= "" and trimText(self.disputeCorrectItem) or nil,
-              })
-            end, 180)
-            end
-
-            local administrativeGroup = Dibs.AceGUI.AddSection(shell, advancedSection, "Administrative correction", "These actions write auditable corrections through the existing request service.")
-            local adjustmentDecision = protectedActionDecision("ledger.adjust")
-            correction = Dibs.AceGUI.AddButton(shell, administrativeGroup, "Adjust Dibs", function()
-              local options = { confirmed = self.disputeConfirmed }
-              local parsed = tonumber(trimText(self.disputeAmount))
-              if parsed then options.amount = parsed end
-              resolve("correct_balance", options)
-            end, 120)
-            import = Dibs.AceGUI.AddButton(shell, administrativeGroup, "Import historical", function()
-              local options = { confirmed = self.disputeConfirmed }
-              local parsed = tonumber(trimText(self.disputeAmount))
-              if parsed then options.amount = parsed end
-              resolve("historical_import", options)
-            end, 125)
-            if adjustmentDecision and adjustmentDecision.allowed and adjustmentDecision.role == "gm" then
-              adjustment = Dibs.AceGUI.AddButton(shell, administrativeGroup, "Admin adjustment", function()
-                local options = { confirmed = self.disputeConfirmed }
-                local parsed = tonumber(trimText(self.disputeAmount))
-                if parsed then options.amount = parsed end
-                resolve("adjustment", options)
-              end, 120)
-            end
-
-            local dibAccountingGroup = Dibs.AceGUI.AddSection(shell, advancedSection, "Dib accounting", "Use only when the evidence supports a balance correction.")
-            refund = Dibs.AceGUI.AddButton(shell, dibAccountingGroup, "Refund Dib", function()
-              local options = { confirmed = self.disputeConfirmed }
-              local parsed = tonumber(trimText(self.disputeAmount))
-              if parsed then options.amount = parsed end
-              resolve("refund", options)
-            end, 95)
-            revoke = Dibs.AceGUI.AddButton(shell, dibAccountingGroup, "Revoke Dib", function()
-              local options = { confirmed = self.disputeConfirmed }
-              local parsed = tonumber(trimText(self.disputeAmount))
-              if parsed then options.amount = parsed end
-              resolve("revoke", options)
-            end, 95)
-
-            dangerousButtons = { correction, refund, revoke, import, adjustment, targetButton }
-            updateDangerousButtons()
-          end
-
-          local timelineRows = {}
-          for _, event in ipairs(Dibs.Disputes.GetTimeline(self.disputeSelectedId, nil) or {}) do
-            timelineRows[#timelineRows + 1] = { tostring(event.timestamp or ""), tostring(event.action or ""), tostring(event.actorName or ""), tostring(event.reason or "") }
-          end
-          if #timelineRows > 0 then
-            self.disputeHistoryExpanded = self.disputeHistoryExpanded == true
-            Dibs.AceGUI.AddButton(shell, tabs, self.disputeHistoryExpanded and "Hide history (" .. tostring(#timelineRows) .. " events)" or "Show history (" .. tostring(#timelineRows) .. " events)", function()
-              self.disputeHistoryExpanded = not self.disputeHistoryExpanded
-              self:Refresh()
-            end, 190)
-            if self.disputeHistoryExpanded then
-              Dibs.AceGUI.AddTable(shell, tabs, {
-                { title = "Date", width = 130, tooltip = helpText.UI_HELP_AUDIT_HISTORY },
-                { title = "Actor", width = 140, tooltip = helpText.UI_HELP_AUDIT_HISTORY },
-                { title = "Action", width = 150, tooltip = helpText.UI_HELP_AUDIT_HISTORY },
-                { title = "Reason", width = 300, tooltip = helpText.UI_HELP_AUDIT_HISTORY },
-              }, timelineRows, 190)
-            end
-          end
-        end
-      end
-      finishRequestRender(#(requests or {}))
-      return
-    end
-
-    if self.activeTab == "history" or self.activeTab == "reconciliation" then
-      local helpText = Dibs.L or {}
-      local rcStatus = Dibs.RCLootCouncil and Dibs.RCLootCouncil.GetLocalStatus and Dibs.RCLootCouncil.GetLocalStatus() or {}
-      local hasHistoryApi = Dibs.RCLootCouncil and type(Dibs.RCLootCouncil.GetHistoryRows) == "function"
-      local session = hasHistoryApi and self.reconSessionId
-        and Dibs.RCLootCouncil.GetReconciliationSession(self.reconSessionId, nil) or nil
-      local tablePage, pageHeader
-      if session then
-        tablePage = Dibs.AceGUI.AddTablePage(shell, tabs, {
-          footer = true, boundsFrame = navigation.content,
-        })
-        if not tablePage then return end
-        self.reconciliationTablePage = tablePage
-        pageHeader = tablePage.header
-        Dibs.AceGUI.AddHeading(shell, pageHeader, "RCLootCouncil History", helpText.UI_HELP_RC_HISTORY)
-      else
-        self.reconciliationTablePage = nil
-        pageHeader = Dibs.AceGUI.AddScrollableList(shell, tabs, 660) or tabs
-        Dibs.AceGUI.AddHeader(shell, pageHeader, "RCLootCouncil History", helpText.UI_HELP_RC_HISTORY)
-      end
-      if not hasHistoryApi then
-        Dibs.AceGUI.AddLabel(shell, pageHeader, "History reconciliation is unavailable until RCLootCouncil exposes its read-only history.", true)
-        return
-      end
-      local seasons = getSeasonList()
-      local seasonChoices = {}
-      for _, season in ipairs(seasons) do seasonChoices[season.id] = tostring(season.name or season.id) end
-      self.reconSeasonId = self.reconSeasonId or currentId
-      if not self.reconAliasesText then
-        local savedAliases = Dibs.RCLootCouncil.GetReconciliationAliases(self.reconSeasonId) or {}
-        self.reconAliasesText = #savedAliases > 0 and table.concat(savedAliases, ", ") or "DIB"
-      end
-      -- Historical DIB confirmation is deliberately one manual decision:
-      -- the Officer adds an annotation and confirms the row as a DIB.
-      self.reconMode = "manual"
-      self.reconInferFinalStatus = self.reconInferFinalStatus ~= false
-      self.reconLimit = self.reconLimit or "200"
-      self.reconFromDate = self.reconFromDate or ""
-      self.reconToDate = self.reconToDate or ""
-      self.reconQuery = self.reconQuery or ""
-      self.reconSource = self.reconSource or ""
-      local form = Dibs.AceGUI.AddSection(shell, pageHeader, "Search History",
-        helpText.UI_HELP_RC_HISTORY_SEARCH_INTRO or "Use exact response labels. Matching trims whitespace and ignores case; it never performs fuzzy matching.")
-      local seasonControl = Dibs.AceGUI.AddDibsSelect(shell, form, "Target season", seasonChoices, function(value)
-        self.reconSeasonId = value
-        local savedAliases = Dibs.RCLootCouncil.GetReconciliationAliases(value) or {}
-        self.reconAliasesText = #savedAliases > 0 and table.concat(savedAliases, ", ") or "DIB"
-      end, 240, { tooltip = helpText.UI_HELP_RC_HISTORY_SEASON })
-      if self.reconSeasonId then Dibs.AceGUI.SetValue(seasonControl, self.reconSeasonId) end
-      local aliases = Dibs.AceGUI.AddEditBox(shell, form, "DIB response aliases (comma separated)", function(value) self.reconAliasesText = value or "" end, 500)
-      routeFns.setControlText(aliases, self.reconAliasesText)
-      Dibs.AceGUI.AttachHelp(aliases, "DIB response aliases", helpText.UI_HELP_RC_HISTORY_ALIASES)
-      local historySearch = Dibs.AceGUI.AddEditBox(shell, form,
-        helpText.HISTORY_FILTER_SEARCH or "Search history", function(value)
-          self.reconQuery = value or ""
-        end, 360)
-      routeFns.setControlText(historySearch, self.reconQuery)
-      Dibs.AceGUI.AttachHelp(historySearch, helpText.HISTORY_FILTER_SEARCH or "Search history",
-        helpText.HISTORY_FILTER_SEARCH_HELP or "Search recorded item, player, raid, boss, source, or status details.")
-      local historySource = Dibs.AceGUI.AddEditBox(shell, form,
-        helpText.HISTORY_FILTER_SOURCE or "Source", function(value)
-          self.reconSource = value or ""
-        end, 220)
-      routeFns.setControlText(historySource, self.reconSource)
-      Dibs.AceGUI.AttachHelp(historySource, helpText.HISTORY_FILTER_SOURCE or "Source",
-        helpText.HISTORY_FILTER_SEARCH_HELP or "Only recorded source values are searchable.")
-      local inferStatus = Dibs.AceGUI.AddCheckBox(shell, form, "Infer missing award status from RC history", self.reconInferFinalStatus, function(value)
-        self.reconInferFinalStatus = value == true
-      end, 500)
-      Dibs.AceGUI.AttachHelp(inferStatus, "Infer missing award status", helpText.UI_HELP_RC_HISTORY_INFER_STATUS)
-      local limit = Dibs.AceGUI.AddEditBox(shell, form, "Maximum rows (1-500)", function(value) self.reconLimit = value or "200" end, 150)
-      routeFns.setControlText(limit, self.reconLimit)
-      Dibs.AceGUI.AttachHelp(limit, "Maximum rows", helpText.UI_HELP_RC_HISTORY_LIMIT)
-      local dateRange = Dibs.AceGUI.AddSection(shell, form, "Date range", helpText.UI_HELP_RC_HISTORY_DATE_RANGE)
-      local fromDateButton = Dibs.AceGUI.AddButton(shell, dateRange,
-        "Start: " .. (self.reconFromDate ~= "" and self.reconFromDate or "Choose date"), function()
-          self.reconCalendarTarget = self.reconCalendarTarget == "from" and nil or "from"
-          if self.reconCalendarTarget then
-            local year, month = parseHistoryDate(self.reconFromDate)
-            if not year then local today = date("*t"); year, month = tonumber(today.year), tonumber(today.month) end
-            self.reconCalendarYear, self.reconCalendarMonth = year, month
-          end
-          self:Refresh()
-        end, 170)
-      local toDateButton = Dibs.AceGUI.AddButton(shell, dateRange,
-        "End: " .. (self.reconToDate ~= "" and self.reconToDate or "Choose date"), function()
-          self.reconCalendarTarget = self.reconCalendarTarget == "to" and nil or "to"
-          if self.reconCalendarTarget then
-            local year, month = parseHistoryDate(self.reconToDate)
-            if not year then local today = date("*t"); year, month = tonumber(today.year), tonumber(today.month) end
-            self.reconCalendarYear, self.reconCalendarMonth = year, month
-          end
-          self:Refresh()
-        end, 170)
-      if self.reconFromDate ~= "" or self.reconToDate ~= "" then
-        local clearDates = Dibs.AceGUI.AddButton(shell, dateRange, "Clear dates", function()
-          self.reconFromDate, self.reconToDate, self.reconCalendarTarget = "", "", nil
-          self:Refresh()
-        end, 100)
-        Dibs.AceGUI.AttachHelp(clearDates, "Clear dates", helpText.UI_HELP_RC_HISTORY_DATE_RANGE)
-      end
-      Dibs.AceGUI.AddButton(shell, form, helpText.HISTORY_FILTER_CLEAR or "Clear filters", function()
-        self.reconQuery, self.reconSource = "", ""
-        self.reconFromDate, self.reconToDate, self.reconCalendarTarget = "", "", nil
-        self.reconSessionId = nil
-        self.reconPage = 1
-        self:Refresh()
-      end, 140)
-      local reconClearFields = {}
-      self.reconFilterClearFields = reconClearFields
-      local clearableFields = {
-        { field = "query", value = self.reconQuery, label = helpText.HISTORY_FILTER_SEARCH or "Search history" },
-        { field = "source", value = self.reconSource, label = helpText.HISTORY_FILTER_SOURCE or "Source" },
-        { field = "fromDate", value = self.reconFromDate, label = helpText.HISTORY_FILTER_FROM_DATE or "From date" },
-        { field = "toDate", value = self.reconToDate, label = helpText.HISTORY_FILTER_TO_DATE or "To date" },
-      }
-      local activeClearFields = {}
-      for _, definition in ipairs(clearableFields) do
-        if trimText(definition.value) ~= "" then activeClearFields[#activeClearFields + 1] = definition end
-      end
-      if #activeClearFields > 0 then
-        local clearGroup = Dibs.AceGUI.AddInlineGroup(shell, form)
-        for _, definition in ipairs(activeClearFields) do
-          local label = string.format(helpText.HISTORY_FILTER_CLEAR_FIELD or "Clear %s", definition.label)
-          local button = Dibs.AceGUI.AddButton(shell, clearGroup, label, function()
-            if definition.field == "query" then self.reconQuery = ""
-            elseif definition.field == "source" then self.reconSource = ""
-            elseif definition.field == "fromDate" then
-              self.reconFromDate = ""
-              if self.reconCalendarTarget == "from" then self.reconCalendarTarget = nil end
-            else
-              self.reconToDate = ""
-              if self.reconCalendarTarget == "to" then self.reconCalendarTarget = nil end
-            end
-            self.reconSessionId = nil
-            self.reconPage = 1
-            self.reconSelectedCandidate = nil
-            self:Refresh()
-          end, 180)
-          reconClearFields[definition.field] = button
-          Dibs.AceGUI.AddTooltip(button, definition.label, helpText.HISTORY_FILTER_CLEAR_FIELD_HELP)
-        end
-      end
-      Dibs.AceGUI.AttachHelp(fromDateButton, "Start date", helpText.UI_HELP_RC_HISTORY_DATE_RANGE)
-      Dibs.AceGUI.AttachHelp(toDateButton, "End date", helpText.UI_HELP_RC_HISTORY_DATE_RANGE)
-      if self.reconCalendarTarget then
-        local today = date("*t")
-        local year = tonumber(self.reconCalendarYear) or tonumber(today.year) or 2026
-        local month = tonumber(self.reconCalendarMonth) or tonumber(today.month) or 1
-        local weekdayNames = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" }
-        local monthNames = { "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December" }
-        local calendar = Dibs.AceGUI.AddSection(shell, dateRange,
-          self.reconCalendarTarget == "from" and "Choose start date" or "Choose end date")
-        local monthControls = Dibs.AceGUI.AddInlineGroup(shell, calendar)
-        Dibs.AceGUI.AddButton(shell, monthControls, "Previous month", function()
-          month = month - 1
-          if month < 1 then month, year = 12, year - 1 end
-          self.reconCalendarYear, self.reconCalendarMonth = year, month
-          self:Refresh()
-        end, 110)
-        Dibs.AceGUI.AddLabel(shell, monthControls, monthNames[month] .. " " .. tostring(year), false)
-        Dibs.AceGUI.AddButton(shell, monthControls, "Next month", function()
-          month = month + 1
-          if month > 12 then month, year = 1, year + 1 end
-          self.reconCalendarYear, self.reconCalendarMonth = year, month
-          self:Refresh()
-        end, 110)
-        local weekdayRow = Dibs.AceGUI.AddInlineGroup(shell, calendar)
-        for _, weekdayName in ipairs(weekdayNames) do
-          local label = Dibs.AceGUI.AddLabel(shell, weekdayRow, weekdayName, false)
-          if label and label.SetWidth then label:SetWidth(48) end
-          if label and label.SetJustifyH then label:SetJustifyH("CENTER") end
-        end
-        local monthLengths = { 31, (year % 4 == 0 and (year % 100 ~= 0 or year % 400 == 0)) and 29 or 28,
-          31, 30, 31, 30, 31, 31, 30, 31, 30, 31 }
-        local firstWeekday = historyCalendarWeekday(year, month, 1)
-        local weekCount = math.ceil((firstWeekday + monthLengths[month]) / 7)
-        for weekIndex = 0, weekCount - 1 do
-          local week = Dibs.AceGUI.AddInlineGroup(shell, calendar)
-          for weekdayIndex = 0, 6 do
-            local day = weekIndex * 7 + weekdayIndex - firstWeekday + 1
-            if day >= 1 and day <= monthLengths[month] then
-              local selectedDate = historyCalendarDate(year, month, day)
-              Dibs.AceGUI.AddButton(shell, week, tostring(day), function()
-                if self.reconCalendarTarget == "from" then self.reconFromDate = selectedDate
-                else self.reconToDate = selectedDate end
-                self.reconCalendarTarget = nil
-                self:Refresh()
-              end, 48)
-            else
-              local blank = Dibs.AceGUI.AddLabel(shell, week, "", false)
-              if blank and blank.SetWidth then blank:SetWidth(48) end
-            end
-          end
-        end
-      end
-      local saveAliases = Dibs.AceGUI.AddButton(shell, form, "Save aliases", function()
-        local saved, saveReason = Dibs.RCLootCouncil.SetReconciliationAliases(self.reconSeasonId, self.reconAliasesText, nil)
-        self.reconStatus = saved and "Aliases saved." or ("Unable to save aliases: " .. tostring(saveReason or "unknown"))
-        self:Refresh()
-      end, 120)
-      Dibs.AceGUI.AttachHelp(saveAliases, "Save aliases", helpText.UI_HELP_RC_HISTORY_SAVE_ALIASES)
-      local searchButton = Dibs.AceGUI.AddButton(shell, form, "Search history (preview)", function()
-        local search = Dibs.LogsUI and Dibs.LogsUI.SearchHistory and Dibs.LogsUI.SearchHistory({
-          seasonId = self.reconSeasonId, aliases = self.reconAliasesText, mode = self.reconMode, limit = tonumber(self.reconLimit) or 200,
-          fromTime = historyDateTimestamp(self.reconFromDate, false),
-          toTime = historyDateTimestamp(self.reconToDate, true),
-          fromDate = self.reconFromDate, toDate = self.reconToDate,
-          query = self.reconQuery, source = self.reconSource,
-          inferFinalStatus = self.reconInferFinalStatus,
-        }) or { ok = false, reasonCode = "HISTORY_UNAVAILABLE" }
-        local session = search.session
-        self.reconSessionId = session and session.sessionId or nil
-        self.reconStage = search.ok and "review" or "search"
-        self.reconSelectedCandidate = nil
-        self.reconReason = ""
-        self.reconPage = 1
-        local filterErrors = {
-          HISTORY_INVALID_FROM_DATE = helpText.HISTORY_FILTER_INVALID_FROM_DATE,
-          HISTORY_INVALID_TO_DATE = helpText.HISTORY_FILTER_INVALID_TO_DATE,
-          HISTORY_INVALID_DATE_RANGE = helpText.HISTORY_FILTER_INVALID_DATE_RANGE,
-          HISTORY_DATE_UNAVAILABLE = helpText.HISTORY_FILTER_DATE_UNAVAILABLE,
-        }
-        self.reconStatus = search.ok and "History scan complete. No ledger or RCLootCouncil history was changed."
-          or (filterErrors[search.reasonCode] or ("Unable to search history: " .. tostring(search.reasonCode or "unknown")))
-        self:Refresh()
-      end, 190)
-      Dibs.AceGUI.AttachHelp(searchButton, "Search history (preview)", helpText.UI_HELP_RC_HISTORY_PREVIEW)
-      if rcStatus.availability ~= "operational" then
-        local availability = Dibs.LogsUI and Dibs.LogsUI.GetReconciliationAvailability and Dibs.LogsUI.GetReconciliationAvailability() or {}
-        Dibs.AceGUI.AddLabel(shell, pageHeader, tostring(availability.label or "Unavailable") .. ": " .. tostring(availability.explanation or "History reconciliation is unavailable."), true)
-      end
-      if self.reconStatus then Dibs.AceGUI.AddLabel(shell, pageHeader, self.reconStatus, true) end
-      if not session then return end
-      local workflow = Dibs.LogsUI and Dibs.LogsUI.BuildReconciliationView and Dibs.LogsUI.BuildReconciliationView(session.sessionId) or {}
-      local summary = workflow.summary or {}
-      if workflow.stage == "complete" then
-        Dibs.AceGUI.AddHeading(shell, pageHeader, "Reconciliation complete", "Every candidate in this bounded review has a recorded disposition.")
-        Dibs.AceGUI.AddLabel(shell, pageHeader, "Confirmed as DIB: " .. tostring(summary.confirmed or 0) .. " | Rejected: " .. tostring(summary.rejected or 0) .. " | Unresolved: " .. tostring(summary.unresolved or 0), true)
-      else
-        Dibs.AceGUI.AddHeading(shell, pageHeader, "History scan complete", "Review candidates individually. Ambiguous or incomplete evidence cannot be confirmed as a DIB.")
-        Dibs.AceGUI.AddLabel(shell, pageHeader, "Rows scanned: " .. tostring(summary.rowsScanned or 0) .. " | Possible Dibs: " .. tostring(summary.possibleDibs or 0) .. " | Ignored: " .. tostring(summary.ignored or 0) .. " | Ambiguous: " .. tostring(summary.ambiguous or 0), true)
-      end
-      local reviewActions = Dibs.AceGUI.AddInlineGroup(shell, pageHeader)
-      local editSearch = Dibs.AceGUI.AddButton(shell, reviewActions, "Edit Search", function()
-        self.reconSessionId = nil
-        self:Refresh()
-      end, 120)
-      Dibs.AceGUI.AttachHelp(editSearch, "Edit Search", helpText.UI_HELP_RC_HISTORY_SEARCH_INTRO)
-      local reviewCandidates = Dibs.AceGUI.AddButton(shell, reviewActions, "Review Candidates", function()
-        self.reconStage = "review"
-        self:Refresh()
-      end, 160)
-      Dibs.AceGUI.AttachHelp(reviewCandidates, "History results", helpText.UI_HELP_RC_HISTORY_RESULTS)
-      local pageSize = 40
-      local candidateCount = #(session.candidates or {})
-      local candidateRecords = {}
-      local projectedById = {}
-      for _, projected in ipairs(workflow.candidates or {}) do projectedById[projected.candidateId] = projected end
-      for index = 1, candidateCount do
-        local candidate = session.candidates[index]
-        local projected = projectedById[candidate.candidateId] or {}
-        candidateRecords[#candidateRecords + 1] = {
-          date = projected.date or routeFns.formatHistoryDate(candidate.originalAwardTime, candidate.originalAwardTimeText),
-          status = projected.status and projected.status.label or "Needs review",
-          winner = projected.winner or "Unknown",
-          item = projected.item or "Unavailable",
-          difficulty = projected.difficulty or "Unavailable",
-          encounter = projected.encounter or "Unavailable",
-          classification = projected.classification or "unsupported",
-          evidence = projected.evidenceSummary or historyReviewLabel(candidate),
-          candidate = candidate,
-        }
-      end
-      self.reconPage = math.max(1, tonumber(self.reconPage) or 1)
-      self.reconciliationPagination = Dibs.AceGUI.AddPaginationFooter(shell, tablePage, {
-        pageSize = pageSize, showPageSize = false,
-        onPrevious = function()
-          self.reconPage = math.max(1, self.reconPage - 1)
-          self:Refresh()
-        end,
-        onNext = function()
-          local _, currentPage, totalPages = Dibs.AceGUI.GetPageSlice(candidateRecords, self.reconPage, pageSize)
-          self.reconPage = math.min(totalPages, currentPage + 1)
-          self:Refresh()
-        end,
-      })
-      local tableHost = Dibs.AceGUI.Create(shell, "SimpleGroup", tablePage.scroll) or tablePage.scroll
-      if tableHost ~= tablePage.scroll then
-        if tableHost.SetFullWidth then tableHost:SetFullWidth(true) end
-        if tableHost.SetLayout then tableHost:SetLayout("List") end
-      end
-      local fieldDefinitions = {
-        date = { title = "Date / time", width = 150, minWidth = 62, weight = 2,
-          tooltip = "Original RCLootCouncil award date and time." },
-        status = { title = "Status", width = 100, minWidth = 58, weight = 1,
-          tooltip = helpText.UI_HELP_RC_HISTORY_STATUS },
-        winner = { title = "Winner", width = 120, minWidth = 68, weight = 2,
-          tooltip = helpText.UI_HELP_RC_HISTORY_WINNER },
-        item = { title = "Item", width = 170, minWidth = 88, weight = 3,
-          tooltip = "Read-only RCLootCouncil item evidence." },
-        difficulty = { title = "Difficulty", width = 95, minWidth = 62, weight = 1,
-          tooltip = "Recorded raid difficulty." },
-        encounter = { title = "Encounter", width = 150, minWidth = 72, weight = 2,
-          tooltip = (Dibs.L and Dibs.L.UI_HELP_ENCOUNTER_EVIDENCE) or "Raid instance and boss recorded for this award." },
-        location = { title = "Difficulty / encounter", width = 150, minWidth = 92, weight = 2,
-          tooltip = "Recorded raid difficulty and encounter." },
-        classification = { title = "Classification", width = 125, minWidth = 82, weight = 2,
-          tooltip = helpText.UI_HELP_RC_HISTORY_CLASSIFICATION },
-        evidence = { title = "Evidence", width = 180, minWidth = 92, weight = 3,
-          tooltip = helpText.UI_HELP_RC_HISTORY_EVIDENCE },
-        winnerItem = { title = "Winner / item", width = 220, minWidth = 128, weight = 4,
-          tooltip = helpText.UI_HELP_RC_HISTORY_WINNER .. " " .. helpText.UI_HELP_RC_HISTORY_EVIDENCE },
-        candidate = { title = "Candidate", width = 240, minWidth = 120, weight = 4,
-          tooltip = helpText.UI_HELP_RC_HISTORY_WINNER .. " " .. helpText.UI_HELP_RC_HISTORY_EVIDENCE },
-        statusClassification = { title = "Status / classification", width = 170, minWidth = 100, weight = 3,
-          tooltip = helpText.UI_HELP_RC_HISTORY_STATUS .. " " .. helpText.UI_HELP_RC_HISTORY_CLASSIFICATION },
-        review = { title = "Review", width = 90, minWidth = 76, fixed = true, action = true,
-          tooltip = helpText.UI_HELP_RC_HISTORY_REVIEW },
-      }
-      local visibleFieldsByMode = {
-        WIDE = { "date", "status", "winner", "item", "difficulty", "encounter", "classification", "evidence", "review" },
-        MEDIUM = { "date", "status", "winner", "item", "location", "classification", "evidence", "review" },
-        COMPACT = { "date", "winnerItem", "status", "classification", "evidence", "review" },
-        NARROW = { "candidate", "statusClassification", "review" },
-      }
-      local metrics = Dibs.AceGUI.GetLayoutMetrics()
-      local renderedMode
-      self.ReflowHistoryTable = function(_, force, widthOverride)
-        local currentWidth = force ~= false and tonumber(widthOverride) or nil
-        if not currentWidth or currentWidth <= 0 then
-          currentWidth = tonumber(tablePage.root.frame and tablePage.root.frame.GetWidth
-            and tablePage.root.frame:GetWidth()) or 0
-        end
-        if currentWidth <= 0 then currentWidth = getOfficerContentWidth(frame, shell, frame._historyResizeWidth) end
-        if currentWidth <= 0 then currentWidth = getOfficerContentWidth(frame, shell, widthOverride) end
-        if currentWidth <= 0 then currentWidth = 760 end
-        local currentMode = currentWidth >= 900 and "WIDE"
-          or (currentWidth >= 700 and "MEDIUM" or (currentWidth >= 500 and "COMPACT" or "NARROW"))
-        if force == false and renderedMode == currentMode then
-          tablePage.UpdateViewportHeight()
-          return
-        end
-        local visibleKeys = visibleFieldsByMode[currentMode]
-        local columns = {}
-        for _, key in ipairs(visibleKeys) do columns[#columns + 1] = fieldDefinitions[key] end
-        local pageRows, currentPage, totalPages, rowCount = Dibs.AceGUI.GetPageSlice(
-          candidateRecords, self.reconPage, pageSize)
-        self.reconPage = currentPage
-        if self.reconciliationPagination then
-          self.reconPage, totalPages = self.reconciliationPagination.UpdateState(currentPage, rowCount, pageSize)
-        end
-        Dibs.AceGUI.Clear(tablePage.columnHeader)
-        Dibs.AceGUI.Clear(tableHost)
-        if #pageRows == 0 then
-          Dibs.AceGUI.AddLabel(shell, tableHost,
-            helpText.UI_EMPTY_RC_HISTORY_CANDIDATES or "No matching history candidates.", true)
-        else
-          local displayRows = {}
-          for _, record in ipairs(pageRows) do
-            local values = {}
-            for index, key in ipairs(visibleKeys) do
-              if key == "location" then
-                values[index] = record.difficulty .. " / " .. record.encounter
-              elseif key == "winnerItem" then
-                values[index] = record.winner .. " / " .. record.item
-              elseif key == "candidate" then
-                values[index] = record.date .. " | " .. record.winner .. " | " .. record.item
-              elseif key == "statusClassification" then
-                values[index] = record.status .. " / " .. record.classification
-              elseif key == "review" then
-                values[index] = ""
-              else
-                values[index] = record[key]
-              end
-            end
-            values.candidate = record.candidate
-            values.historyDetails = record
-            displayRows[#displayRows + 1] = values
-          end
-          Dibs.AceGUI.AddTable(shell, tableHost, columns, displayRows, 430, function(row)
-            if not row.candidate then return nil end
-            return { text = "Review", callback = function()
-              self.reconSelectedCandidate = row.candidate.candidateId
-              self.transferTechnicalExpanded = false
-              openHistoryTransfer(session, row.candidate)
-            end }
-          end, {
-            widthHint = currentWidth, allowTableSort = false, hideScrollbarWhenFits = true,
-            noScrolling = true, fluidColumns = true, flatBackground = true,
-            headerParent = tablePage.columnHeader,
-            horizontalPadding = metrics.tableHorizontalPadding,
-            scrollbarReserve = metrics.tableScrollbarReserve, columnGap = metrics.tableColumnGap,
-            rowHeight = math.max(metrics.rowHeight, metrics.buttonHeight + 8),
-            cellTooltip = function(row, index)
-              local key = visibleKeys[index]
-              local record = row.historyDetails
-              if record and (key == "candidate" or key == "winnerItem" or key == "location" or key == "statusClassification") then
-                return table.concat({
-                  "Date: " .. record.date, "Winner: " .. record.winner, "Item: " .. record.item,
-                  "Difficulty: " .. record.difficulty, "Encounter: " .. record.encounter,
-                  "Status: " .. record.status, "Classification: " .. record.classification,
-                  "Evidence: " .. record.evidence,
-                }, "\n")
-              end
-              return fieldDefinitions[key] and fieldDefinitions[key].tooltip
-            end,
-            emptyText = helpText.UI_EMPTY_RC_HISTORY_CANDIDATES or "No matching history candidates.",
-            contextMenu = function(row)
-              if not row or not row.candidate then return nil end
-              local candidate = row.candidate
-              local entries = {
-                { text = "Review transfer", callback = function()
-                  self.transferTechnicalExpanded = false
-                  openHistoryTransfer(session, candidate)
-                end },
-                { text = "Show technical evidence", callback = function()
-                  self.transferTechnicalExpanded = true
-                  openHistoryTransfer(session, candidate)
-                end },
-              }
-              if Dibs.EncounterJournal and type(Dibs.EncounterJournal.OpenLootItem) == "function" then
-                entries[#entries + 1] = { text = "Open Adventure Guide", callback = function() Dibs.EncounterJournal.OpenLootItem(candidate) end }
-              end
-              return entries
-            end,
-          })
-        end
-        self.historyVisibleFields = visibleKeys
-        self.historyTableColumns = columns
-        self.historyLayoutMode = currentMode
-        tablePage.UpdateViewportHeight()
-        renderedMode = currentMode
-      end
-      self:ReflowHistoryTable(true)
-      if shell.AddResizeHandler and not self._historyResizeHandlerInstalled then
-        self._historyResizeHandlerInstalled = true
-        shell:AddResizeHandler(function(_, width)
-          if self.activeTab ~= "history" and self.activeTab ~= "reconciliation" then return end
-          if type(self.ReflowHistoryTable) == "function" then self:ReflowHistoryTable(false, width) end
-        end)
-      end
-      return
-    end
+    if (self.activeTab == "history" or self.activeTab == "reconciliation") then renderHistoryReconciliationRoute(self, routeFns, tabs, seasons, currentId, status) return end
 
     if self.activeTab == "announcements" then
       local helpText = Dibs.L or {}
@@ -11218,951 +12185,15 @@ local function createAceWindow(initialRoute, deferInitialRender)
       return
     end
 
-    if self.activeTab == "lootTypes" then
-      local contextStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin
-        and Dibs.UIRenderStats.Begin(false)
-      local optionsStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin
-        and Dibs.UIRenderStats.Begin(false)
-      local options = Dibs.RCOptions.GetLootTypeOptions()
-      if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
-        Dibs.UIRenderStats.Record("Officer data", "loot-rules-option-tree", optionsStartedAt)
-      end
-      local policy = options and options.types
-      local lootRules = Dibs.LootRules
-      local authority, authorityStatus, authorityDetail
-      local draft, draftReason
-      local ruleStateStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin
-        and Dibs.UIRenderStats.Begin(false)
-      if lootRules then
-        local getAuthorityRules = lootRules.GetAuthorityRulesSnapshot or lootRules.GetAuthoritySnapshot
-        authority, authorityStatus, authorityDetail = getAuthorityRules(routeDB)
-        draft, draftReason = lootRules.GetDraftSnapshot(routeDB)
-      end
-      local status = { status = "UNAVAILABLE" }
-      if lootRules and lootRules.GetStatusWithAuthoritySnapshot then
-        status = lootRules.GetStatusWithAuthoritySnapshot(authority, authorityStatus, authorityDetail, routeDB)
-      elseif lootRules and lootRules.GetStatus then
-        status = lootRules.GetStatus()
-      end
-      if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
-        Dibs.UIRenderStats.Record("Officer data", "loot-rules-state-snapshot", ruleStateStartedAt)
-      end
-      local permissionStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin
-        and Dibs.UIRenderStats.Begin(false)
-      local isGM = Dibs.Permissions and Dibs.Permissions.IsGM and Dibs.Permissions.IsGM() == true
-      local canEditDraft = Dibs.RCOptions and Dibs.RCOptions.CanEditDibsSettings
-        and Dibs.RCOptions.CanEditDibsSettings() == true
-      local buttonTemplateValues = Dibs.RCOptions and Dibs.RCOptions.GetButtonTemplateValues
-        and Dibs.RCOptions.SetButtonTemplateAssignment and Dibs.RCOptions.GetButtonTemplateValues(routeDB) or nil
-      local buttonTemplateLabels = {}
-      for _, label in pairs(buttonTemplateValues or {}) do
-        buttonTemplateLabels[#buttonTemplateLabels + 1] = tostring(label)
-      end
-      local buttonTemplateWidth = Dibs.AceGUI.GetContentSizedActionWidth(buttonTemplateLabels, 110)
-      if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
-        Dibs.UIRenderStats.Record("Officer data", "loot-rules-permission-and-template", permissionStartedAt)
-      end
-      local strings = Dibs.L or {}
-      local statusText = {
-        GUILD_LOOT_RULES_READY = strings.LOOT_RULES_STATUS_READY or "Guild Loot Rules are active.",
-        GUILD_LOOT_RULES_NOT_CONFIGURED = strings.LOOT_RULES_STATUS_NOT_CONFIGURED or "Guild Loot Rules have not been adopted.",
-        LOCAL_LEGACY_ONLY = strings.LOOT_RULES_STATUS_LOCAL_ONLY or "Only local pre-existing Loot Rules are available.",
-        GUILD_LOOT_RULES_SYNC_BEHIND = strings.LOOT_RULES_STATUS_SYNC_BEHIND or "Guild Loot Rules are not synchronized yet.",
-        GUILD_LOOT_RULES_INCOMPATIBLE = strings.LOOT_RULES_STATUS_INCOMPATIBLE or "Guild Loot Rules cannot be read by this client.",
-        UNAVAILABLE = strings.LOOT_RULES_STATUS_UNAVAILABLE or "Loot Rules are unavailable.",
-      }
-      local failureText = {
-        CURRENT_GUILD_MASTER_REQUIRED = strings.LOOT_RULES_GM_ONLY or "Only the Guild Master can change guild Loot Rules.",
-        SYNC_UNAVAILABLE = strings.LOOT_RULES_SYNC_ERROR or "Synchronization is unavailable. The previous guild rules remain active.",
-        GUILD_LOOT_RULES_ALREADY_ADOPTED = strings.LOOT_RULES_ALREADY_ADOPTED or "Guild Loot Rules are already adopted.",
-        GUILD_LOOT_RULES_NOT_CONFIGURED = strings.LOOT_RULES_NOT_ADOPTED or "Adopt guild Loot Rules before publishing changes.",
-        GUILD_LOOT_RULES_UNAVAILABLE = strings.LOOT_RULES_STATUS_UNAVAILABLE or "Loot Rules are unavailable.",
-      }
-      local function failureMessage(reason)
-        return failureText[reason] or (strings.LOOT_RULES_GENERIC_ERROR or "Review the Loot Rules and try again.")
-      end
-      local tone = status.status == "GUILD_LOOT_RULES_READY" and "success" or "warning"
-      Dibs.Midnight.AddStatusBadge(shell, tabs, tone, statusText[status.status] or statusText.UNAVAILABLE)
-      if authority then
-        Dibs.AceGUI.AddLabel(shell, tabs,
-          strings.LOOT_RULES_MANAGED_READ_ONLY or "Managed by guild Loot Rules", true)
-      elseif status.status == "LOCAL_LEGACY_ONLY" then
-        Dibs.AceGUI.AddLabel(shell, tabs,
-          strings.LOOT_RULES_LOCAL_HELP or "These values remain local until the Guild Master reviews and adopts them.", true)
-      else
-        Dibs.AceGUI.AddLabel(shell, tabs,
-          strings.LOOT_RULES_REVIEW_HELP or "Review the complete local draft before the Guild Master adopts it.", true)
-      end
-      local projection = Dibs.RCLootCouncil and Dibs.RCLootCouncil.GetConfigProjectionStatus
-        and Dibs.RCLootCouncil.GetConfigProjectionStatus() or { addonFound = false, additional = {} }
-      if projection.addonFound ~= true then
-        Dibs.AceGUI.AddLabel(shell, tabs,
-          strings.LOOT_RULES_RC_UNAVAILABLE or "RCLootCouncil is not loaded. Standalone Dibs remains available.", true)
-      else
-        Dibs.AceGUI.AddLabel(shell, tabs,
-          strings.LOOT_RULES_RC_PROJECTION or "The Dibs response button follows the active guild rule for each supported type.", true)
-        local default = projection.default
-        Dibs.AceGUI.AddLabel(shell, tabs,
-          (strings.LOOT_RULES_RC_STATUS or "Default response set:") .. " "
-            .. ((default and default.buttonDibIndex and default.responseDibIndex)
-              and (strings.LOOT_RULES_RC_READY or "Dibs ready")
-              or (strings.LOOT_RULES_RC_WAITING or "Waiting for RCLootCouncil")), true)
-      end
+    if self.activeTab == "lootTypes" then renderLootTypesRoute(self, routeDB, tabs, status) return end
+    if self.activeTab == "debug" then renderDebugRoute(self, tabs, seasons) return end
 
-      Dibs.AceGUI.AddHeading(shell, tabs,
-        strings.LOOT_RULES_SECTION_TITLE or "Loot type rules",
-        strings.LOOT_RULES_SECTION_HELP or "Guild policy controls both Dibs response buttons and Adventure Guide eligibility.")
-      if canEditDraft then
-        Dibs.AceGUI.AddHeader(shell, tabs,
-          strings.LOOT_RULES_PRESET_TITLE or "Quick presets",
-          strings.LOOT_RULES_PRESET_HELP or "These actions update the draft only; adopt or publish below to activate them.")
-        local presets = Dibs.AceGUI.AddInlineGroup(shell, tabs)
-        local function applyPreset(option)
-          if option and type(option.func) == "function" then
-            option.func()
-            self:Refresh()
-          end
-        end
-        Dibs.AceGUI.AddButton(shell, presets,
-          strings.LOOT_RULES_ENABLE_ALL or "Enable all loot types", function()
-            applyPreset(options and options.enable)
-          end, 180)
-        Dibs.AceGUI.AddButton(shell, presets,
-          strings.LOOT_RULES_DEFAULT_ONLY or "Default loot type only", function()
-            applyPreset(options and options.disable)
-          end, 190)
-      end
-      self.lootTypeControls = {}
-      self.rcLootTypeControls = {}
-      self.rcLootTemplateControls = {}
-      local values = policy and policy.values and policy.values() or {}
-      local supportedKeys = lootRules and lootRules.GetSupportedTypes and lootRules.GetSupportedTypes() or {}
-      local keys = {}
-      for _, typeKey in ipairs(supportedKeys) do
-        local label = tostring(values[typeKey] or typeKey)
-        if string.upper(tostring(typeKey)) ~= "COSMETIC" and not label:match("%(RCLC slot%)$") then
-          keys[#keys + 1] = typeKey
-        end
-      end
-      local templateAssignments = {}
-      if Dibs.RCOptions and Dibs.RCOptions.GetButtonTemplateAssignments then
-        local assignmentsStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin
-          and Dibs.UIRenderStats.Begin(false)
-        templateAssignments = Dibs.RCOptions.GetButtonTemplateAssignments(keys, routeDB) or {}
-        if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
-          Dibs.UIRenderStats.Record("Officer data", "loot-rules-template-assignment-snapshot", assignmentsStartedAt)
-        end
-      end
-      local visibleRules = authority and authority.types
-        or (status.status == "LOCAL_LEGACY_ONLY" or status.status == "GUILD_LOOT_RULES_NOT_CONFIGURED")
-          and draft and draft.types or nil
-      if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
-        Dibs.UIRenderStats.Record("Officer data", "loot-rules-context", contextStartedAt)
-      end
-      local scroll = (tabs and (tabs.type == "ScrollFrame" or tabs.kind == "ScrollFrame")) and tabs
-        or Dibs.AceGUI.AddScrollableList(shell, tabs, 540) or tabs
-      self.lootRulesScroll = scroll
-      self.lootRulesMinimumWindowWidth = shell.layout and shell.layout.minWidth
-      self.lootRulesCards = {}
-      local layoutState = { mode = lootRulesLayoutMode(getOfficerContentWidth(frame, shell)) }
-      local responsiveTargets = {}
-      local enabledText = strings.LOOT_RULES_ENABLED or "Enabled"
-      local disabledText = strings.LOOT_RULES_DISABLED or "Disabled"
-      local guildTitle = strings.LOOT_RULES_GROUP_GUILD or "Guild"
-      local draftTitle = strings.LOOT_RULES_GROUP_DRAFT or "Draft"
-      local localTitle = strings.LOOT_RULES_GROUP_LOCAL or "Local"
-      local rcTitle = strings.LOOT_RULES_FIELD_RC or "RC"
-      local guideTitle = strings.LOOT_RULES_COLUMN_GUIDE or "Adventure Guide"
-      local templateTitle = strings.LOOT_RULES_TEMPLATE_LABEL or "Button template"
-      local templateHelp = strings.LOOT_RULES_TEMPLATE_HELP
-        or "Selects the RCLootCouncil response buttons for this loot type."
+    if self.activeTab == "settings" then renderSettingsRoute(self, tabs, seasons, current, currentId) return end
 
-      local function decision(value)
-        return value == true and enabledText or disabledText
-      end
+    if self.activeTab == "dashboard" then renderDashboardRoute(self, tabs, current) return end
 
-      local function readOnlyValue(parent, label, value, wideColumnIndex)
-        if not parent then return nil end
-        local control = Dibs.AceGUI.AddLabel(shell, parent, label .. ": " .. decision(value), not wideColumnIndex)
-        if control and wideColumnIndex then
-          responsiveTargets[#responsiveTargets + 1] = {
-            widget = control, kind = "field", index = wideColumnIndex,
-          }
-        end
-        return control
-      end
-
-      local function lootTypeDescription(typeKey)
-        if Dibs.RCOptions and Dibs.RCOptions.GetLootTypeDescription then
-          return Dibs.RCOptions.GetLootTypeDescription(typeKey)
-        end
-        return strings.LOOT_TYPE_HELP_OTHER or "Other eligible loot that does not match a more specific type."
-      end
-
-      local function addLootTypeLabel(parent, typeKey, wideColumnIndex)
-        local labelText = tostring(values[typeKey] or typeKey)
-        local label = Dibs.AceGUI.AddLabel(shell, parent, labelText, not wideColumnIndex)
-        if label then Dibs.AceGUI.AddTooltip(label, labelText, lootTypeDescription(typeKey)) end
-        if label and wideColumnIndex then
-          responsiveTargets[#responsiveTargets + 1] = {
-            widget = label, kind = "field", index = wideColumnIndex,
-          }
-        end
-        return label
-      end
-
-      local function addDraftCheckbox(parent, typeKey, field, label, wideColumnIndex)
-        if not parent then return nil end
-        local draftRule = draft and draft.types[typeKey] or (visibleRules and visibleRules[typeKey])
-        local control = Dibs.AceGUI.AddCheckBox(shell, parent, label,
-          draftRule and draftRule[field] == true, function(value)
-            local changed, reason = lootRules.SetDraftValue(typeKey, field, value == true)
-            if not changed then self:SetStatus(tostring(reason)); return end
-            self:Refresh()
-          end, wideColumnIndex and 120 or nil)
-        if control and wideColumnIndex then
-          responsiveTargets[#responsiveTargets + 1] = {
-            widget = control, kind = "field", index = wideColumnIndex,
-          }
-        end
-        if field == "rclootcouncil" then
-          self.rcLootTypeControls[typeKey] = control
-        else
-          self.lootTypeControls[typeKey] = control
-        end
-        return control
-      end
-
-      local function addDraftTemplateAssignment(parent, typeKey, showLabel, wideColumnIndex)
-        if not parent or not Dibs.RCOptions or not buttonTemplateValues
-          or not Dibs.RCOptions.SetButtonTemplateAssignment then return nil end
-        local values = buttonTemplateValues
-        local selected = templateAssignments[typeKey]
-          or Dibs.RCOptions.GetButtonTemplateAssignment(typeKey)
-        local wideLayout = layoutState.mode == "WIDE"
-        local control = Dibs.AceGUI.AddDropdown(shell, parent,
-          showLabel and templateTitle or (wideLayout and "" or templateTitle), values, function(templateId)
-          local assigned, reason = Dibs.RCOptions.SetButtonTemplateAssignment(typeKey, templateId)
-          if not assigned then self:SetStatus(tostring(reason)); return end
-          self:Refresh()
-        end, wideLayout and buttonTemplateWidth or (wideColumnIndex and 120 or 220))
-        if control then
-          Dibs.AceGUI.SetValue(control, selected)
-          if type(control.SetText) == "function" then control:SetText(values[selected] or selected) end
-          Dibs.AceGUI.SetDisabled(control,
-            not canEditDraft)
-          Dibs.AceGUI.AddTooltip(control, templateTitle, templateHelp)
-          self.rcLootTemplateControls[typeKey] = control
-          if wideColumnIndex then
-            responsiveTargets[#responsiveTargets + 1] = {
-              widget = control, kind = "contentField", index = wideColumnIndex,
-              preferredWidth = buttonTemplateWidth,
-            }
-          end
-        end
-        return control
-      end
-
-      local function addMediumBlock(parent, title, split)
-        local block = Dibs.AceGUI.Create(shell, "InlineGroup", parent)
-        if block then
-          if block.SetLayout then block:SetLayout("List") end
-          if block.SetTitle then block:SetTitle(title) end
-          if split then
-            responsiveTargets[#responsiveTargets + 1] = { widget = block, kind = "split" }
-          elseif block.SetFullWidth then
-            block:SetFullWidth(true)
-          end
-        end
-        return block
-      end
-
-      local function addGuildFields(parent, rule)
-        readOnlyValue(parent, rcTitle, rule and rule.rclootcouncil)
-        readOnlyValue(parent, guideTitle, rule and rule.adventureGuide)
-      end
-
-      local function addDraftFields(parent, typeKey)
-        addDraftCheckbox(parent, typeKey, "rclootcouncil", rcTitle)
-        addDraftTemplateAssignment(parent, typeKey)
-        addDraftCheckbox(parent, typeKey, "adventureGuide", guideTitle)
-      end
-
-      local function addLocalFields(parent, rule)
-        if not rule then return end
-        readOnlyValue(parent, rcTitle, rule.rclootcouncil)
-        readOnlyValue(parent, guideTitle, rule.adventureGuide)
-      end
-
-      local function addMediumType(typeKey)
-        local row = Dibs.AceGUI.AddInlineGroup(shell, scroll)
-        addLootTypeLabel(row, typeKey)
-        local blocks = Dibs.AceGUI.AddInlineGroup(shell, row)
-        local rule = visibleRules and visibleRules[typeKey]
-        if authority then
-          local guildBlock = addMediumBlock(blocks, guildTitle, canEditDraft)
-          addGuildFields(guildBlock, rule)
-        elseif not canEditDraft then
-          addLocalFields(addMediumBlock(blocks, localTitle, false), rule)
-        end
-        if canEditDraft then
-          local draftBlock = addMediumBlock(blocks, draftTitle, authority ~= nil)
-          addDraftFields(draftBlock, typeKey)
-        else
-          local templateBlock = addMediumBlock(blocks, templateTitle, false)
-          addDraftTemplateAssignment(templateBlock, typeKey)
-        end
-      end
-
-      local function addNarrowType(typeKey)
-        local card = Dibs.AceGUI.AddSection(shell, scroll,
-          tostring(values[typeKey] or typeKey), lootTypeDescription(typeKey))
-        if not card then return end
-        self.lootRulesCards[typeKey] = card
-        local rule = visibleRules and visibleRules[typeKey]
-        if authority then
-          addGuildFields(Dibs.AceGUI.AddSection(shell, card, guildTitle), rule)
-        end
-        if canEditDraft then
-          addDraftFields(Dibs.AceGUI.AddSection(shell, card, draftTitle), typeKey)
-        elseif not authority then
-          addLocalFields(Dibs.AceGUI.AddSection(shell, card, localTitle), rule)
-        end
-        if not canEditDraft then
-          addDraftTemplateAssignment(Dibs.AceGUI.AddSection(shell, card, templateTitle), typeKey)
-        end
-      end
-
-      local function wideHeaders()
-        -- The loot-type name sits above each outlined row, like Rank Rules.
-        layoutState.columnCount = authority and canEditDraft and 5 or 3
-      end
-
-      local function addWideType(typeKey)
-        local rule = visibleRules and visibleRules[typeKey]
-        local title = tostring(values[typeKey] or typeKey)
-        -- Match Rank Rules: the loot type titles the bordered section, while
-        -- its controls stay together in one compact horizontal row.
-        local card = Dibs.AceGUI.AddSection(shell, scroll, title, lootTypeDescription(typeKey))
-        local row = Dibs.AceGUI.AddInlineGroup(shell, card)
-        self.lootRulesCards[typeKey] = card
-        if authority and canEditDraft then
-          readOnlyValue(row, strings.LOOT_RULES_COLUMN_GUILD_RC or (guildTitle .. " " .. rcTitle), rule and rule.rclootcouncil, 1)
-          addDraftCheckbox(row, typeKey, "rclootcouncil", strings.LOOT_RULES_COLUMN_DRAFT_RC or (draftTitle .. " " .. rcTitle), 2)
-          addDraftTemplateAssignment(row, typeKey, false, 3)
-          readOnlyValue(row, strings.LOOT_RULES_COLUMN_GUILD_GUIDE or (guildTitle .. " " .. guideTitle), rule and rule.adventureGuide, 4)
-          addDraftCheckbox(row, typeKey, "adventureGuide", strings.LOOT_RULES_COLUMN_DRAFT_GUIDE or (draftTitle .. " " .. guideTitle), 5)
-        elseif authority then
-          readOnlyValue(row, guildTitle .. " " .. rcTitle, rule and rule.rclootcouncil, 1)
-          addDraftTemplateAssignment(row, typeKey, false, 2)
-          readOnlyValue(row, guildTitle .. " " .. guideTitle, rule and rule.adventureGuide, 3)
-        elseif canEditDraft then
-          addDraftCheckbox(row, typeKey, "rclootcouncil", draftTitle .. " " .. rcTitle, 1)
-          addDraftTemplateAssignment(row, typeKey, false, 2)
-          addDraftCheckbox(row, typeKey, "adventureGuide", draftTitle .. " " .. guideTitle, 3)
-        else
-          readOnlyValue(row, rcTitle, rule and rule.rclootcouncil, 1)
-          addDraftTemplateAssignment(row, typeKey, false, 2)
-          readOnlyValue(row, guideTitle, rule and rule.adventureGuide, 3)
-        end
-      end
-
-      local function updateWidths(contentWidth)
-        local widths = {}
-        local count = layoutState.columnCount or 0
-        if count > 0 then
-          -- The width comes from the Officer content host, while these cells
-          -- live inside both the scroll frame and an InlineGroup card. Reserve
-          -- space for those insets and Flow gaps so the final column does not
-          -- wrap under the first column on Retail.
-          local usable = math.max(1, contentWidth - count * 12 - 32)
-          local proportions = count == 5 and { 0.17, 0.19, 0.25, 0.18, 0.21 }
-            or count == 3 and { 0.30, 0.38, 0.32 }
-            or nil
-          if proportions then
-            for index, proportion in ipairs(proportions) do widths[index] = usable * proportion end
-          else
-            local first = 0.40
-            widths[1] = usable * first
-            for index = 2, count do widths[index] = usable * ((1 - first) / (count - 1)) end
-          end
-        end
-        for _, target in ipairs(responsiveTargets) do
-          local width = target.kind == "field" and widths[target.index] and math.max(96, widths[target.index] - 12)
-            or target.kind == "contentField" and widths[target.index]
-              and math.max(96, math.min(widths[target.index] - 12, target.preferredWidth or 96))
-            or target.kind == "split" and math.max(1, (contentWidth - 16) / 2)
-            or nil
-          if width and target.widget and target.widget.SetWidth then target.widget:SetWidth(width) end
-        end
-        self.lootRulesColumnWidths = widths
-        self.lootRulesColumnCount = count
-        self.lootRulesAvailableWidth = contentWidth
-      end
-
-      local function buildRows()
-        local rowsStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin
-          and Dibs.UIRenderStats.Begin(false)
-        local resetStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin
-          and Dibs.UIRenderStats.Begin(false)
-        local resizeOffset = scroll._dibsResizeOffset
-        Dibs.AceGUI.Clear(scroll)
-        if resizeOffset then
-          scroll._dibsShell = shell
-          scroll._dibsResizeOffset = resizeOffset
-          shell._dibsResponsiveScrolls = shell._dibsResponsiveScrolls or {}
-          local registered = false
-          for _, registeredScroll in ipairs(shell._dibsResponsiveScrolls) do
-            if registeredScroll == scroll then registered = true end
-          end
-          if not registered then
-            shell._dibsResponsiveScrolls[#shell._dibsResponsiveScrolls + 1] = scroll
-          end
-        end
-        responsiveTargets = {}
-        layoutState.columnCount = 0
-        self.lootRulesCards = {}
-        self.lootTypeControls = {}
-        self.rcLootTypeControls = {}
-        if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
-          Dibs.UIRenderStats.Record("Officer data", "loot-rules-content-reset", resetStartedAt)
-        end
-        -- Responsive rebuilds release every child of this viewport. Compose
-        -- guidance after that reset so it survives both mount and resize.
-        renderSetupPageHelp(shell, scroll, self, routeDB)
-        local cardsStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin
-          and Dibs.UIRenderStats.Begin(false)
-        if layoutState.mode == "WIDE" then wideHeaders() end
-        for _, typeKey in ipairs(keys) do
-          if layoutState.mode == "WIDE" then
-            addWideType(typeKey)
-          elseif layoutState.mode == "MEDIUM" then
-            addMediumType(typeKey)
-          else
-            addNarrowType(typeKey)
-          end
-        end
-        if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
-          Dibs.UIRenderStats.Record("Officer data",
-            "loot-rules-card-loop-" .. string.lower(layoutState.mode or "unknown"), cardsStartedAt)
-          Dibs.UIRenderStats.Record("Officer data", "loot-rules-row-build", rowsStartedAt)
-        end
-      end
-
-      local function reflow(contentWidth)
-        contentWidth = math.max(1, tonumber(contentWidth) or self.lootRulesAvailableWidth or 1)
-        local nextMode = lootRulesLayoutMode(contentWidth)
-        if nextMode ~= layoutState.mode then
-          local scrollStatus = scroll.status or scroll.localstatus
-          local scrollValue = tonumber(scrollStatus and scrollStatus.scrollvalue) or 0
-          layoutState.mode = nextMode
-          self.lootRulesLayoutMode = nextMode
-          buildRows()
-          if scroll.DoLayout then scroll:DoLayout() end
-          if scroll.SetScroll then
-            pcall(scroll.SetScroll, scroll, scrollValue)
-          else
-            scroll.localstatus = scroll.localstatus or {}
-            scroll.localstatus.scrollvalue = scrollValue
-          end
-        end
-        updateWidths(contentWidth)
-        if scroll.DoLayout then scroll:DoLayout() end
-        if scroll.FixScroll then scroll:FixScroll() end
-        self.lootRulesLayoutMode = nextMode
-      end
-
-      self.lootRulesResize = reflow
-      self.lootRulesLayoutMode = layoutState.mode
-      buildRows()
-      local layoutStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin
-        and Dibs.UIRenderStats.Begin(false)
-      reflow(getOfficerContentWidth(frame, shell))
-      if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
-        Dibs.UIRenderStats.Record("Officer data", "loot-rules-initial-layout", layoutStartedAt)
-      end
-
-      local footer = Dibs.AceGUI.AddInlineGroup(shell, self.mountedPageHost or tabs)
-      self.lootRulesFooter = footer
-      if isGM and not authority and status.status ~= "GUILD_LOOT_RULES_INCOMPATIBLE"
-        and status.status ~= "UNAVAILABLE" then
-        Dibs.AceGUI.AddButton(shell, footer,
-          strings.LOOT_RULES_ADOPT or "Adopt reviewed Loot Rules", function()
-            local adopted, reason = lootRules.Adopt()
-            self:SetStatus(adopted and (strings.LOOT_RULES_ADOPTED or "Guild Loot Rules adopted.")
-              or ((strings.LOOT_RULES_ACTION_FAILED or "Guild Loot Rules action failed. ") .. failureMessage(reason)),
-              adopted and "success" or "danger")
-            self:Refresh()
-          end, 240)
-      elseif isGM and authority and lootRules.HasDraftChanges() then
-            Dibs.AceGUI.AddButton(shell, footer,
-          strings.LOOT_RULES_PUBLISH or "Publish Loot Rules changes", function()
-            local published, reason = lootRules.PublishDraft()
-            self:SetStatus(published and (strings.LOOT_RULES_PUBLISHED or "Guild Loot Rules published.")
-              or ((strings.LOOT_RULES_PUBLISH_FAILED or "GUILD PUBLISH FAILED. ") .. failureMessage(reason)))
-            self:Refresh()
-          end, 240)
-      elseif not authority and not isGM then
-            Dibs.AceGUI.AddLabel(shell, footer,
-          strings.LOOT_RULES_GM_ADOPTION_ONLY or "Only the Guild Master can adopt guild Loot Rules.", true)
-      end
-      return
-    end
-    if self.activeTab == "debug" then
-      self.debugControls = {}
-      Dibs.AceGUI.AddHeading(shell, tabs, "Debug", "Adjust module verbosity and open diagnostic logs.")
-      self.guildScopeLabel = Dibs.AceGUI.AddLabel(shell, tabs,
-        "Guild sync scope: " .. tostring(Dibs.GetGuildKey and Dibs.GetGuildKey() or "unknown"), true)
-      local channelTest = Dibs.AceGUI.AddSection(shell, tabs, "Transport channel test",
-        "An accepted send is only queued. Replying clients must have Developer Mode enabled; a matching remote ACK confirms probe receipt, not data sync. A timeout cannot distinguish offline, incompatible, or game-filtered traffic.")
-      local testChannel = self.channelTestChannel or "GUILD"
-      local channelOptions = {
-        GUILD = "Guild", OFFICER = "Guild officers", RAID = "Raid", PARTY = "Party",
-        INSTANCE_CHAT = "Instance group", WHISPER = "Whisper", CHANNEL = "Custom joined channel",
-      }
-      self.channelTestSelector = Dibs.AceGUI.AddDropdown(shell, channelTest, "Channel", channelOptions, function(value)
-        self.channelTestChannel = value
-        self:Refresh()
-      end, 220)
-      Dibs.AceGUI.SetValue(self.channelTestSelector, testChannel)
-      if testChannel == "WHISPER" then
-        self.channelTestTargetInput = Dibs.AceGUI.AddEditBox(shell, channelTest, "Guild member target", function(value)
-          self.channelTestTarget = value or ""
-        end, 260)
-        Dibs.AceGUI.SetValue(self.channelTestTargetInput, self.channelTestTarget or "")
-      elseif testChannel == "CHANNEL" then
-        self.channelTestCustomChannelInput = Dibs.AceGUI.AddEditBox(shell, channelTest, "Joined channel name", function(value)
-          self.channelTestCustomChannelName = value or ""
-        end, 260)
-        Dibs.AceGUI.SetValue(self.channelTestCustomChannelInput, self.channelTestCustomChannelName or "")
-      end
-      self.channelTestRunButton = Dibs.AceGUI.AddButton(shell, channelTest, "Test selected channel", function()
-        local target = self.channelTestChannel == "CHANNEL" and self.channelTestCustomChannelName or self.channelTestTarget
-        local sent, result
-        if Dibs.Sync and Dibs.Sync.StartChannelTest then
-          sent, result = Dibs.Sync.StartChannelTest(self.channelTestChannel or "GUILD", target)
-        end
-        self:SetStatus(sent and ("Probe queued: " .. tostring(self.channelTestChannel or "GUILD") .. " / " .. tostring(result))
-          or ("Probe not sent: " .. tostring(result or "SYNC_UNAVAILABLE")))
-        self:Refresh()
-      end, 190)
-      self.channelTestAllButton = Dibs.AceGUI.AddButton(shell, channelTest, "Test all available channels", function()
-        local results = Dibs.Sync and Dibs.Sync.RunAllChannelTests
-          and Dibs.Sync.RunAllChannelTests(self.channelTestTarget, self.channelTestCustomChannelName) or {}
-        local queued = 0
-        for _, result in ipairs(results) do if result.sent then queued = queued + 1 end end
-        self:SetStatus(string.format("Queued %d channel probe(s); waiting up to 20s for replies. Enable Developer Mode on clients expected to reply.", queued))
-        self:Refresh()
-      end, 220)
-      self.channelTestRefreshButton = Dibs.AceGUI.AddButton(shell, channelTest, "Refresh results", function()
-        self:Refresh()
-      end, 130)
-      local resultRows = {}
-      for _, result in ipairs(Dibs.Sync and Dibs.Sync.GetChannelTestResults and Dibs.Sync.GetChannelTestResults() or {}) do
-        resultRows[#resultRows + 1] = string.format("%s | %s | %s:%s%s | peer=%s | reason=%s",
-          date("%H:%M:%S", tonumber(result.startedAt) or time()), tostring(result.direction or "TEST"),
-          tostring(result.channel or "unknown"), tostring(result.status or "unknown"),
-          result.channelName and (" (" .. tostring(result.channelName) .. ")") or "",
-          tostring(result.peer or result.target or "-"), tostring(result.reasonCode or "none"))
-        for _, responder in ipairs(result.responders or {}) do
-          resultRows[#resultRows + 1] = string.format("  ACK from %s: %s / %s", tostring(responder.player),
-            tostring(responder.result), tostring(responder.reasonCode))
-        end
-      end
-      if #resultRows == 0 then resultRows[1] = "No channel tests recorded on this client." end
-      self.channelTestResults = Dibs.AceGUI.AddSelectableText(shell, channelTest, "Local send and receive results",
-        table.concat(resultRows, "\n"), 820, 170)
-      local verbosity = Dibs.AceGUI.AddSection(shell, tabs, "Module verbosity", "0 disables diagnostics, 1 is normal, and 5 is maximum diagnostics.")
-      for _, entry in ipairs({ { "All", "all" }, { "Announcements", "announce" }, { "Sync", "sync" }, { "UI", "ui" }, { "Adventure Guide", "encounter_journal" } }) do
-        local key, label = entry[2], entry[1]
-        local debugLevel = tonumber(Dibs.GetDebugLevels()[key]) or tonumber(Dibs.GetDebugLevels().all) or 1
-        local control = Dibs.AceGUI.AddDropdown(shell, verbosity, label .. " level", { [0]="0 - disabled", [1]="1 - normal", [2]="2", [3]="3", [4]="4", [5]="5 - maximum" }, function(value)
-          Dibs.SetDebugLevel(key, tonumber(value) or 0); self:Refresh()
-        end, 220)
-        Dibs.AceGUI.SetValue(control, debugLevel)
-        self.debugControls[key] = control
-      end
-      local logs = Dibs.AceGUI.AddSection(shell, tabs, "Logs", "Open the separate diagnostic log window when detailed events are needed.")
-      self.debugLogsButton = Dibs.AceGUI.AddButton(shell, logs, "Open debug logs", function()
-        if Dibs.DebugLogs and Dibs.DebugLogs.Open then
-          local opened, reason = Dibs.DebugLogs.Open(Dibs.GetPlayerName and Dibs.GetPlayerName() or nil)
-          if not opened then self:SetStatus("Unable to open debug logs: " .. tostring(reason or "UI_UNAVAILABLE")) end
-        end
-      end, 160)
-      self.debugReportExpanded = self.debugReportExpanded == true
-      self.debugReportButton = Dibs.AceGUI.AddButton(shell, tabs, self.debugReportExpanded and "Hide debug report" or "Show debug report", function()
-        self.debugReportExpanded = not self.debugReportExpanded
-        self:Refresh()
-      end, 170)
-      if self.debugReportExpanded then
-        local report = Dibs.AceGUI.AddSection(shell, tabs, "Diagnostic report", "Technical runtime details are available on demand.")
-        Dibs.AceGUI.AddSelectableText(shell, report, "Report", Dibs.BuildDebugReport and Dibs.BuildDebugReport() or "Diagnostics unavailable.", 820, 220)
-        Dibs.AceGUI.AddButton(shell, report, "Copy report to chat", function() Dibs.Message(Dibs.BuildDebugReport()) end, 180)
-      end
-      local catalogDiagnostics = Dibs.EncounterJournal and Dibs.EncounterJournal.GetLootCatalogDiagnostics
-        and Dibs.EncounterJournal.GetLootCatalogDiagnostics() or {}
-      Dibs.AceGUI.AddPropertyTable(shell, tabs, {
-        { "Adventure Guide expansions", tostring(catalogDiagnostics.expansionCount or 0) },
-        { "Adventure Guide game seasons", tostring(catalogDiagnostics.seasonCount or 0) },
-        { "Adventure Guide raids", tostring(catalogDiagnostics.raidCount or 0) },
-        { "Adventure Guide encounters", tostring(catalogDiagnostics.encounterCount or 0) },
-        { "Adventure Guide items", tostring(catalogDiagnostics.eligibleItemCount or 0) },
-        { "Current expansion", tostring(catalogDiagnostics.currentExpansionID or "unresolved") .. " / " .. tostring(catalogDiagnostics.currentExpansionName or "unresolved") },
-        { "Current game season", tostring(catalogDiagnostics.currentGameSeasonID or "unresolved") .. " / " .. tostring(catalogDiagnostics.currentGameSeasonName or "unresolved") },
-        { "Selected expansion", tostring(self.disputeCorrectExpansionID or "All expansions") },
-        { "Selected game season", tostring(self.disputeCorrectSeasonID or "All seasons") },
-      }, 300)
-      return
-    end
-
-    if self.activeTab == "settings" then
-      local helpText = Dibs.L or {}
-      local seasonValues = {}
-      for _, season in ipairs(seasons) do seasonValues[season.id] = season.name end
-      self.seasonDropdown = Dibs.AceGUI.AddDropdown(shell, tabs, "Selected season", seasonValues, function(value)
-        self.selectedSeasonId, self.inputBoundSeasonId = value, nil
-        self:Refresh()
-      end, 240)
-      Dibs.AceGUI.AddTooltip(self.seasonDropdown, "Selected season", helpText.UI_HELP_SEASON)
-      Dibs.AceGUI.SetValue(self.seasonDropdown, currentId)
-      Dibs.AceGUI.AddButton(shell, tabs, "Previous", function() selectSeason(-1) end, 80)
-      Dibs.AceGUI.AddButton(shell, tabs, "Next", function() selectSeason(1) end, 60)
-      Dibs.AceGUI.AddButton(shell, tabs, "Activate", function()
-        local selected = getSelectedSeason(self)
-        local result = selected and Dibs.ProtectedActions.Execute("season.set", nil, { seasonId = selected.id })
-        self:SetStatus(result and result.ok and ("Active season: " .. selected.name) or (result and result.diagnostic) or "No season selected.")
-        self:Refresh()
-      end, 80)
-      self.seasonLabel = Dibs.AceGUI.AddLabel(shell, tabs, "Season: " .. tostring(current and current.name or "None"), true)
-      self.seasonNameInput = Dibs.AceGUI.AddEditBox(shell, tabs, "Season name", nil, 260)
-      routeFns.setControlText(self.seasonNameInput, current and current.name or getDefaultSeasonName())
-      Dibs.AceGUI.AddButton(shell, tabs, "Create", function()
-        local name = makeUniqueSeasonName(trimText(getControlText(self.seasonNameInput)))
-        local result = Dibs.ProtectedActions.Execute("season.create", nil, { name = name })
-        if result.ok and result.value then self.selectedSeasonId = result.value.id end
-        self:SetStatus(result.ok and ("Created season: " .. tostring(result.value.name)) or result.diagnostic)
-        self:Refresh()
-      end, 70)
-      Dibs.AceGUI.AddButton(shell, tabs, "Rename", function()
-        local typed = trimText(getControlText(self.seasonNameInput))
-        local duplicate = current and findSeasonByName(typed, current.id)
-         local result = current and typed ~= "" and not duplicate and Dibs.ProtectedActions.Execute("season.rename", nil, { seasonId = current.id, name = typed })
-         self:SetStatus(result and result.ok and result.value and ("Season renamed: " .. result.value.name) or (result and result.diagnostic) or "Unable to rename the selected season.")
-        self:Refresh()
-      end, 70)
-      Dibs.AceGUI.AddButton(shell, tabs, "Delete", function()
-         local result = current and #seasons > 1 and Dibs.ProtectedActions.Execute("season.archive", nil, { seasonId = current.id })
-         if result and result.ok then self.selectedSeasonId = nil end
-         self:SetStatus(result and result.ok and result.value and ("Season archived: " .. result.value.name) or (result and result.diagnostic) or "At least one season must remain.")
-        self:Refresh()
-      end, 70)
-      self.summaryText = Dibs.AceGUI.AddLabel(shell, tabs, Dibs.OfficerUI.BuildStatusText(current), true)
-      self.statusText = Dibs.AceGUI.AddLabel(shell, tabs, self.statusMessage or "Ready", true)
-      local rankPageReconciliationStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin()
-      local reconciliationRows = Dibs.RankRules and Dibs.RankRules.GetAllocationReconciliation
-        and Dibs.RankRules.GetAllocationReconciliation(currentId, nil, { includeBalance = false }) or {}
-      if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
-        Dibs.UIRenderStats.Record("Officer data", "rank-page-reconciliation", rankPageReconciliationStartedAt)
-      end
-      local needsReconciliation = 0
-      for _, row in ipairs(reconciliationRows) do
-        if (tonumber(row.difference) or 0) > 0 then needsReconciliation = needsReconciliation + 1 end
-      end
-      if needsReconciliation > 0 then
-        Dibs.AceGUI.AddLabel(shell, tabs, tostring(needsReconciliation) .. " members need allocation reconciliation.", true)
-        Dibs.AceGUI.AddButton(shell, tabs, "Open Automatic Dibs", function() self:ActivateRoute("automaticDibs") end, 170)
-      end
-      Dibs.AceGUI.AddHeading(shell, tabs, "Rank allocations", helpText.UI_HELP_RANK_ALLOCATION)
-      Dibs.AceGUI.AddLabel(shell, tabs,
-        "Each guild rank has its own starting allocation. Changes are saved per rank.", true)
-      renderRankAllocationRows(shell, tabs, self, currentId)
-      return
-    end
-
-    if self.activeTab == "dashboard" then
-      self.ledgerTitle = Dibs.AceGUI.AddLabel(shell, tabs, "Dashboard", true)
-      self.ledgerText = Dibs.AceGUI.AddLabel(shell, tabs, table.concat(Dibs.OfficerUI.BuildDashboardDetails(current), "\n"), true)
-      return
-    end
-    if self.activeTab == "dibsAdmin" then
-      local helpText = Dibs.L or {}
-      local tablePage = Dibs.AceGUI.AddTablePage(shell, tabs, {
-        footer = true, boundsFrame = navigation.content,
-      })
-      if not tablePage then return end
-      self.dibsAdminTablePage = tablePage
-      Dibs.AceGUI.AddHeading(shell, tablePage.header, "Dibs Administration", helpText.UI_HELP_DIBS_ADMIN)
-      local controls = Dibs.AceGUI.AddInlineGroup(shell, tablePage.header)
-      self.dibsAdminSearch = Dibs.AceGUI.AddEditBox(shell, controls, "Search player", function(value)
-        self.dibsAdminQuery = value or ""
-        self.dibsAdminPage = 1
-        self:Refresh()
-      end, 250)
-      Dibs.AceGUI.AddTooltip(self.dibsAdminSearch, "Search player", helpText.UI_HELP_DIBS_ADMIN)
-      routeFns.setControlText(self.dibsAdminSearch, self.dibsAdminQuery or "")
-      Dibs.AceGUI.AddButton(shell, controls, "Clear", function()
-        self.dibsAdminQuery = ""
-        self.dibsAdminPage = 1
-        self:Refresh()
-      end, 60)
-      local refreshRoster = Dibs.AceGUI.AddButton(shell, controls, "Refresh guild roster", function()
-        if type(_G.GuildRoster) ~= "function" then
-          self.dibsAdminStatus = "Guild roster refresh is unavailable."
-          self:Refresh()
-          return
-        end
-        local refreshed = pcall(_G.GuildRoster)
-        if refreshed then
-          self.dibsAdminRosterLoading = true
-          self.dibsAdminStatus = "Waiting for guild roster update..."
-        else
-          self.dibsAdminStatus = "Unable to request a guild roster refresh."
-        end
-        self:Refresh()
-      end, 150)
-      Dibs.AceGUI.AddTooltip(refreshRoster, "Refresh guild roster", helpText.UI_HELP_DIBS_ADMIN)
-      if self.dibsAdminStatus and self.dibsAdminStatus ~= "" then
-        Dibs.AceGUI.AddLabel(shell, tablePage.header, self.dibsAdminStatus, true)
-      end
-      local roster = Dibs.OfficerUI.BuildDibsAdministrationRoster(currentId, self.dibsAdminQuery,
-        self.dibsAdminSortKey or "name", self.dibsAdminSortDescending,
-        { deferBalances = true })
-      local emptyText
-      if self.dibsAdminRosterLoading then
-        emptyText = "Loading guild roster..."
-      elseif roster.state == "loading" then
-        emptyText = "Guild roster is loading or unavailable. Use Refresh guild roster to request an update."
-      elseif roster.state == "empty" then
-        emptyText = self.dibsAdminQuery and self.dibsAdminQuery ~= ""
-          and "No guild characters match this search." or "No guild characters are available in the roster."
-      end
-      local metrics = Dibs.AceGUI.GetLayoutMetrics()
-      local addLabel = helpText.UI_ACTION_DIBS_ADD or "ADD"
-      local removeLabel = helpText.UI_ACTION_DIBS_REMOVE or "REMOVE"
-      local addWidth = Dibs.AceGUI.GetContentSizedActionWidth({ addLabel }, 48)
-      local removeWidth = Dibs.AceGUI.GetContentSizedActionWidth({ removeLabel }, 48)
-      local columns = {
-        { title = "Player Name" .. (self.dibsAdminSortKey == "name" and (self.dibsAdminSortDescending and " v" or " ^") or ""),
-          width = 250, minWidth = 130, weight = 2, sortKey = "name", tooltip = "Guild member name." },
-        { title = "Guild Rank" .. (self.dibsAdminSortKey == "rank" and (self.dibsAdminSortDescending and " v" or " ^") or ""),
-          width = 170, minWidth = 90, weight = 2, align = "CENTER", sortKey = "rank", tooltip = "Current guild rank." },
-        { title = "DIBS Balance" .. (self.dibsAdminSortKey == "balance" and (self.dibsAdminSortDescending and " v" or " ^") or ""),
-          width = 96, minWidth = 76, fixed = true, sortKey = "balance", align = "CENTER", tooltip = "Available DIBS balance." },
-        { title = addLabel, width = addWidth, minWidth = addWidth, fixed = true, action = true,
-          actionLabels = { addLabel }, sortable = false },
-        { title = removeLabel, width = removeWidth, minWidth = removeWidth, fixed = true, action = true,
-          actionLabels = { removeLabel }, sortable = false },
-      }
-      self.dibsAdminPageSize = tonumber(self.dibsAdminPageSize) or 10
-      if self.dibsAdminPageSize ~= 5 and self.dibsAdminPageSize ~= 10
-        and self.dibsAdminPageSize ~= 15 and self.dibsAdminPageSize ~= 20 then
-        self.dibsAdminPageSize = 10
-      end
-      self.dibsAdminPage = math.max(1, tonumber(self.dibsAdminPage) or 1)
-      self.dibsAdminCachedRoster = roster
-      self.dibsAdminTableHost = Dibs.AceGUI.Create(shell, "SimpleGroup", tablePage.scroll) or tablePage.scroll
-      if self.dibsAdminTableHost ~= tablePage.scroll then
-        if self.dibsAdminTableHost.SetFullWidth then self.dibsAdminTableHost:SetFullWidth(true) end
-        if self.dibsAdminTableHost.SetLayout then self.dibsAdminTableHost:SetLayout("List") end
-      end
-      self.dibsAdminPagination = Dibs.AceGUI.AddPaginationFooter(shell, tablePage, {
-        pageSize = self.dibsAdminPageSize,
-        onPrevious = function()
-          self.dibsAdminPage = math.max(1, self.dibsAdminPage - 1)
-          if self.ReflowDibsAdminTable then self:ReflowDibsAdminTable() end
-        end,
-        onNext = function()
-          local rows = self.dibsAdminCachedRoster and self.dibsAdminCachedRoster.rows or {}
-          local _, currentPage, totalPages = Dibs.AceGUI.GetPageSlice(rows,
-            self.dibsAdminPage, self.dibsAdminPageSize)
-          self.dibsAdminPage = math.min(totalPages, currentPage + 1)
-          if self.ReflowDibsAdminTable then self:ReflowDibsAdminTable() end
-        end,
-        onPageSizeChanged = function(value)
-          local pageSize = tonumber(value)
-          if pageSize == 5 or pageSize == 10 or pageSize == 15 or pageSize == 20 then
-            local firstVisible = ((self.dibsAdminPage - 1) * self.dibsAdminPageSize) + 1
-            self.dibsAdminPageSize = pageSize
-            self.dibsAdminPage = math.floor((firstVisible - 1) / pageSize) + 1
-            if self.ReflowDibsAdminTable then self:ReflowDibsAdminTable() end
-          end
-        end,
-      })
-      self.dibsAdminPreviousPage = self.dibsAdminPagination and self.dibsAdminPagination.previous
-      self.dibsAdminPageIndicator = self.dibsAdminPagination and self.dibsAdminPagination.page
-      self.dibsAdminNextPage = self.dibsAdminPagination and self.dibsAdminPagination.next
-      self.dibsAdminPageSizeDropdown = self.dibsAdminPagination and self.dibsAdminPagination.pageSize
-      self.ReflowDibsAdminTable = function()
-        local currentRoster = self.dibsAdminCachedRoster
-        if not currentRoster then return end
-        local rosterRows = currentRoster.rows or {}
-        local displayRows, pageNumber, totalPages, rowCount = Dibs.AceGUI.GetPageSlice(
-          rosterRows, self.dibsAdminPage, self.dibsAdminPageSize)
-        self.dibsAdminPage = pageNumber
-        self.dibsAdminPage, totalPages = self.dibsAdminPagination.UpdateState(
-          pageNumber, rowCount, self.dibsAdminPageSize)
-        local visibleBalancesStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin()
-        local missingBalanceRows, balancePlayers = {}, {}
-        for _, row in ipairs(displayRows) do
-          if row.balance == nil then
-            missingBalanceRows[#missingBalanceRows + 1] = row
-            balancePlayers[#balancePlayers + 1] = { playerName = row.playerName, memberKey = row.memberKey }
-          end
-        end
-        if #balancePlayers > 0 and Dibs.Ledger and Dibs.Ledger.GetPlayerHistorySummaries then
-          local summariesOK, summaries = pcall(Dibs.Ledger.GetPlayerHistorySummaries, balancePlayers, currentId)
-          if summariesOK and type(summaries) == "table" then
-            for index, row in ipairs(missingBalanceRows) do
-              local summary = summaries[index]
-              if type(summary) == "table" then row.balance = tonumber(summary.balance) end
-            end
-          end
-        end
-        local tableRows = {}
-        for _, row in ipairs(displayRows) do
-          if row.balance == nil then
-            if Dibs.Ledger and Dibs.Ledger.GetPlayerHistorySummary then
-              local summaryOK, summary = pcall(Dibs.Ledger.GetPlayerHistorySummary, row.playerName, currentId)
-              if summaryOK and type(summary) == "table" then row.balance = tonumber(summary.balance) end
-            end
-            if row.balance == nil and Dibs.Ledger and Dibs.Ledger.GetBalance then
-              local balanceOK, value = pcall(Dibs.Ledger.GetBalance, row.playerName, currentId)
-              if balanceOK then row.balance = tonumber(value) end
-            end
-            row.balance = row.balance or 0
-          end
-          tableRows[#tableRows + 1] = {
-            row.playerName, row.rankName, tostring(row.balance), "", "", adminRosterRow = row,
-          }
-        end
-        if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
-          Dibs.UIRenderStats.Record("Officer data", "dibs-admin-visible-balances", visibleBalancesStartedAt)
-        end
-        Dibs.AceGUI.Clear(tablePage.columnHeader)
-        if self.dibsAdminTableHost ~= tablePage.scroll then Dibs.AceGUI.Clear(self.dibsAdminTableHost) end
-        Dibs.AceGUI.AddTable(shell, self.dibsAdminTableHost, columns, tableRows, nil, nil, {
-          noScrolling = true, fluidColumns = true, headerParent = tablePage.columnHeader,
-          widthHint = getOfficerContentWidth(frame, shell),
-          horizontalPadding = metrics.tableHorizontalPadding,
-          scrollbarReserve = metrics.tableScrollbarReserve, columnGap = metrics.tableColumnGap,
-          rowHeight = math.max(metrics.rowHeight, metrics.buttonHeight + 8), emptyText = emptyText,
-          onHeaderClick = function(column)
-            local key = column.sortKey
-            if not key then return end
-            if self.dibsAdminSortKey == key then
-              self.dibsAdminSortDescending = not self.dibsAdminSortDescending
-            else
-              self.dibsAdminSortKey, self.dibsAdminSortDescending = key, false
-            end
-            self.dibsAdminPage = 1
-            self:Refresh()
-          end,
-          cellAction = function(displayRow, index)
-            local row = displayRow and displayRow.adminRosterRow
-            if not row then return nil end
-            if index == 4 then
-              return { text = addLabel, tooltip = helpText.UI_HELP_DIBS_ADD, callback = function()
-                openDibsAdminAdjustment(row, 1, currentId)
-              end, disabled = not row.identityAvailable }
-            elseif index == 5 then
-              return { text = removeLabel, tooltip = helpText.UI_HELP_DIBS_REMOVE, callback = function()
-                openDibsAdminAdjustment(row, -1, currentId)
-              end, disabled = not row.identityAvailable }
-            end
-          end,
-          contextMenu = function(displayRow)
-            local row = displayRow and displayRow.adminRosterRow
-            if not row or not row.identityAvailable then return {} end
-            return {
-              { text = addLabel, callback = function() openDibsAdminAdjustment(row, 1, currentId) end },
-              { text = removeLabel, callback = function() openDibsAdminAdjustment(row, -1, currentId) end },
-            }
-          end,
-          allowTableSort = false,
-        })
-        tablePage.UpdateViewportHeight()
-      end
-      self:ReflowDibsAdminTable()
-      if self.dibsAdminPagination and self.dibsAdminPagination.pageSize then
-        Dibs.AceGUI.SetValue(self.dibsAdminPagination.pageSize, tostring(self.dibsAdminPageSize))
-      end
-      return
-    end
-    if self.activeTab == "pendingAwards" then
-      local proposals = Dibs.OfficerUI.GetPendingAwardProposals()
-      local tablePage = Dibs.AceGUI.AddTablePage(shell, tabs, {
-        footer = true, boundsFrame = navigation.content,
-      })
-      if not tablePage then return end
-      self.pendingAwardsTablePage = tablePage
-      local pageHeader = tablePage.header
-      Dibs.AceGUI.AddHeading(shell, pageHeader,
-        ((Dibs.L and Dibs.L.PENDING_AWARDS_TITLE) or "Pending awards") .. " (" .. tostring(#proposals) .. ")",
-        (Dibs.L and Dibs.L.PENDING_AWARDS_DESCRIPTION) or "Confirm awards received from another raid before they consume Dibs.")
-      local pageSize = tonumber(self.pendingAwardsPageSize) or 10
-      if pageSize ~= 5 and pageSize ~= 10 and pageSize ~= 15 and pageSize ~= 20 then pageSize = 10 end
-      self.pendingAwardsPageSize = pageSize
-      local displayRows, pageNumber, totalPages, rowCount = Dibs.AceGUI.GetPageSlice(proposals,
-        self.pendingAwardsPage, pageSize)
-      self.pendingAwardsPage = pageNumber
-      self.pendingAwardsPagination = Dibs.AceGUI.AddPaginationFooter(shell, tablePage, {
-        pageSize = pageSize,
-        onPrevious = function()
-          self.pendingAwardsPage = math.max(1, self.pendingAwardsPage - 1)
-          self:Refresh()
-        end,
-        onNext = function()
-          self.pendingAwardsPage = math.min(totalPages, self.pendingAwardsPage + 1)
-          self:Refresh()
-        end,
-        onPageSizeChanged = function(value)
-          local nextSize = tonumber(value)
-          if nextSize == 5 or nextSize == 10 or nextSize == 15 or nextSize == 20 then
-            self.pendingAwardsPageSize, self.pendingAwardsPage = nextSize, 1
-            self:Refresh()
-          end
-        end,
-      })
-      self.pendingAwardsPagination.UpdateState(pageNumber, rowCount, pageSize)
-      local tableRows = {}
-      for _, proposal in ipairs(displayRows) do
-        tableRows[#tableRows + 1] = {
-          tostring(proposal.playerName or "Unknown"),
-          tostring(proposal.itemLink or proposal.itemID or "Unknown item"),
-          tostring(proposal.awardRef or "Unavailable"),
-          tostring(proposal.submittedBy or "Unknown"),
-          proposal = proposal,
-        }
-      end
-      local metrics = Dibs.AceGUI.GetLayoutMetrics()
-      Dibs.AceGUI.AddTable(shell, tablePage.scroll, {
-        { title = "Player", width = 145, minWidth = 105, weight = 2, tooltip = "Player named in the award proposal." },
-        { title = "Item", width = 190, minWidth = 135, weight = 3, tooltip = "Item associated with the proposed award." },
-        { title = "Award reference", width = 160, minWidth = 105, weight = 2, tooltip = "RCLootCouncil award reference." },
-        { title = "Submitted by", width = 130, minWidth = 95, weight = 2, tooltip = "Officer who submitted the proposal." },
-        { title = "Confirm", width = 90, minWidth = 90, fixed = true, action = true, actionLabels = { "Confirm" } },
-      }, tableRows, nil, function(row)
-        if not row or not row.proposal then return nil end
-        return {
-          text = (Dibs.L and Dibs.L.PENDING_AWARDS_CONFIRM) or "Confirm",
-          callback = function()
-            local result = Dibs.OfficerUI.ConfirmPendingAwardProposal(row.proposal.proposalId)
-            self:SetStatus(result.accepted and ((Dibs.L and Dibs.L.PENDING_AWARDS_CONFIRMED) or "Award confirmed.") or tostring(result.reasonCode or "Unable to confirm award."))
-            self:Refresh()
-          end,
-        }
-      end, {
-        noScrolling = true, fluidColumns = true, headerParent = tablePage.columnHeader,
-        widthHint = getOfficerContentWidth(frame, shell),
-        horizontalPadding = metrics.tableHorizontalPadding,
-        scrollbarReserve = metrics.tableScrollbarReserve, columnGap = metrics.tableColumnGap,
-        rowHeight = math.max(metrics.rowHeight, metrics.buttonHeight + 8),
-        emptyText = (Dibs.L and Dibs.L.PENDING_AWARDS_EMPTY) or "No awards are awaiting coordinator confirmation.",
-      })
-      Dibs.AceGUI.SetValue(self.pendingAwardsPagination.pageSize, tostring(pageSize))
-      tablePage.UpdateViewportHeight()
-      return
-    end
+    if self.activeTab == "dibsAdmin" then renderDibsAdminRoute(self, routeFns, tabs, currentId) return end
+    if self.activeTab == "pendingAwards" then renderPendingAwardsRoute(self, tabs) return end
     if self.activeTab == "automaticDibs" then
       local tablePage = Dibs.AceGUI.AddTablePage(shell, tabs, {
         footer = false, boundsFrame = navigation.content,
