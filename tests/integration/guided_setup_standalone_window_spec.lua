@@ -103,6 +103,25 @@ describe("Guided Setup standalone window (FR-038 to FR-041)", function()
     assert_false(fresh.Wizard.GetNavigationAccess().foundationReady)
   end)
 
+  it("rebuilds a working window after the user closes it with the chrome Close button", function()
+    local dibs = load()
+    dibs.Wizard.SetCurrentStage("configure")
+    local wizardWindow = dibs.SetupWizardUI.CreateWindow()
+    local control = wizardWindow.turnkeySeasonDraft.enabledControl
+    control.callbacks.OnValueChanged(control, "OnValueChanged", true)
+    local name = wizardWindow.turnkeySeasonDraft.nameControl
+    name.callbacks.OnTextChanged(name, "OnTextChanged", "Survives chrome close")
+    -- The window chrome Close button releases the AceGUI widget entirely.
+    local shell = wizardWindow.dibsAceGUIShell
+    shell.window.callbacks.OnClose(shell.window, "OnClose")
+    assert_false(dibs.SetupWizardUI.IsOpen())
+    local reopened = dibs.SetupWizardUI.CreateWindow()
+    assert_not_nil(reopened)
+    assert_true(reopened ~= wizardWindow or reopened.dibsAceGUIShell ~= shell)
+    assert_not_nil(reopened.turnkeySeasonDraft)
+    assert_equal("Survives chrome close", reopened.turnkeySeasonDraft.nameControl.text)
+  end)
+
   it("does not auto-open for regular players", function()
     local dibs = load()
     dibs.OfficerUI.GetPresentationRole = function() return "player" end

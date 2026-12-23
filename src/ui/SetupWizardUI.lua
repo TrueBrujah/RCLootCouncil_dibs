@@ -535,12 +535,24 @@ local function buildWizardWindow()
   frame.Refresh = function(self)
     if not wizardContentHost then return end
     Dibs.AceGUI.Clear(wizardContentHost)
-    renderWizardContent(shell, wizardContentHost, self, Dibs.GetDB and Dibs.GetDB() or nil)
+    local ok, renderError = xpcall(function()
+      renderWizardContent(shell, wizardContentHost, self, Dibs.GetDB and Dibs.GetDB() or nil)
+    end, function(message) return tostring(message) end)
+    if not ok then
+      -- A truncated wizard on a fresh install must never fail silently: surface
+      -- the error inside the window so it can be reported and fixed.
+      Dibs.AceGUI.AddLabel(shell, wizardContentHost,
+        "Guided Setup rendering error - please report: " .. tostring(renderError), true)
+    end
+    if wizardContentHost.DoLayout then wizardContentHost:DoLayout() end
+    if shell.window and shell.window.DoLayout then shell.window:DoLayout() end
   end
 
   shell.onRelease = function()
     if wizardFrame then Dibs.SetupWizardUI.SaveDraft(wizardFrame) end
-    wizardContentHost = nil
+    -- The window chrome releases the AceGUI widget itself: every reference is
+    -- dead afterwards and the next open must rebuild the window from scratch.
+    wizardShell, wizardFrame, wizardContentHost = nil, nil, nil
     wizardVisible = false
   end
 
@@ -583,9 +595,9 @@ function Dibs.SetupWizardUI.CreateWindow()
   local shell, frame = buildWizardWindow()
   if not shell then return nil end
   wizardShell, wizardFrame = shell, frame
-  frame:Refresh()
   if shell.window and shell.window.Show then shell.window:Show() end
   wizardVisible = true
+  frame:Refresh()
   return frame
 end
 
@@ -627,7 +639,17 @@ do
         end
         return
       end
-      if Dibs.SetupWizardUI and Dibs.SetupWizardUI.MaybeAutoOpen then
+      if not (Dibs.SetupWizardUI and Dibs.SetupWizardUI.MaybeAutoOpen) then return end
+      -- PLAYER_ENTERING_WORLD fires while the loading screen is still tearing
+      -- down. A window built in that window keeps washed-out, half-initialized
+      -- textures; defer the auto-open until the world UI is actually up.
+      if type(C_Timer) == "table" and type(C_Timer.After) == "function" then
+        C_Timer.After(2, function()
+          if Dibs.SetupWizardUI and Dibs.SetupWizardUI.MaybeAutoOpen then
+            Dibs.SetupWizardUI.MaybeAutoOpen()
+          end
+        end)
+      else
         Dibs.SetupWizardUI.MaybeAutoOpen()
       end
     end)
