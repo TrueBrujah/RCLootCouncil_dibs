@@ -472,6 +472,12 @@ describe("B11 Retail UI-004 ownership", function()
     dibs.Initialize()
     local officer = _G.DibsOfficerFrame
     local player = _G.DibsPlayerFrame
+    -- FR-038/041: a fresh installation presents the standalone Guided Setup
+    -- window exactly once. Create it before the baseline so its one-time
+    -- position restore does not count as route-refresh positioning noise.
+    if dibs.SetupWizardUI and dibs.SetupWizardUI.CreateWindow then
+      dibs.SetupWizardUI.CreateWindow()
+    end
     local initialRestores = windowLibrary.restoreCount or 0
     officer.SelectTab("requests")
     officer.SelectTab("history")

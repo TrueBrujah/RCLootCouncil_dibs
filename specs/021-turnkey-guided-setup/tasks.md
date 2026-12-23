@@ -218,3 +218,26 @@ Task: "Add semantic UI and correction-navigation tests in tests/integration/guid
   and season management; integrated 186/186 slice on Fengari and Lua 5.4.6.**
   Retail layout and actual combat/protection checks remain open under T037/T053.
   No new persisted business flags, Markdown library or timezone conversion.
+
+## Approved standalone setup window — 2026-12-23
+
+Decisions approved by the maintainer: the standalone window completely replaces the
+embedded Officer wizard tab; correction links close the wizard and open the Officer
+window on the authoritative page; a genuinely fresh guild installation auto-opens the
+window once per guild. Requirements FR-038 to FR-042 in spec.md.
+
+- [x] T054 Extract the wizard rendering surface (steps, draft persistence, season
+  preparation, correction flow) into `src/ui/SetupWizardUI.lua` as a singleton
+  standalone window; register it in the manifest and test loader after OfficerUI.
+- [x] T055 Replace the embedded wizard route with a launcher that opens or focuses
+  the standalone window, keeping FR-025 navigation gating resolution unchanged;
+  dashboard next-action, SetupAssistant and correction-return entry points funnel
+  through the same launcher without duplication.
+- [x] T056 Implement FR-040 correction handoff: persist draft and correction
+  context, close the wizard, carry seasonal rank targeting onto the Officer frame,
+  open the authoritative page; stage-only navigation stays inside the wizard.
+- [x] T057 Implement FR-041 once-per-guild auto-open on fresh installations through
+  the guild-isolated character-local progress scope, without completion semantics;
+  preserve FR-042 gates including the combat deferral shared with the Officer window.
+- [x] T058 Migrate the guided-setup UI regression suites to the standalone surface
+  and add `guided_setup_standalone_window_spec.lua` coverage for FR-038 to FR-041.

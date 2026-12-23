@@ -160,6 +160,17 @@ and projections remain in `src/modules/Wizard.lua`; the Officer UI only renders 
 routes actions; locale files own new user-facing copy. Existing authoritative modules
 remain unchanged unless a missing safe public operation is proven during implementation.
 
+## Standalone window revision — 2026-12-23
+
+Approved UX revision implementing FR-038 to FR-042: the Guided Setup workflow moves
+out of the Officer window into a singleton standalone window (`ui/SetupWizardUI.lua`,
+loaded after OfficerUI). The Officer navigation entry becomes a launcher; correction
+links close the wizard and open the Officer window on the authoritative page with the
+seasonal rank targeting carried over; a genuinely fresh guild installation auto-opens
+the window once per guild through the existing guild-isolated character-local progress
+scope. Setup outcomes, authority checks, draft persistence and all FR-001 to FR-037
+gates are unchanged; the move is a rendering-surface change only.
+
 ## Complexity Tracking
 
 No constitution violations or additional architectural layers are required.

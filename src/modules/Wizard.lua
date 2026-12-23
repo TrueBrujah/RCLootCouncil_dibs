@@ -757,6 +757,8 @@ local function validateSetupPatch(patch)
         value = resumeDraft(value)
         if not value then return nil end
       end
+    elseif key == "standaloneAutoOpened" then
+      if value ~= false and type(value) ~= "boolean" then return nil end
     else return nil end
     result[key] = value
   end

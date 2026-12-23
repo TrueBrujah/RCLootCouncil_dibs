@@ -88,6 +88,7 @@ local TOC_FILES = {
   "ui/PlayerUI.lua",
   "ui/OfficerDashboard.lua",
   "ui/OfficerUI.lua",
+  "ui/SetupWizardUI.lua",
   "ui/MinimapButton.lua",
   "integrations/RCLootCouncilOptions.lua",
 }

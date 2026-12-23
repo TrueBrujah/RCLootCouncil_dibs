@@ -165,6 +165,40 @@ As an experienced administrator, I want access to advanced configuration, so tha
   result codes MUST use understandable localized labels in the presentation without
   changing serialized identifiers, profile effects or authoritative service gates.
 
+### Approved standalone setup window — 2026-12-23
+
+The user requires Guided Setup to become a standalone window rather than an
+embedded Officer page, so first-time administrators reach the installation
+workflow without learning Officer navigation, and the Officer window is relieved
+of the setup rendering surface.
+
+- **FR-038**: Guided Setup MUST render in its own standalone window as the single
+  setup surface. The Officer navigation entry for Guided Setup MUST act as a
+  launcher that opens the standalone window instead of embedding the workflow,
+  and the embedded wizard route MUST no longer render the workflow inline.
+- **FR-039**: Every existing entry point that opened the wizard route (dashboard
+  next action, navigation resolution for fresh installations, correction returns)
+  MUST open or focus the standalone window with equivalent targeting. FR-025
+  navigation gating is unchanged: a fresh installation still resolves to Guided
+  Setup, now presented through the standalone window.
+- **FR-040**: When the administrator follows a correction link, the standalone
+  window MUST close with setup progress preserved (FR-023, FR-034) and the
+  Officer window MUST open on the authoritative correction page. Reopening
+  Guided Setup MUST restore the current stage and pending inputs from the
+  persisted character-local draft.
+- **FR-041**: On a genuinely fresh guild installation, the standalone window
+  MUST open automatically once per guild for an administrator. Dismissing it
+  without completing setup MUST NOT trigger further automatic openings; manual
+  entry points remain available. The auto-open signal MUST be character-local,
+  bounded and isolated by guild, and MUST NOT become an authoritative completion
+  flag (FR-026 unchanged).
+- **FR-042**: The standalone window MUST preserve every existing behavior gate:
+  protected actions, Guild Master confirmations, combat restrictions, draft
+  persistence, idempotent profile application, verification freshness and the
+  three-stage presentation (FR-001 to FR-037 unchanged). Moving the rendering
+  surface MUST NOT alter setup outcomes, authoritative checks or season
+  preparation semantics.
+
 ### Entities
 
 - **Setup Profile**: A named, documented collection of recommended starting choices, including its intended guild type, effects, exclusions, and confirmation summary.

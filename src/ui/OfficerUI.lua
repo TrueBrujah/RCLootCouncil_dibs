@@ -5438,6 +5438,8 @@ local function renderInstallationPage(shell, parent, frame, dbOverride)
   end
 end
 
+Dibs.OfficerUI.RenderInstallationPage = renderInstallationPage
+
 local WIZARD_STEP_ROUTE = {
   installation = "installation", guild = "settings", administration = "settings",
   seasons = "seasons", rankRules = "ranks", allocationReconciliation = "automaticDibs",
@@ -5445,10 +5447,6 @@ local WIZARD_STEP_ROUTE = {
   ledger = "installation", rclootcouncil = "integration", sync = "sync", readiness = "guildSetup",
 }
 
-local WIZARD_OVERALL_LABEL = {
-  NEW_INSTALLATION = "New installation", MIGRATION_REQUIRED = "Existing data requires review",
-  BLOCKED = "Blocked", PARTIALLY_CONFIGURED = "Partially configured", READY_FOR_RAID = "Ready for raid",
-}
 
 local function wizardStepMarker(status)
   if status == "READY" or status == "OPTIONAL" then return "OK" end
@@ -5478,9 +5476,8 @@ local SETUP_ISSUE_ALIASES = {
   seasons = "season", policy = "rank_rules", rankRules = "rank_rules",
   sync = "sync_state", sync_context = "channels", dibsRules = "loot_types",
 }
-local SETUP_ACTION_GUIDANCE = {
-  initialize = "ledger", lootRules = "loot_types", policy = "operationalPolicy",
-}
+Dibs.OfficerUI.SetupIssueHelp = setupIssueHelp
+
 local function renderSetupPageHelp(shell, parent, frame, dbOverride)
   local route = frame.activeTab
   if not SETUP_HELP_ROUTES[route] then return end
@@ -5569,461 +5566,6 @@ local function renderSetupPageHelp(shell, parent, frame, dbOverride)
   end
 end
 
-function Dibs.OfficerUI.SaveWizardDraft(frame)
-  if frame._wizardGuildKey and frame._wizardGuildKey ~= Dibs.GetGuildKey() then return false, "GUILD_CONTEXT_CHANGED" end
-  if Dibs.Wizard.SaveSetupProgress and frame.turnkeySeasonDraft then
-    local source, saved = frame.turnkeySeasonDraft, {}
-    for _, key in ipairs({ "name", "categories", "raidRules", "timeZone", "scheduleRows",
-      "raidDifficulties", "operationId", "enabled" }) do
-      saved[key] = Dibs.DeepCopy(source[key])
-    end
-    for _, field in ipairs({ "Start", "End", "RegistrationStart", "RegistrationEnd" }) do
-      for _, part in ipairs({ "Date", "Hour", "Minute" }) do
-        local key = "seasonalRosterNew" .. field .. part
-        saved[key] = source[key]
-      end
-    end
-    local ok, reason = Dibs.Wizard.SaveSetupProgress({ seasonDraft = saved })
-    frame.wizardSaveError = ok and nil or reason
-    return ok, reason
-  end
-end
-
--- Rank allocations are edited with the season's own configuration. Reuse that
--- surface for the Guided Setup rank step without activating an accounting season.
-local function seasonalRankRoute(frame)
-  local currentId = Dibs.GetCurrentSeasonId and Dibs.GetCurrentSeasonId()
-  local roster = Dibs.SeasonalRoster
-  if not roster or type(roster.ListSeasons) ~= "function"
-    or not Dibs.OperationalPolicy or not Dibs.OperationalPolicy.IsModuleEnabled
-    or not Dibs.OperationalPolicy.IsModuleEnabled("seasonalRoster") then return nil end
-  local ok, seasons = pcall(roster.ListSeasons)
-  if not ok or type(seasons) ~= "table" then return nil end
-  local selected, current, unique, count = nil, nil, nil, 0
-  for _, season in ipairs(seasons) do
-    local lifecycle = season.lifecycle or {}
-    if not lifecycle.readOnly
-      and lifecycle.seasonStatus ~= "COMPLETED" and lifecycle.seasonStatus ~= "ARCHIVED" then
-      count, unique = count + 1, season
-      if season.seasonId == frame.seasonalRosterSeasonId then selected = season end
-      if season.seasonId == currentId then current = season end
-    end
-  end
-  local target = selected or current or (count == 1 and unique)
-  if target then
-    if frame.seasonalRosterSeasonId ~= target.seasonId then
-      frame.seasonalRosterSeasonId = target.seasonId
-      frame.seasonalRosterDraftLoadedSeasonId = nil
-      frame.seasonalRosterActivationPreview, frame.seasonalRosterReconciliationPreview = nil, nil
-      frame.seasonActivateConfirmed, frame.seasonReconcileConfirmed = false, false
-      frame.seasonalRosterCompleteConfirm, frame.seasonalRosterArchiveConfirm = nil, nil
-    end
-    frame.seasonalRosterPage, frame.seasonalRosterShowNewSeason = "configuration", false
-    frame.seasonRankSections = frame.seasonRankSections or {}
-    frame.seasonRankSections.sections = frame.seasonRankSections.sections or {}
-    frame.seasonRankSections.sections.ranks = true
-    frame.seasonRankSetupRequested = target.seasonId
-    return "seasonalRoster"
-  elseif count > 1 then
-    frame.seasonalRosterPage, frame.seasonalRosterShowNewSeason = "configuration", false
-    frame.seasonalRosterMessage = (Dibs.L or {}).SEASONAL_ROSTER_SELECT_RANK_SEASON
-      or "Select the season whose rank allocations you want to configure. The active accounting season is unchanged."
-    return "seasonalRoster"
-  end
-end
-
-function Dibs.OfficerUI.OpenWizardCorrection(frame, step)
-  Dibs.OfficerUI.SaveWizardDraft(frame)
-  local route = step.route or "wizard"
-  if step.id == "rankRules" and route == "ranks" then route = seasonalRankRoute(frame) or route end
-  Dibs.Wizard.SaveSetupProgress({ correctionRoute = route, issueId = step.id })
-  if step.stage then Dibs.Wizard.SetCurrentStage(step.stage) end
-  if step.prepareSeason then
-    frame.turnkeySeasonDraft = frame.turnkeySeasonDraft or { categories = "MYTHIC, HEROIC" }
-    frame.turnkeySeasonDraft.enabled = true
-    Dibs.OfficerUI.SaveWizardDraft(frame)
-  end
-  frame:ActivateRoute(route)
-end
-
-function Dibs.OfficerUI.BuildWizardSeasonOptions(frame, previewOnly)
-  local draft = frame.turnkeySeasonDraft
-  if not draft or not draft.enabled then return nil end
-  local previousSections = Dibs.DeepCopy(draft.sections or {})
-  local input, reason = Dibs.OfficerUI.BuildSeasonFormInput(draft)
-  if previewOnly then draft.sections = previousSections end
-  if not input then return nil, reason end
-  input.registrationState, input.lifecycleState = "DRAFT", "DRAFT"
-  -- Reuse this ID across retries. The domain service owns replay and conflicts.
-  draft.operationId = draft.operationId or Dibs.NewId("wizard-season")
-  Dibs.OfficerUI.SaveWizardDraft(frame)
-  return { seasonDraft = input, seasonOperationId = draft.operationId }
-end
-
-function Dibs.OfficerUI.RenderWizardSeasonDraft(shell, parent, frame)
-  local ui, strings = Dibs.AceGUI, Dibs.L or {}
-  local section = Dibs.Midnight.CreatePanel(shell, parent, strings.WIZARD_ACTION_SEASON_DRAFT_TITLE)
-  local seasons, historyReason
-  if Dibs.SeasonalRoster and Dibs.SeasonalRoster.GetPreservedHistory then
-    seasons, historyReason = Dibs.SeasonalRoster.GetPreservedHistory()
-  end
-  if not seasons then
-    ui.AddLabel(shell, section, tostring(historyReason or "SEASON_SERVICE_UNAVAILABLE"), true)
-    return
-  end
-  if #seasons > 0 then
-    ui.AddLabel(shell, section, strings.WIZARD_SEASON_EXISTING, true)
-    -- A completed/retried wizard must never submit the old draft a second time.
-    if frame.turnkeySeasonDraft then frame.turnkeySeasonDraft.enabled = false end
-    if Dibs.Wizard.GetNavigationAccess().routes.seasonalRoster then
-      ui.AddButton(shell, section, strings.WIZARD_SEASON_OPEN, function()
-        frame:ActivateRoute("seasonalRoster")
-      end, 220)
-    end
-    return
-  end
-  local module = Dibs.OperationalPolicy.GetModuleStatus("seasonalRoster")
-  if not module or not module.enabled then
-    ui.AddLabel(shell, section, strings.WIZARD_SEASON_DISABLED, true)
-    if frame.turnkeySeasonDraft then frame.turnkeySeasonDraft.enabled = false end
-    return
-  end
-  frame.turnkeySeasonDraft = frame.turnkeySeasonDraft or { categories = "MYTHIC, HEROIC" }
-  local draft = frame.turnkeySeasonDraft
-  draft.onDraftChanged = function() Dibs.OfficerUI.SaveWizardDraft(frame) end
-  draft.enabledControl = ui.AddCheckBox(shell, section, strings.WIZARD_SEASON_ENABLE, draft.enabled == true,
-    function(value)
-      draft.enabled = value == true; draft.message = nil
-      draft.onDraftChanged(); frame:Refresh()
-    end, 560)
-  ui.AddLabel(shell, section, strings.WIZARD_SEASON_HELP, true)
-  if not draft.enabled then return end
-  Dibs.OfficerUI.RenderSeasonForm(shell, section, frame, draft)
-  if draft.message then ui.AddLabel(shell, section, draft.message, true) end
-end
-
-local function renderWizardPage(shell, parent, frame, dbOverride)
-  local strings = Dibs.L or {}
-  if not canViewOfficerData() then
-    Dibs.AceGUI.AddHeading(shell, parent, strings.OFFICER_NAV_GUIDED_SETUP_LABEL or "Guided Setup")
-    Dibs.AceGUI.AddLabel(shell, parent, "Officer access required.", true)
-    return
-  end
-
-  local guildKey = Dibs.GetGuildKey()
-  if frame._wizardGuildKey ~= guildKey then
-    local progress = Dibs.Wizard.GetSetupProgress()
-    frame.turnkeySeasonDraft = progress.seasonDraft
-    frame.turnkeySetupResult, frame.setupFeedback = nil, nil
-    frame.turnkeyShowDetails = false
-    frame._wizardGuildKey = guildKey
-  end
-
-  local viewModelStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin
-    and Dibs.UIRenderStats.Begin(false)
-  local stage = Dibs.Wizard.GetCurrentStage()
-  local selectedProfileId = Dibs.Wizard.GetSelectedProfileId()
-  -- The full turnkey projection walks installation, ledger, sync, rank-rule,
-  -- and readiness state. Only Verify displays those results, so defer it on
-  -- Choose and Configure where it was adding noticeable UI-open latency.
-  local status = stage == "verify" and Dibs.Wizard.GetTurnkeyStatus(nil, dbOverride) or nil
-  local profiles, selectedProfile
-  if stage == "choose" or stage == "configure" then
-    profiles = Dibs.Wizard.GetProfiles()
-    for _, profile in ipairs(profiles) do
-      if profile.id == selectedProfileId then
-        selectedProfile = profile
-        break
-      end
-    end
-  end
-  if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
-    Dibs.UIRenderStats.Record("Officer data", "wizard-view-model", viewModelStartedAt)
-  end
-
-  Dibs.AceGUI.AddHeading(shell, parent, strings.WIZARD_TITLE or "DIBS Guided Setup",
-    strings.UI_HELP_WIZARD)
-  if status and frame.turnkeyShowDetails then
-    Dibs.Midnight.AddStatusBadge(shell, parent,
-      status.overallState == "READY_FOR_RAID" and "success"
-        or status.overallState == "BLOCKED" and "danger" or "warning",
-      tostring(strings["WIZARD_OVERALL_" .. status.overallState] or WIZARD_OVERALL_LABEL[status.overallState]))
-  elseif status then
-    Dibs.Midnight.AddStatusBadge(shell, parent, status.overallState == "READY_FOR_RAID" and "success" or "warning",
-      status.overallState == "READY_FOR_RAID" and strings.WIZARD_PROGRESS_READY or strings.WIZARD_PROGRESS_PENDING)
-  else
-    Dibs.Midnight.AddStatusBadge(shell, parent, "info",
-      strings.WIZARD_VERIFY_ON_STAGE or "Guild checks run on the Verify stage.")
-  end
-
-  local stageLabels = {
-    choose = strings.WIZARD_STAGE_CHOOSE or "1 Choose",
-    configure = strings.WIZARD_STAGE_CONFIGURE or "2 Configure",
-    verify = strings.WIZARD_STAGE_VERIFY or "3 Verify",
-  }
-  local stageNavigationStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin
-    and Dibs.UIRenderStats.Begin(false)
-  local stageNav = Dibs.AceGUI.AddInlineGroup(shell, parent)
-  for _, id in ipairs({ "choose", "configure", "verify" }) do
-    local stageId = id
-    local label = (stageId == stage and "> " or "") .. stageLabels[stageId]
-    Dibs.AceGUI.AddButton(shell, stageNav, label, function()
-      Dibs.Wizard.SetCurrentStage(stageId)
-      frame:Refresh()
-    end, 180)
-  end
-  if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
-    Dibs.UIRenderStats.Record("Officer data", "wizard-stage-navigation", stageNavigationStartedAt)
-  end
-
-  local stageContentStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin
-    and Dibs.UIRenderStats.Begin(false)
-  if stage == "choose" then
-    Dibs.AceGUI.AddHeading(shell, parent, stageLabels.choose)
-    Dibs.AceGUI.AddLabel(shell, parent, strings.WIZARD_CHOOSE_HELP or
-      "Choose a profile. Nothing changes until the next stage.", true)
-    local profileList = Dibs.AceGUI.AddScrollableList(shell, parent, 540, 245) or parent
-    for _, profile in ipairs(profiles or {}) do
-      local profileId = profile.id
-      local section = Dibs.Midnight.CreatePanel(shell, profileList, profile.label)
-      Dibs.AceGUI.AddLabel(shell, section, profile.summary, true)
-      for _, benefit in ipairs(profile.benefits or {}) do
-        Dibs.AceGUI.AddLabel(shell, section, "- " .. tostring(benefit), true)
-      end
-      Dibs.AceGUI.AddButton(shell, section,
-        profileId == selectedProfileId
-          and ((strings.WIZARD_SELECTED or "Selected") .. ": " .. profile.label)
-          or ((strings.WIZARD_CHOOSE or "Choose") .. " " .. profile.label),
-        function()
-          Dibs.Wizard.SetSelectedProfileId(profileId)
-          Dibs.Wizard.SetCurrentStage("configure")
-          frame:Refresh()
-        end, 240)
-    end
-  elseif stage == "configure" then
-    Dibs.AceGUI.AddHeading(shell, parent, stageLabels.configure .. " - " .. tostring(selectedProfile.label))
-    Dibs.AceGUI.AddLabel(shell, parent, strings.WIZARD_CONFIGURE_HELP or
-      "Review what will change before applying the selected setup.", true)
-    local configurationList = Dibs.AceGUI.AddScrollableList(shell, parent, 520, 300) or parent
-    Dibs.AceGUI.AddLabel(shell, configurationList, selectedProfile.summary, true)
-    if selectedProfileId ~= "custom" then
-      Dibs.OfficerUI.RenderWizardSeasonDraft(shell, configurationList, frame)
-    end
-    local seasonOptions, seasonInputReason
-    if selectedProfileId ~= "custom" then
-      seasonOptions, seasonInputReason = Dibs.OfficerUI.BuildWizardSeasonOptions(frame, true)
-    end
-    if seasonInputReason then
-      Dibs.AceGUI.AddLabel(shell, configurationList,
-        (strings.WIZARD_SEASON_INCOMPLETE or "Complete the season form before applying:")
-          .. " " .. tostring(seasonInputReason), true)
-    end
-    local preview = Dibs.Wizard.PreviewProfile(selectedProfileId, nil, seasonOptions)
-    frame.turnkeyConfigureDetails = frame.turnkeyConfigureDetails or {}
-    local details = Dibs.OfficerUI.RenderSeasonDisclosure(shell, configurationList, frame,
-      frame.turnkeyConfigureDetails, "profile", strings.WIZARD_PROFILE_DETAILS,
-      strings.WIZARD_PRESERVED_TITLE)
-    for _, action in ipairs(preview.actions or {}) do
-      local tone = action.disposition == "ALREADY_READY" and "success"
-        or action.disposition == "DEFERRED" and "warning" or "info"
-      local disposition = strings["WIZARD_DISPOSITION_" .. tostring(action.disposition)]
-        or strings.WIZARD_ACTION_FAILED
-      local target = details or configurationList
-      local badge = Dibs.Midnight.AddStatusBadge(shell, target, tone, action.title .. " — " .. disposition)
-      Dibs.AceGUI.AddTooltip(badge, action.title, setupIssueHelp({
-        explanation = action.explanation, impact = action.outcome,
-        nextAction = action.disposition == "DEFERRED"
-          and Dibs.SetupAssistant.GetGuidance(SETUP_ACTION_GUIDANCE[action.id] or action.id)
-          or action.disposition == "APPLY" and strings.WIZARD_CONFIGURE_HELP or nil,
-      }))
-      if details then
-        Dibs.AceGUI.AddLabel(shell, details, action.explanation, true)
-        Dibs.AceGUI.AddLabel(shell, details,
-          (strings.WIZARD_RESULT or "Result") .. ": " .. tostring(action.outcome), true)
-      end
-    end
-    if details then
-      Dibs.AceGUI.AddHeader(shell, details, strings.WIZARD_PRESERVED_TITLE)
-      for _, item in ipairs(preview.preserved or {}) do Dibs.AceGUI.AddLabel(shell, details, "- " .. tostring(item), true) end
-    end
-    local actions = Dibs.AceGUI.AddInlineGroup(shell, parent)
-    if selectedProfileId == "custom" then
-      local access = Dibs.Wizard.GetNavigationAccess()
-      if not access.foundationReady then
-        -- Custom setup must not depend on a settings route that is still hidden.
-        -- Reuse the existing protected installation workflow inside the wizard.
-        renderInstallationPage(shell, configurationList, frame, dbOverride)
-      else
-        Dibs.AceGUI.AddButton(shell, actions, strings.WIZARD_OPEN_ADVANCED or "Open advanced settings", function()
-          frame:ActivateRoute("settings")
-        end, 200)
-      end
-    else
-      Dibs.AceGUI.AddButton(shell, actions, strings.WIZARD_APPLY or "Apply this setup", function()
-        local options, inputReason = Dibs.OfficerUI.BuildWizardSeasonOptions(frame)
-        if inputReason then
-          frame.turnkeySeasonDraft.message = inputReason
-          frame:SetStatus(inputReason, "danger")
-          frame:Refresh()
-          return
-        end
-        local result = Dibs.Wizard.ApplyProfile(selectedProfileId, nil, options)
-        frame.turnkeySetupResult = result
-        local firstFailure
-        for _, action in ipairs(result.actions or {}) do
-          if action.outcome == "FAILED" then firstFailure = action break end
-        end
-        local failureText = firstFailure
-          and (tostring(firstFailure.title or firstFailure.id) .. " - " .. tostring(firstFailure.reasonCode))
-          or tostring(result.reasonCode)
-        frame:SetStatus(result.ok and (strings.WIZARD_APPLIED_STATUS or "Setup applied. Review the current guild status.")
-          or ((strings.WIZARD_ATTENTION_STATUS or "Setup needs attention") .. ": " .. failureText),
-          result.ok and "success" or "danger")
-        if Dibs.PlayerUI and Dibs.PlayerUI.RefreshSetupAccess then Dibs.PlayerUI.RefreshSetupAccess() end
-        Dibs.Wizard.SetCurrentStage("verify")
-        frame:Refresh()
-      end, 260)
-    end
-    local secondaryActions = Dibs.AceGUI.AddInlineGroup(shell, parent)
-    Dibs.AceGUI.AddButton(shell, secondaryActions, strings.WIZARD_BACK_PROFILES or "Back to profiles", function()
-      Dibs.Wizard.SetCurrentStage("choose")
-      frame:Refresh()
-    end, 180)
-  else
-    Dibs.AceGUI.AddHeading(shell, parent, stageLabels.verify)
-    local nextStep = Dibs.Wizard.GetNextSetupStep(status)
-    frame.turnkeyNextStep = nextStep
-    if not frame.turnkeyShowDetails then
-    local nextSection = Dibs.Midnight.CreatePanel(shell, parent, nextStep.title)
-    Dibs.AceGUI.AddLabel(shell, nextSection,
-      string.format(strings.WIZARD_PROGRESS_COUNT, nextStep.completed or 0, nextStep.total or 0), true)
-    Dibs.AceGUI.AddLabel(shell, nextSection, nextStep.explanation, true)
-    if not nextStep.done then
-      Dibs.AceGUI.AddLabel(shell, nextSection, nextStep.nextAction, true)
-      Dibs.AceGUI.AddButton(shell, nextSection, strings.WIZARD_CONTINUE_STEP, function()
-        if nextStep.seasonId then frame.seasonalRosterSeasonId = nextStep.seasonId end
-        Dibs.OfficerUI.OpenWizardCorrection(frame, nextStep)
-      end, 240)
-    end
-    Dibs.AceGUI.AddLabel(shell, parent, strings.WIZARD_RESUME_HELP, true)
-    end
-    local guidedActions = Dibs.AceGUI.AddInlineGroup(shell, parent)
-    Dibs.AceGUI.AddButton(shell, guidedActions, strings.WIZARD_RECHECK_STEP, function() frame:Refresh() end, 180)
-    Dibs.AceGUI.AddButton(shell, guidedActions,
-      frame.turnkeyShowDetails and strings.WIZARD_HIDE_DETAILS or strings.WIZARD_SHOW_DETAILS, function()
-        frame.turnkeyShowDetails = not frame.turnkeyShowDetails
-        frame:Refresh()
-      end, 220)
-    if not frame.turnkeyShowDetails then
-      Dibs.AceGUI.AddButton(shell, guidedActions, strings.WIZARD_REVIEW_PROFILE, function()
-        Dibs.Wizard.SetCurrentStage("configure"); frame:Refresh()
-      end, 180)
-    else
-    Dibs.AceGUI.AddLabel(shell, parent, strings.WIZARD_VERIFY_HELP, true)
-    Dibs.AceGUI.AddLabel(shell, parent, strings.SETUP_HELP_HOVER, true)
-    local verificationList = Dibs.AceGUI.AddScrollableList(shell, parent, 520, 300) or parent
-    local lastAttempt = frame.turnkeySetupResult
-    if lastAttempt and type(lastAttempt.actions) == "table" then
-      local attempt = Dibs.Midnight.CreatePanel(shell, verificationList,
-        strings.WIZARD_LAST_ATTEMPT or "Last setup attempt")
-      for _, action in ipairs(lastAttempt.actions) do
-        local actionRoute = action.route
-        local outcomeText = action.outcome == "APPLIED" and (strings.WIZARD_ACTION_APPLIED or "Applied")
-          or action.outcome == "FAILED" and (strings.WIZARD_ACTION_FAILED or "Failed")
-          or action.outcome == "DEFERRED" and (strings.WIZARD_ACTION_DEFERRED or "Deferred")
-          or (strings.WIZARD_ACTION_READY or "Already ready")
-        local tone = action.outcome == "FAILED" and "danger"
-          or action.outcome == "DEFERRED" and "warning"
-          or "success"
-        local badge = Dibs.Midnight.AddStatusBadge(shell, attempt, tone,
-          tostring(action.title or action.id) .. " - " .. outcomeText)
-        local nextAction = (action.outcome == "FAILED" or action.outcome == "DEFERRED")
-          and Dibs.SetupAssistant.GetGuidance(SETUP_ACTION_GUIDANCE[action.id] or action.id, action.reasonCode) or nil
-        local help = setupIssueHelp({
-          explanation = action.title or action.id, nextAction = nextAction, reasonCode = action.reasonCode,
-        })
-        Dibs.AceGUI.AddTooltip(badge, action.title, help)
-        if action.reasonCode and (action.outcome == "FAILED" or action.outcome == "DEFERRED") then
-          Dibs.AceGUI.AddLabel(shell, attempt,
-            (strings.WIZARD_FAILURE_REASON or "Reason") .. ": " .. tostring(action.reasonCode), true)
-        end
-        if action.stage then
-          Dibs.AceGUI.AddLabel(shell, attempt,
-            (strings.WIZARD_FAILURE_STAGE or "Stage") .. ": " .. tostring(action.stage), true)
-        end
-        if action.id == "seasonDraft" and action.outcome == "APPLIED" and action.value then
-          Dibs.AceGUI.AddButton(shell, attempt, strings.WIZARD_SEASON_OPEN, function()
-            frame.seasonalRosterSeasonId = action.value
-            Dibs.OfficerUI.OpenWizardCorrection(frame, { id = "seasonDraft", route = "seasonalRoster" })
-          end, 220)
-        end
-        if action.outcome == "FAILED" and actionRoute then
-          Dibs.AceGUI.AddLabel(shell, attempt, nextAction, true)
-          local correction = Dibs.AceGUI.AddButton(shell, attempt,
-            (strings.WIZARD_OPEN or "Open") .. " "
-              .. (actionRoute == "sync" and "Synchronization" or tostring(action.title or action.id)),
-            function() Dibs.OfficerUI.OpenWizardCorrection(frame, { id = action.id, route = actionRoute }) end, 220)
-          Dibs.AceGUI.AddTooltip(correction, action.title, help)
-        end
-      end
-    end
-    for _, result in ipairs(status.verification or {}) do
-      local correctionRoute = result.route
-      local correctionTitle = result.title
-      local section = Dibs.Midnight.CreatePanel(shell, verificationList,
-        tostring(result.category) .. " - " .. tostring(result.title))
-      local tone = result.severity == "BLOCKING" and "danger"
-        or result.severity == "WARNING" and "warning"
-        or result.severity == "READY" and "success" or "info"
-      local badge = Dibs.Midnight.AddStatusBadge(shell, section, tone, result.severity)
-      Dibs.AceGUI.AddTooltip(badge, result.title, setupIssueHelp(result))
-      Dibs.AceGUI.AddLabel(shell, section,
-        (strings.WIZARD_CHECKED or "What DIBS checked") .. ": " .. tostring(result.explanation), true)
-      Dibs.AceGUI.AddLabel(shell, section,
-        (strings.WIZARD_IMPACT or "Impact") .. ": " .. tostring(result.impact), true)
-      if result.route then
-        if result.nextAction then
-          Dibs.AceGUI.AddLabel(shell, section,
-            (strings.WIZARD_NEXT or "Next") .. ": " .. tostring(result.nextAction), true)
-        end
-        local correction = Dibs.AceGUI.AddButton(shell, section,
-          (strings.WIZARD_OPEN or "Open") .. " " .. tostring(correctionTitle), function()
-          Dibs.OfficerUI.OpenWizardCorrection(frame, { id = result.id, route = correctionRoute })
-        end, 200)
-        Dibs.AceGUI.AddTooltip(correction, result.title, setupIssueHelp(result))
-      end
-    end
-    local primary
-    for _, result in ipairs(status.verification or {}) do
-      if result.id == status.primaryIssueId then primary = result break end
-    end
-    local actions = Dibs.AceGUI.AddInlineGroup(shell, parent)
-    Dibs.AceGUI.AddButton(shell, actions,
-      strings.WIZARD_REVIEW_PROFILE or "Review setup profile", function()
-      Dibs.Wizard.SetCurrentStage("configure")
-      frame:Refresh()
-    end, 180)
-    if primary and primary.route then
-      local primaryRoute = primary.route
-      local primaryLabel = primary.severity == "BLOCKING"
-        and (strings.WIZARD_FIX_FIRST_BLOCKER or "Fix first blocking issue")
-        or (strings.WIZARD_REVIEW_FIRST_WARNING or "Review first warning")
-      local correction = Dibs.AceGUI.AddButton(shell, actions, primaryLabel, function()
-        Dibs.OfficerUI.OpenWizardCorrection(frame, { id = primary.id, route = primaryRoute })
-      end, 190)
-      Dibs.AceGUI.AddTooltip(correction, primary.title, setupIssueHelp(primary))
-    end
-    end
-  end
-  local feedback = frame.setupFeedback
-  if feedback then
-    local outcome = Dibs.Midnight.CreatePanel(shell, parent, strings.WIZARD_FEEDBACK_TITLE)
-    Dibs.Midnight.AddStatusBadge(shell, outcome, feedback.tone or "warning", feedback.text)
-  end
-  if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
-    Dibs.UIRenderStats.Record("Officer data", "wizard-stage-content", stageContentStartedAt)
-  end
-end
 
 local function renderIndependentRaidPage(shell, parent, frame)
   Dibs.AceGUI.AddHeading(shell, parent, "Independent Raid Sessions", "Manage ephemeral standalone raid sessions with local accounting and zero guild network synchronization.")
@@ -6150,7 +5692,6 @@ local officerRouteDeps = {
   getOfficerContentWidth = getOfficerContentWidth,
   renderDashboard = renderDashboard,
   renderIndependentRaidPage = renderIndependentRaidPage,
-  renderWizardPage = renderWizardPage,
   moduleEnabled = moduleEnabled,
   renderSetupPageHelp = renderSetupPageHelp,
   seasonRegistrationSelection = seasonRegistrationSelection,
@@ -6196,8 +5737,8 @@ local function createAceWindow(initialRoute, deferInitialRender)
     officerRouteDeps.filterValue, officerRouteDeps.requestEvidencePresentation, officerRouteDeps.getSeasonList, officerRouteDeps.findSeasonById
   local getSelectedSeason, buildOfficerTree, getOfficerNavigationTree, OFFICER_TREE_WIDTH =
     officerRouteDeps.getSelectedSeason, officerRouteDeps.buildOfficerTree, officerRouteDeps.getOfficerNavigationTree, officerRouteDeps.OFFICER_TREE_WIDTH
-  local getOfficerContentWidth, renderDashboard, renderIndependentRaidPage, renderWizardPage =
-    officerRouteDeps.getOfficerContentWidth, officerRouteDeps.renderDashboard, officerRouteDeps.renderIndependentRaidPage, officerRouteDeps.renderWizardPage
+  local getOfficerContentWidth, renderDashboard, renderIndependentRaidPage =
+    officerRouteDeps.getOfficerContentWidth, officerRouteDeps.renderDashboard, officerRouteDeps.renderIndependentRaidPage
   local moduleEnabled, renderSetupPageHelp, seasonRegistrationSelection, hasSeasonWorkspace =
     officerRouteDeps.moduleEnabled, officerRouteDeps.renderSetupPageHelp, officerRouteDeps.seasonRegistrationSelection, officerRouteDeps.hasSeasonWorkspace
   local officerRouteVisible, renderInstallationPage, focusControlAtEnd, formatSyncReasonCodes =
@@ -7725,8 +7266,24 @@ local function createAceWindow(initialRoute, deferInitialRender)
       renderDashboard(shell, tabs, self, type(routeContext) == "table" and routeContext.db or nil)
     end,
     independentRaid = function(tabs, shell, self) renderIndependentRaidPage(shell, tabs, self) end,
-    wizard = function(tabs, shell, self, routeContext)
-      renderWizardPage(shell, tabs, self, type(routeContext) == "table" and routeContext.db or nil)
+    wizard = function(tabs, shell, self)
+      -- FR-038/039: the setup workflow lives in its own window. This route is a
+      -- launcher: opening it focuses the standalone window and explains how to
+      -- reopen it from the Officer window.
+      local strings = Dibs.L or {}
+      Dibs.AceGUI.AddHeading(shell, tabs, strings.WIZARD_TITLE or "DIBS Guided Setup",
+        strings.UI_HELP_WIZARD)
+      if Dibs.SetupWizardUI and Dibs.SetupWizardUI.CreateWindow then
+        Dibs.SetupWizardUI.CreateWindow()
+        Dibs.AceGUI.AddLabel(shell, tabs, strings.WIZARD_STANDALONE_OPEN
+          or "Guided Setup runs in its own window so installation stays focused. Use the button below to reopen it at any time.", true)
+        Dibs.AceGUI.AddButton(shell, tabs, strings.WIZARD_REOPEN_WINDOW or "Open Guided Setup window", function()
+          Dibs.SetupWizardUI.CreateWindow()
+        end, 240)
+      else
+        Dibs.AceGUI.AddLabel(shell, tabs, strings.WIZARD_UI_LIBRARY_REQUIRED
+          or "Guided Setup requires the bundled UI libraries. Redeploy the addon and restart WoW to continue.", true)
+      end
     end,
     seasons = function(tabs, shell, self) renderSeasonsPage(shell, tabs) end,
   }
@@ -12750,7 +12307,6 @@ local function createAceWindow(initialRoute, deferInitialRender)
   end
 
   shell.onRelease = function()
-    Dibs.OfficerUI.SaveWizardDraft(frame)
     closeRequestDetail()
     closeReasonConfirmation()
     for _, key in ipairs({
