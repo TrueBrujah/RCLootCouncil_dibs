@@ -395,11 +395,27 @@ function Readiness.Evaluate(options)
         "Repair the RCLootCouncil Master Looter, callback, identity, or response configuration, then run the check again.", true)
     end
   else
-    result.integrationStatus = "Ready"
-    local rcReason
-    if rcStatus.reasonCode ~= "RC_OPERATIONAL" then rcReason = rcStatus.reasonCode end
-    addProbe(result, "rclootcouncil", "ready", rcReason,
-      "RCLootCouncil exposes the required live award capabilities.", "No action required.", true)
+    local rcCapabilities = type(rcStatus.capabilities) == "table" and rcStatus.capabilities or {}
+    local adapter = type(rcStatus.adapter) == "table" and rcStatus.adapter or {}
+    if rcCapabilities.awardEvidence == true then
+      result.integrationStatus = "Ready"
+      local rcReason
+      if rcStatus.reasonCode ~= "RC_OPERATIONAL" then rcReason = rcStatus.reasonCode end
+      addProbe(result, "rclootcouncil", "ready", rcReason,
+        "RCLootCouncil exposes the required live award capabilities.", "No action required.", true)
+    else
+      local evidenceReason = adapter.reasonCode
+      if not evidenceReason and rcCapabilities.awardCallback ~= true then
+        evidenceReason = "RC_AWARD_CALLBACK_UNAVAILABLE"
+      end
+      if not evidenceReason or evidenceReason == "" then
+        evidenceReason = "RC_AWARD_PROFILE_UNSUPPORTED"
+      end
+      result.integrationStatus = "Blocked"
+      addProbe(result, "rclootcouncil", "blocked", evidenceReason,
+        "RCLootCouncil is available, but its award evidence is not approved for live Dibs consumption.",
+        "Use a validated RCLootCouncil award profile or continue with manual Standalone administration.", true)
+    end
     if projectionReady(projection) then
       addProbe(result, "dib_response_projection", "ready", nil,
         "The configured Dibs response is visible in the active RCLootCouncil profile.", "No action required.", true)

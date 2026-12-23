@@ -167,7 +167,27 @@ end
 
 local typeAllowanceCache = {}
 local TYPE_ALLOWANCE_CACHE_TTL = 300
+local MAX_ITEM_SEMANTIC_FAMILIES = 256
+local ITEM_SEMANTIC_FAMILY_CACHE_TTL = 300
+local itemSemanticFamiliesCache, itemSemanticFamiliesCacheOrder = {}, {}
 local typePolicyRevision = 1
+
+local function copyStringList(values)
+  local result = {}
+  for index, value in ipairs(values or {}) do result[index] = value end
+  return result
+end
+
+local function rememberItemSemanticFamilies(key, entry)
+  if itemSemanticFamiliesCache[key] == nil then
+    if #itemSemanticFamiliesCacheOrder >= MAX_ITEM_SEMANTIC_FAMILIES then
+      local oldest = table.remove(itemSemanticFamiliesCacheOrder, 1)
+      itemSemanticFamiliesCache[oldest] = nil
+    end
+    itemSemanticFamiliesCacheOrder[#itemSemanticFamiliesCacheOrder + 1] = key
+  end
+  itemSemanticFamiliesCache[key] = entry
+end
 
 local function getDibButtonSettings()
   local db = Dibs.GetDB and Dibs.GetDB() or {}
@@ -499,8 +519,10 @@ local function collectItemTypeCandidates(itemID, responseType)
   end
 
   local targetItem = tonumber(itemID)
+  local hasInstantItemMetadata = false
   if targetItem and type(C_Item) == "table" and type(C_Item.GetItemInfoInstant) == "function" then
     local _, itemClassName, itemSubClassName, equipLoc, _, classID, subClassID = C_Item.GetItemInfoInstant(targetItem)
+    hasInstantItemMetadata = tonumber(classID) ~= nil
     addTypeCandidate(values, seen, equipLoc)
     addTypeCandidate(values, seen, itemClassName)
     addTypeCandidate(values, seen, itemSubClassName)
@@ -624,7 +646,7 @@ local function collectItemTypeCandidates(itemID, responseType)
   addFromTooltip(targetItem)
 
   addTypeCandidate(values, seen, "default")
-  return values
+  return values, hasInstantItemMetadata
 end
 
 local PRIORITY_CATEGORY_KEYS = {
@@ -650,7 +672,26 @@ local PRIORITY_CATEGORY_ORDER = {
 -- Public semantic mapping for other Dibs services. Equipment slots remain
 -- compatibility hints; protected-loot policy consumes only these families.
 function Dibs.RCLootCouncil.GetItemSemanticFamilies(itemID, responseType)
-  local candidates = collectItemTypeCandidates(itemID, responseType)
+  local itemApi = type(_G.C_Item) == "table" and _G.C_Item or nil
+  local tooltipApi = type(_G.C_TooltipInfo) == "table" and _G.C_TooltipInfo or nil
+  local mountJournalApi = type(_G.C_MountJournal) == "table" and _G.C_MountJournal or nil
+  local tokenTable = type(_G.RCTokenTable) == "table" and _G.RCTokenTable or nil
+  local cacheKey = tostring(itemID or "0") .. "|" .. tostring(responseType or "default")
+  local now = nowSeconds()
+  local cached = itemSemanticFamiliesCache[cacheKey]
+  if cached and (now - (cached.at or 0)) <= ITEM_SEMANTIC_FAMILY_CACHE_TTL
+    and cached.itemApi == itemApi and cached.getItemInfoInstant == (itemApi and itemApi.GetItemInfoInstant)
+    and cached.tooltipApi == tooltipApi
+    and cached.getHyperlink == (tooltipApi and tooltipApi.GetHyperlink)
+    and cached.getItemByID == (tooltipApi and tooltipApi.GetItemByID)
+    and cached.mountJournalApi == mountJournalApi
+    and cached.getMountFromItem == (mountJournalApi and mountJournalApi.GetMountFromItem)
+    and cached.tokenTable == tokenTable and cached.enumTable == _G.Enum
+  then
+    return copyStringList(cached.families)
+  end
+
+  local candidates, hasInstantItemMetadata = collectItemTypeCandidates(itemID, responseType)
   local result, seen = {}, {}
   for _, candidate in ipairs(candidates) do
     local key = canonicalPolicyKey(candidate)
@@ -662,6 +703,18 @@ function Dibs.RCLootCouncil.GetItemSemanticFamilies(itemID, responseType)
     then
       if not seen[key] then seen[key] = true; table.insert(result, key) end
     end
+  end
+  if #result > 0 and hasInstantItemMetadata == true then
+    rememberItemSemanticFamilies(cacheKey, {
+      at = now, families = result, itemApi = itemApi,
+      getItemInfoInstant = itemApi and itemApi.GetItemInfoInstant,
+      tooltipApi = tooltipApi, getHyperlink = tooltipApi and tooltipApi.GetHyperlink,
+      getItemByID = tooltipApi and tooltipApi.GetItemByID,
+      mountJournalApi = mountJournalApi,
+      getMountFromItem = mountJournalApi and mountJournalApi.GetMountFromItem,
+      tokenTable = tokenTable, enumTable = _G.Enum,
+    })
+    return copyStringList(result)
   end
   return result
 end
@@ -2000,11 +2053,58 @@ end
 
 local getCandidateStatus
 
+local MAX_LOOT_FRAME_PREDIB_INDEXES = 8
+local lootFramePreDibIndexes = {}
+
+local function activePreDibLedgerId()
+  return Dibs.MultiLedger and Dibs.MultiLedger.GetActiveLedgerId
+    and Dibs.MultiLedger.GetActiveLedgerId() or "guild-primary"
+end
+
+local function rosterCacheGeneration()
+  if not (Dibs.Identity and Dibs.Identity.GetRosterState) then return 0 end
+  local state = Dibs.Identity.GetRosterState()
+  return type(state) == "table" and tonumber(state.generation) or 0
+end
+
+local function cachedLootFramePreDibIndex(requests, revision, seasonId, ledgerId, rosterGeneration)
+  for _, entry in ipairs(lootFramePreDibIndexes) do
+    if entry.requests == requests and entry.revision == revision and entry.seasonId == seasonId
+      and entry.ledgerId == ledgerId and entry.rosterGeneration == rosterGeneration
+    then
+      return entry.index
+    end
+  end
+  return nil
+end
+
+local function rememberLootFramePreDibIndex(entry)
+  for index, existing in ipairs(lootFramePreDibIndexes) do
+    if existing.ledgerId == entry.ledgerId and existing.seasonId == entry.seasonId then
+      table.remove(lootFramePreDibIndexes, index)
+      break
+    end
+  end
+  if #lootFramePreDibIndexes >= MAX_LOOT_FRAME_PREDIB_INDEXES then
+    table.remove(lootFramePreDibIndexes, 1)
+  end
+  lootFramePreDibIndexes[#lootFramePreDibIndexes + 1] = entry
+end
+
 local function buildLootFramePreDibIndex(seasonId)
   local index = {}
   if not Dibs.PreDibs or not Dibs.PreDibs.GetHistory then return index end
   local requests = Dibs.PreDibs and Dibs.PreDibs.GetHistory and Dibs.PreDibs.GetHistory()
   if type(requests) ~= "table" then return index end
+
+  local ledgerId = activePreDibLedgerId()
+  local revision = Dibs.PreDibs.GetHistoryRevisionFast
+    and Dibs.PreDibs.GetHistoryRevisionFast(ledgerId) or nil
+  local rosterGeneration = rosterCacheGeneration()
+  if revision ~= nil then
+    local cached = cachedLootFramePreDibIndex(requests, revision, seasonId, ledgerId, rosterGeneration)
+    if cached then return cached end
+  end
 
   for _, request in ipairs(requests) do
     local itemID = type(request) == "table" and tonumber(request.itemID) or nil
@@ -2037,6 +2137,12 @@ local function buildLootFramePreDibIndex(seasonId)
         end
       end
     end
+  end
+  if revision ~= nil then
+    rememberLootFramePreDibIndex({
+      requests = requests, revision = revision, seasonId = seasonId,
+      ledgerId = ledgerId, rosterGeneration = rosterGeneration, index = index,
+    })
   end
   return index
 end
@@ -2116,6 +2222,7 @@ local function applyDibsButtonState(lootFrame)
   local manager = lootFrame.EntryManager
   local entries = manager and manager.entries
   if type(entries) ~= "table" then return end
+  local refreshStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin()
 
   local playerName = Dibs.GetPlayerName and Dibs.GetPlayerName() or nil
   local seasonId = Dibs.GetCurrentSeasonId and Dibs.GetCurrentSeasonId() or nil
@@ -2148,6 +2255,9 @@ local function applyDibsButtonState(lootFrame)
     end
   end
   applyPreDibLabels(lootFrame, entries, preDibIndex)
+  if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
+    Dibs.UIRenderStats.Record("RCLootCouncil", "loot-frame-refresh", refreshStartedAt)
+  end
 end
 
 local function installLootFrameHook(skipRefresh)
@@ -2352,6 +2462,7 @@ end
 
 local function convertCandidateToNormal(votingFrame, candidateName)
   local rc = getRC()
+  if type(rc) ~= "table" or rc.isMasterLooter ~= true then return end
   local session, current = getVotingSessionInfo(votingFrame)
   if not session or not current or not candidateName then return end
   local typeCode = current.typeCode or current.equipLoc or "default"
@@ -2408,7 +2519,7 @@ local function setDibConvertCell(rowFrame, cellFrame, data, cols, row, realrow, 
   if canConvert then
     button:Show()
     if type(button.Enable) == "function" and type(button.Disable) == "function" then
-      if normalResponse and (rc and rc.isMasterLooter ~= false) then
+      if normalResponse and rc and rc.isMasterLooter == true then
         button:Enable()
       else
         button:Disable()

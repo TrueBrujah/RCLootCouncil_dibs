@@ -41,6 +41,8 @@ local MAX_PLAYER_HISTORY_INDEXES = 128
 local playerHistoryIndexes, playerHistoryIndexOrder = {}, {}
 local MAX_PLAYER_HISTORY_SUMMARIES = 128
 local playerHistorySummaries, playerHistorySummaryOrder = {}, {}
+local MAX_CURRENT_BALANCE_PROJECTIONS = 256
+local currentBalanceProjections, currentBalanceProjectionOrder = {}, {}
 local ledgerDataRevisions, ledgerTransactionDiagnostics = {}, {}
 local ledgerNonAllocationCounts = {}
 local ledgerHasNonAllocationTransactions = {}
@@ -75,6 +77,17 @@ local function rememberPlayerDibsProjection(key, entry)
     playerDibsProjectionOrder[#playerDibsProjectionOrder + 1] = key
   end
   playerDibsProjections[key] = entry
+end
+
+local function rememberCurrentBalanceProjection(key, entry)
+  if currentBalanceProjections[key] == nil then
+    if #currentBalanceProjectionOrder >= MAX_CURRENT_BALANCE_PROJECTIONS then
+      local oldest = table.remove(currentBalanceProjectionOrder, 1)
+      currentBalanceProjections[oldest] = nil
+    end
+    currentBalanceProjectionOrder[#currentBalanceProjectionOrder + 1] = key
+  end
+  currentBalanceProjections[key] = entry
 end
 
 function Ledger.GetActiveLedgerId(dbOverride)
@@ -319,11 +332,27 @@ local function getCurrentBalance(memberKey, seasonId, targetLedgerId)
   memberKey = seasonalAccountingKey(memberKey, seasonId)
   local ledger = ensureState(targetLedgerId); local state = ledger.playerStates[seasonId] and ledger.playerStates[seasonId][memberKey]
   if not state then return 0 end
-  local balance = tonumber(state.allocation) or 0
-  for _, transactionId in ipairs(state.transactions or {}) do
+  local transactions = state.transactions or {}
+  local allocation = tonumber(state.allocation) or 0
+  local stateRevision = playerStateProjectionRevisions[state] or 0
+  local ledgerRevision = ledgerDataRevisions[ledger.id] or 0
+  local cacheKey = tostring(ledger.id or "") .. "|" .. tostring(seasonId or "") .. "|" .. tostring(memberKey or "")
+  local cached = currentBalanceProjections[cacheKey]
+  if cached and cached.ledger == ledger and cached.state == state and cached.transactions == transactions
+    and cached.stateRevision == stateRevision and cached.ledgerRevision == ledgerRevision
+    and cached.allocation == allocation and cached.transactionCount == #transactions then
+    return cached.balance
+  end
+  local balance = allocation
+  for _, transactionId in ipairs(transactions) do
     local tx = ledger.transactions[transactionId]
     if tx and tx.type ~= "SEASON_ALLOCATION" then balance = balance + (tonumber(tx.amount) or 0) end
   end
+  rememberCurrentBalanceProjection(cacheKey, {
+    ledger = ledger, state = state, transactions = transactions,
+    stateRevision = stateRevision, ledgerRevision = ledgerRevision,
+    allocation = allocation, transactionCount = #transactions, balance = balance,
+  })
   return balance
 end
 
@@ -562,9 +591,9 @@ local function appendValidated(tx, targetLedgerId)
   if tx.evidenceId then ledger.evidenceTransactions[tx.evidenceId] = tx.transactionId end
   local state = ensurePlayerState(tx.accountingMemberKey or tx.memberKey, tx.seasonId, targetLedgerId); table.insert(state.transactions, tx.transactionId)
   if tx.type == "SEASON_ALLOCATION" then state.allocation = (tonumber(state.allocation) or 0) + tx.amount end
-  state.balance = getCurrentBalance(tx.memberKey, tx.seasonId, targetLedgerId)
   playerStateProjectionRevisions[state] = (playerStateProjectionRevisions[state] or 0) + 1
   ledgerDataRevisions[ledger.id] = (ledgerDataRevisions[ledger.id] or 0) + 1
+  state.balance = getCurrentBalance(tx.memberKey, tx.seasonId, targetLedgerId)
   ledgerTransactionDiagnostics[ledger.id] = nil
   ledgerNonAllocationCounts[ledger.id] = nil
   return tx

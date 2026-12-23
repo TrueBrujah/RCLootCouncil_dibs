@@ -81,11 +81,18 @@ function Invoke-Luac {
   )
 
   $argumentsToRun = @($script:LuacArguments) + @($Arguments)
-  if ($PSBoundParameters.ContainsKey('InputText')) {
-    $output = $InputText | & $script:LuacPath @argumentsToRun 2>&1
+  $previousErrorActionPreference = $ErrorActionPreference
+  try {
+    $ErrorActionPreference = 'Continue'
+    if ($PSBoundParameters.ContainsKey('InputText')) {
+      $output = $InputText | & $script:LuacPath @argumentsToRun 2>&1
+    }
+    else {
+      $output = & $script:LuacPath @argumentsToRun 2>&1
+    }
   }
-  else {
-    $output = & $script:LuacPath @argumentsToRun 2>&1
+  finally {
+    $ErrorActionPreference = $previousErrorActionPreference
   }
   $exitCode = $LASTEXITCODE
   $outputText = (@($output) | ForEach-Object { "$_" }) -join [Environment]::NewLine
