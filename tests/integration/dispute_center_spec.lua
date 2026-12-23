@@ -356,4 +356,24 @@ describe("Dispute center", function()
     assert_equal("ORIGINAL_TRANSACTION_REQUIRED", reason)
     assert_equal(0, #dibs.Ledger.GetHistory("Huudada-Durotan", season.id))
   end)
+
+  it("localizes dispute status labels through locale keys with raw fallback", function()
+    local dibs = setup({ guildLeader = true })
+    local originalStrings = dibs.L
+    dibs.L = {
+      DISPUTE_STATUS_OPEN = "Ouvert-marqueur",
+      DISPUTE_STATUS_UNDER_REVIEW = "En-revue-marqueur",
+      REQUEST_CLOSED = "Cloture-marqueur",
+    }
+    local ok, err = pcall(function()
+      assert_equal("Ouvert-marqueur", dibs.Disputes.StatusLabel("Open"))
+      assert_equal("En-revue-marqueur", dibs.Disputes.StatusLabel("Under review"))
+      assert_equal("Cloture-marqueur", dibs.Disputes.StatusLabel("Closed"))
+      assert_equal("Resolved", dibs.Disputes.StatusLabel("Resolved"))
+      assert_equal("Open", dibs.Disputes.StatusLabel(nil))
+      assert_equal("Custom state", dibs.Disputes.StatusLabel("Custom state"))
+    end)
+    dibs.L = originalStrings
+    if not ok then error(err, 0) end
+  end)
 end)

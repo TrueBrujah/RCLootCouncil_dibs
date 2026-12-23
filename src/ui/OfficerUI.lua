@@ -1889,7 +1889,9 @@ end
 
 local function disputeStatusText(request)
   if not request then return "" end
-  return tostring(request.status or "Open") .. " | " .. tostring(request.categoryLabel or request.category or "Other")
+  local statusText = Dibs.Disputes and Dibs.Disputes.StatusLabel and Dibs.Disputes.StatusLabel(request.status)
+    or tostring(request.status or "Open")
+  return statusText .. " | " .. tostring(request.categoryLabel or request.category or "Other")
 end
 
 local function setControlText(control, text)
@@ -7848,7 +7850,7 @@ local function createAceWindow(initialRoute, deferInitialRender)
     local query = string.lower(trimText(self.syncRosterQuery or ""))
     local projection = Dibs.OfficerUI.BuildSynchronizationProjection(self.syncRosterScope, {
       page = self.syncRosterPage, pageSize = pageSize, query = query,
-      db = type(routeContext) == "table" and routeContext.db or nil,
+      db = routeDB,
     })
     local pagination = projection.pagination or { page = 1, pageSize = pageSize, totalMatches = #projection.peers, totalPages = 1 }
     local rosterScope = rosterScopeLabels[self.syncRosterScope] or "Guild"
@@ -11824,6 +11826,390 @@ local function createAceWindow(initialRoute, deferInitialRender)
     return
   end
 
+  local function renderTablePageRoutes(self, routeFns, routeDB, tabs, current, currentId, status)
+  if self.activeTab == "automaticDibs" then
+    local tablePage = Dibs.AceGUI.AddTablePage(shell, tabs, {
+      footer = false, boundsFrame = navigation.content,
+    })
+    if not tablePage then return end
+    local header = tablePage.header
+    Dibs.AceGUI.AddHeading(shell, header, "Automatic Dibs", "Season-scoped member allocation.")
+    renderSetupPageHelp(shell, header, self, routeDB)
+    tablePage.UpdateViewportHeight()
+    self.automaticDibsTablePage = tablePage
+    self.automaticDibsCachedDetails = nil
+    self.automaticDibsCachedPresentation = nil
+    self.RefreshAutomaticDibsTable = nil
+    self.ReflowAutomaticDibsTable = nil
+    return
+  end
+
+  local tablePage = Dibs.AceGUI.AddTablePage(shell, tabs, {
+    footer = true, boundsFrame = navigation.content,
+  })
+  if not tablePage then return end
+  self.ledgerTablePage = tablePage
+  local pageHeader = tablePage.header
+  local isPreDibRequestRoute = self.activeTab == "preDibRequests" or self.activeTab == "predibs"
+  local preDibControlsStartedAt = isPreDibRequestRoute and Dibs.UIRenderStats
+    and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin(false)
+  local searchControls = Dibs.AceGUI.AddInlineGroup(shell, pageHeader)
+  local strings = Dibs.L or {}
+  local historyCriteria = {}
+  for key, value in pairs(type(self.historyFilters) == "table" and self.historyFilters or {}) do
+    historyCriteria[key] = value
+  end
+  if trimText(historyCriteria.query) == "" then historyCriteria.query = self.ledgerQuery or "" end
+  local filterDefinitions = {
+    { field = "query", label = strings.HISTORY_FILTER_SEARCH or "Search history", width = math.max(220, math.min(340, getOfficerContentWidth(frame, shell) * 0.35)) },
+    { field = "fromDate", label = strings.HISTORY_FILTER_FROM_DATE or "From date (YYYY-MM-DD)", width = 170 },
+    { field = "toDate", label = strings.HISTORY_FILTER_TO_DATE or "To date (YYYY-MM-DD)", width = 170 },
+    { field = "source", label = strings.HISTORY_FILTER_SOURCE or "Source", width = 150 },
+  }
+  if self.activeTab ~= "vault" then
+    filterDefinitions[#filterDefinitions + 1] = {
+      field = "status", label = strings.HISTORY_FILTER_STATUS or "Status", width = 150,
+    }
+  end
+  local filterInputs = {}
+  for _, definition in ipairs(filterDefinitions) do
+    local input = Dibs.AceGUI.AddEditBox(shell, searchControls, definition.label, nil, definition.width)
+    filterInputs[definition.field] = input
+    if input then
+      Dibs.AceGUI.AddTooltip(input, definition.label, strings.HISTORY_FILTER_SEARCH_HELP)
+      local value = historyCriteria[definition.field]
+      if definition.field == "query" and trimText(value) == "" then value = self.ledgerQuery end
+      routeFns.setControlText(input, value or "")
+    end
+  end
+  self.searchBox = filterInputs.query
+  Dibs.AceGUI.AddButton(shell, searchControls, strings.HISTORY_FILTER_APPLY or "Apply filters", function()
+    local criteria = {}
+    for _, definition in ipairs(filterDefinitions) do
+      criteria[definition.field] = getControlText(filterInputs[definition.field])
+    end
+    self.historyFilters = criteria
+    self.ledgerQuery = criteria.query or ""
+    self.ledgerPage = 1
+    self:Refresh()
+  end, 145)
+  Dibs.AceGUI.AddButton(shell, searchControls, strings.HISTORY_FILTER_CLEAR or "Clear filters", function()
+    self.historyFilters, self.ledgerQuery, self.vaultStatusFilter, self.ledgerPage = {}, "", nil, 1
+    self:Refresh()
+  end, 130)
+  local clearFields = {}
+  self.historyFilterClearFields = clearFields
+  local activeFilters = {}
+  for _, definition in ipairs(filterDefinitions) do
+    if trimText(historyCriteria[definition.field]) ~= "" then
+      activeFilters[#activeFilters + 1] = definition
+    end
+  end
+  if #activeFilters > 0 then
+    local clearGroup = Dibs.AceGUI.AddInlineGroup(shell, pageHeader)
+    for _, definition in ipairs(activeFilters) do
+      local label = string.format(strings.HISTORY_FILTER_CLEAR_FIELD or "Clear %s", definition.label)
+      local button = Dibs.AceGUI.AddButton(shell, clearGroup, label, function()
+        local updated = {}
+        for key, value in pairs(historyCriteria) do
+          if key ~= definition.field then updated[key] = value end
+        end
+        self.historyFilters = updated
+        if definition.field == "query" then self.ledgerQuery = "" end
+        self.ledgerPage = 1
+        self:Refresh()
+      end, 180)
+      clearFields[definition.field] = button
+      Dibs.AceGUI.AddTooltip(button, definition.label, strings.HISTORY_FILTER_CLEAR_FIELD_HELP)
+    end
+  end
+  if Dibs.MultiLedger and type(Dibs.MultiLedger.GetLedgers) == "function" then
+    local ledgerSelectorStartedAt = isPreDibRequestRoute and Dibs.UIRenderStats
+      and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin(false)
+    local selectorDB = routeDB
+    local ledgers = Dibs.MultiLedger.GetLedgers({ includeTransactionCount = false }, selectorDB)
+    local activeLedgerId = Dibs.MultiLedger.GetActiveLedgerId(selectorDB)
+    local viewLedgerId = Dibs.MultiLedger.GetViewLedgerId
+      and Dibs.MultiLedger.GetViewLedgerId(selectorDB) or activeLedgerId
+    local ledgerValues = Dibs.AceGUI.GetLedgerDropdownValues(ledgers, activeLedgerId, viewLedgerId)
+    self.activeLedgerDropdown = Dibs.AceGUI.AddDropdown(shell, searchControls, strings.LEDGER_VIEW_LABEL or "View ledger", ledgerValues, function(value)
+      if Dibs.MultiLedger.SetViewLedger then Dibs.MultiLedger.SetViewLedger(value) end
+      self.ledgerPage = 1
+      self:Refresh()
+    end, 180)
+    Dibs.AceGUI.SetValue(self.activeLedgerDropdown, viewLedgerId)
+    Dibs.AceGUI.AddTooltip(self.activeLedgerDropdown, strings.LEDGER_VIEW_LABEL or "View ledger",
+      strings.LEDGER_VIEW_TOOLTIP or "Consult another ledger in read-only mode. Pre-Dibs and awards always use the guild active ledger set by GM/Officers.")
+    if isPreDibRequestRoute and Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
+      Dibs.UIRenderStats.Record("Officer data", "preDibRequests-ledger-selector", ledgerSelectorStartedAt)
+    end
+  end
+  local requestCriteria = {}
+  for key, value in pairs(historyCriteria) do requestCriteria[key] = value end
+  requestCriteria.kind, requestCriteria.limit = "predibs", 50
+  local preDibRows, preDibFilterError = {}, nil
+  local preDibViewStartedAt = isPreDibRequestRoute and Dibs.UIRenderStats
+    and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin(false)
+  if isPreDibRequestRoute then
+    preDibRows, preDibFilterError = Dibs.OfficerUI.BuildRequestView("officer", requestCriteria)
+  end
+  if isPreDibRequestRoute and Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
+    Dibs.UIRenderStats.Record("Officer data", "preDibRequests-filter-controls", preDibControlsStartedAt)
+    Dibs.UIRenderStats.Record("Officer data", "preDibRequests-view-build", preDibViewStartedAt)
+  end
+  local viewName = self.activeTab == "history" and "actions" or (isPreDibRequestRoute and "predibs" or self.activeTab)
+  self.ledgerPageSize = tonumber(self.ledgerPageSize) or 10
+  local view
+  if isPreDibRequestRoute then
+    local emptyText = preDibFilterError and routeFns.officerHistoryFilterErrorText(preDibFilterError)
+      or (routeFns.hasOfficerHistoryFilters(requestCriteria)
+        and (((Dibs.L or {}).HISTORY_FILTER_NO_RESULTS) or "No history records match these filters.")
+        or "No pre-Dibs for this season.")
+    view = { title = "Pre-Dibs", lines = { emptyText }, filterError = preDibFilterError }
+  else
+    view = Dibs.OfficerUI.GetPagedView(viewName, currentId, self.ledgerPage, self.ledgerPageSize, historyCriteria, self.vaultStatusFilter,
+      Dibs.MultiLedger and Dibs.MultiLedger.GetViewLedgerId and Dibs.MultiLedger.GetViewLedgerId() or nil)
+  end
+  view.filterError = view.filterError or preDibFilterError
+  local totalCount, totalPages, pageNumber = view.totalCount, view.totalPages, view.page
+  local pagedPreDibRows = preDibRows
+  local preDibPagingStartedAt = isPreDibRequestRoute and Dibs.UIRenderStats
+    and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin(false)
+  if isPreDibRequestRoute then
+    pagedPreDibRows, pageNumber, totalPages, totalCount = Dibs.AceGUI.GetPageSlice(
+      preDibRows, self.ledgerPage, self.ledgerPageSize)
+    self.ledgerPage = pageNumber
+  else
+    self.ledgerPage = view.page
+  end
+  if isPreDibRequestRoute and Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
+    Dibs.UIRenderStats.Record("Officer data", "preDibRequests-page-slice", preDibPagingStartedAt)
+  end
+  local pageTitle = self.activeTab == "preDibRequests" and "Pre-Dib Requests" or view.title
+  if preDibFilterError then
+    Dibs.AceGUI.AddLabel(shell, pageHeader, routeFns.officerHistoryFilterErrorText(preDibFilterError), true)
+  end
+  self.ledgerTitle = Dibs.AceGUI.AddHeading(shell, pageHeader, pageTitle .. " (" .. totalCount .. ")")
+  local headerText, headerTooltip
+  if self.activeTab == "history" or self.activeTab == "actions" then
+    headerText = "Date | Player | Action | Amount | Reason"
+    headerTooltip = "Date: when the ledger entry was recorded. Player: who it affected. Action: the ledger operation. Amount: Dibs gained or spent. Reason: audit context."
+  elseif self.activeTab == "automaticDibs" then
+    headerText = "Date | Player | Rank | Expected | Assigned | Action | Reason"
+    headerTooltip = "Date: assignment time. Player: guild member. Rank: rank used for the rule. Expected: Dibs expected for the rank. Assigned: Dibs delta. Action: Auto, roster reconciliation, or GM/Officer adjustment. Reason: audit context."
+  elseif isPreDibRequestRoute then
+    headerText = "Date | Player | Status | Item | Difficulty | Mode | Sync"
+    headerTooltip = "Date: request time. Player: requester. Status: lifecycle state. Item: reserved loot. Difficulty: requested difficulty. Mode: Wild Open or Encounter. Sync: delivery acknowledgement."
+  elseif self.activeTab == "vault" then
+    headerText = "Date | Player | Status | Item | Source | Reset | Sync | Review"
+    headerTooltip = "Date: acquisition time. Player: guild member. Status: verification state. Item: acquired item. Source: detection source. Reset: weekly context. Sync: guild state. Review: recorded Officer reason."
+  else
+    headerText = "Player | Balance | Actions"
+    headerTooltip = "Player: guild member. Balance: current Dibs allocation after ledger activity. Actions: number of ledger entries."
+  end
+  local expectedColumns = (self.activeTab == "history" or self.activeTab == "actions") and 5 or (self.activeTab == "automaticDibs" and 7 or (isPreDibRequestRoute and 7 or (self.activeTab == "vault" and 8 or 3)))
+  local tableRows = {}
+  local preDibRowsStartedAt = isPreDibRequestRoute and Dibs.UIRenderStats
+    and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin(false)
+  if isPreDibRequestRoute then
+    for _, row in ipairs(pagedPreDibRows) do
+      local values = {
+        routeFns.formatHistoryDate(row.createdAt), row.details.player,
+        row.status.label, row.details.item, row.details.difficulty,
+        row.details.mode, row.details.delivery ~= "" and row.details.delivery or row.explanation,
+      }
+      values.preDibRequest = row
+      table.insert(tableRows, values)
+    end
+  elseif self.activeTab == "automaticDibs" then
+    for _, row in ipairs(view.rows or {}) do
+      table.insert(tableRows, {
+        row.dateText or "",
+        row.playerName or row.plainPlayerName or "",
+        row.rankName or "Unknown",
+        tostring(row.expected or 0),
+        (tonumber(row.amount) or 0) >= 0 and ("+" .. tostring(row.amount or 0)) or tostring(row.amount or 0),
+        row.action or "Auto",
+        row.reason or "",
+      })
+    end
+  else
+    for _, line in ipairs(view.lines) do table.insert(tableRows, routeFns.splitPipeLine(line, expectedColumns)) end
+  end
+  local columns = {}
+  if expectedColumns == 7 and self.activeTab == "automaticDibs" then
+    columns = {
+      { title = "Date", width = 90, minWidth = 58, priority = 2, tooltip = "When the automatic assignment was recorded." },
+      { title = "Player", width = 150, minWidth = 112, priority = 5, tooltip = "Guild member affected by the assignment." },
+      { title = "Rank", width = 110, minWidth = 78, priority = 4, tooltip = "Guild rank used to calculate the assignment." },
+      { title = "Expected", width = 72, minWidth = 62, priority = 1, tooltip = "Dibs expected for the current guild rank." },
+      { title = "Assigned", width = 72, minWidth = 62, priority = 1, tooltip = "Dibs added or removed by this entry." },
+      { title = "Action", width = 105, minWidth = 88, priority = 3, tooltip = "Automatic, roster reconciliation, or GM/Officer adjustment." },
+      { title = "Reason", width = 190, minWidth = 120, priority = 6, tooltip = "Assignment or adjustment audit context." },
+    }
+  elseif expectedColumns == 5 then
+    columns = {
+      { title = "Date", width = 145, tooltip = "When the ledger entry was recorded." },
+      { title = "Player", width = 135, tooltip = "Guild member affected by the entry." },
+      { title = "Action", width = 135, tooltip = "Ledger operation." },
+      { title = "Amount", width = 70, tooltip = "Dibs gained or spent." },
+      { title = "Reason", width = 220, tooltip = "Audit context." },
+    }
+  elseif expectedColumns == 8 then
+    columns = {
+      { title = "Date", width = 135, align = "CENTER", tooltip = "Acquisition time." },
+      { title = "Player", width = 130, tooltip = "Guild member." },
+      { title = "Status", width = 150, align = "CENTER", tooltip = "Verification state." },
+      { title = "Item", width = 170, tooltip = "Acquired item." },
+      { title = "Source", width = 130, align = "CENTER", tooltip = "Detection source." },
+      { title = "Reset", width = 110, align = "CENTER", tooltip = "Weekly reset context." },
+      { title = "Sync", width = 90, align = "CENTER", tooltip = "Guild synchronization state." },
+      { title = "Review", width = 220, tooltip = "Officer review reason." },
+    }
+  elseif expectedColumns == 7 then
+    columns = {
+      { title = "Date", width = 135, align = "CENTER", tooltip = "Request creation time." },
+      { title = "Player", width = 130, tooltip = "Player who requested the item." },
+      { title = "Status", width = 80, align = "CENTER", tooltip = "Current request lifecycle status." },
+      { title = "Item", width = 180, tooltip = "Reserved item." },
+      { title = "Difficulty", width = 80, align = "CENTER", tooltip = "Normal, Heroic, or Mythic." },
+      { title = "Mode", width = 100, align = "CENTER", tooltip = "Wild Open or Encounter." },
+      { title = "Sync", width = 100, align = "CENTER", tooltip = "Officer delivery acknowledgement." },
+    }
+  else
+    columns = {
+      { title = "Player", width = 220, tooltip = "Guild member." },
+      { title = "Balance", width = 100, tooltip = "Current Dibs balance." },
+      { title = "Actions", width = 100, tooltip = "Number of ledger entries." },
+    }
+  end
+  if isPreDibRequestRoute and Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
+    Dibs.UIRenderStats.Record("Officer data", "preDibRequests-table-rows", preDibRowsStartedAt)
+  end
+  local compactVault = false
+  if self.activeTab == "vault" then
+    compactVault = getOfficerContentWidth(frame, shell) < 1200
+    if compactVault then
+      columns = {
+        { title = "Date", width = 125, minWidth = 95, weight = 1, align = "CENTER", tooltip = "Acquisition time." },
+        { title = "Player", width = 140, minWidth = 100, weight = 2, tooltip = "Guild member." },
+        { title = "Status", width = 145, minWidth = 110, weight = 1, align = "CENTER", tooltip = "Verification state." },
+        { title = "Item", width = 250, minWidth = 145, weight = 3, tooltip = "Acquired item. Hover for source, reset, sync, and review details." },
+      }
+      for _, row in ipairs(tableRows) do
+        row.vaultDetails = table.concat({
+          "Source: " .. tostring(row[5] or "Unknown"),
+          "Reset: " .. tostring(row[6] or "Unknown"),
+          "Sync: " .. tostring(row[7] or "Unknown"),
+          "Review: " .. tostring(row[8] or "None"),
+        }, "\n")
+        row[5], row[6], row[7], row[8] = nil, nil, nil, nil
+      end
+    end
+    local vaultCriteria = {}
+    for key, value in pairs(historyCriteria) do vaultCriteria[key] = value end
+    vaultCriteria.seasonId = currentId
+    vaultCriteria.verificationState = self.vaultStatusFilter
+    local vaultRows = view.sourceRows or Dibs.OfficerUI.BuildVaultAcquisitionReview(vaultCriteria).rows
+    local acquisitionValues, decisionValues = {}, { CONFIRM = "Confirm", REJECT = "Reject", REFERENCE = "Keep as reference" }
+    for _, row in ipairs(vaultRows) do acquisitionValues[row.acquisitionId] = row.playerName .. " | " .. tostring(row.projection.verificationState or "UNVERIFIED") .. " | " .. tostring(row.projection.itemID) end
+    local reviewControls = Dibs.AceGUI.AddInlineGroup(shell, pageHeader)
+    self.vaultAcquisition = Dibs.AceGUI.AddDropdown(shell, reviewControls, "Record", acquisitionValues, function(value) self.vaultAcquisitionId = value end, 360, false)
+    self.vaultDecision = Dibs.AceGUI.AddDropdown(shell, reviewControls, "Decision", decisionValues, function(value) self.vaultDecisionValue = value end, 180, false)
+    self.vaultReason = Dibs.AceGUI.AddEditBox(shell, reviewControls, "Reason", function(value) self.vaultReasonValue = value end, 360)
+    Dibs.AceGUI.AddButton(shell, reviewControls, "Apply review", function()
+      local result, reason = Dibs.OfficerUI.ReviewVaultAcquisition(self.vaultAcquisitionId, self.vaultDecisionValue or "CONFIRM", self.vaultReasonValue, nil)
+      self:SetStatus(result and "Great Vault review recorded." or ("Unable to review Great Vault record: " .. tostring(reason or "unknown error")))
+      if result then self:Refresh() end
+    end, 120)
+    local statusValues = { ALL = "All statuses", UNVERIFIED = "Unverified", MANUAL_RECORDED = "Manual", LEGACY_RECORDED = "Earlier record", AUTOMATIC_CONFIRMED = "Automatic", OFFICER_CONFIRMED = "Officer confirmed", REJECTED = "Rejected", REFERENCE_ONLY = "Reference only" }
+    self.vaultStatusControl = Dibs.AceGUI.AddDropdown(shell, pageHeader, "Status filter", statusValues, function(value) self.vaultStatusFilter = value == "ALL" and nil or value; self.ledgerPage = 1; self:Refresh() end, 220, false)
+    Dibs.AceGUI.SetValue(self.vaultStatusControl, self.vaultStatusFilter or "ALL")
+  end
+  local metrics = Dibs.AceGUI.GetLayoutMetrics()
+  local preDibPaginationStartedAt = isPreDibRequestRoute and Dibs.UIRenderStats
+    and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin(false)
+  self.ledgerPagination = Dibs.AceGUI.AddPaginationFooter(shell, tablePage, {
+    pageSize = self.ledgerPageSize,
+    onPrevious = function()
+      self.ledgerPage = math.max(1, self.ledgerPage - 1)
+      self:Refresh()
+    end,
+    onNext = function()
+      self.ledgerPage = math.min(totalPages, self.ledgerPage + 1)
+      self:Refresh()
+    end,
+    onPageSizeChanged = function(value)
+      local pageSize = tonumber(value)
+      if pageSize == 5 or pageSize == 10 or pageSize == 15 or pageSize == 20 then
+        self.ledgerPageSize, self.ledgerPage = pageSize, 1
+        self:Refresh()
+      end
+    end,
+  })
+  if isPreDibRequestRoute and Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
+    Dibs.UIRenderStats.Record("Officer data", "preDibRequests-pagination-controls", preDibPaginationStartedAt)
+  end
+  if not self.ledgerPagination then return end
+  self.pageText = self.ledgerPagination.page
+  local preDibTableStartedAt = isPreDibRequestRoute and Dibs.UIRenderStats
+    and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin(false)
+  self.aceLedgerScroll = Dibs.AceGUI.AddTable(shell, tablePage.scroll, columns, tableRows, nil, nil, {
+    noScrolling = true, fluidColumns = true, headerParent = tablePage.columnHeader,
+    widthHint = getOfficerContentWidth(frame, shell),
+    horizontalPadding = metrics.tableHorizontalPadding,
+    scrollbarReserve = metrics.tableScrollbarReserve, columnGap = metrics.tableColumnGap,
+    rowHeight = math.max(metrics.rowHeight, metrics.buttonHeight + 8),
+    emptyText = totalCount == 0 and view.lines[1] or nil,
+    cellTooltip = compactVault and function(row, index)
+      if index == 4 and row.vaultDetails then return row.vaultDetails end
+      return nil
+    end or nil,
+    contextMenu = isPreDibRequestRoute and function(row)
+      local request = row and row.preDibRequest
+      if not request or request.requestId == nil then return {} end
+      return { { text = "View details", callback = function()
+        self.preDibRequestDetailsId = request.requestId
+        self:Refresh()
+      end } }
+    end or nil,
+  })
+  if isPreDibRequestRoute and Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
+    Dibs.UIRenderStats.Record("Officer data", "preDibRequests-table-build", preDibTableStartedAt)
+  end
+  if isPreDibRequestRoute and self.preDibRequestDetailsId ~= nil then
+    local selectedRequest
+    for _, request in ipairs(preDibRows) do
+      if tostring(request.requestId) == tostring(self.preDibRequestDetailsId) then
+        selectedRequest = request
+        break
+      end
+    end
+    if selectedRequest then
+      local details = selectedRequest.details or {}
+      Dibs.AceGUI.AddHeader(shell, tablePage.scroll, "Pre-Dib details", selectedRequest.explanation)
+      Dibs.AceGUI.AddLabel(shell, tablePage.scroll,
+        "Request: " .. tostring(selectedRequest.requestId) ..
+        "\nPlayer: " .. tostring(details.player or "Unavailable") ..
+        "\nItem: " .. tostring(details.item or "Unavailable") ..
+        "\nStatus: " .. tostring(selectedRequest.status and selectedRequest.status.label or "Unknown") ..
+        "\nDifficulty: " .. tostring(details.difficulty or "Unknown") ..
+        " | Mode: " .. tostring(details.mode or "Unknown") ..
+        " | Sync: " .. tostring(details.delivery or "Unknown") ..
+        "\nNext action: " .. tostring(selectedRequest.nextAction or "None"), true)
+      Dibs.AceGUI.AddButton(shell, tablePage.scroll, "Close details", function()
+        self.preDibRequestDetailsId = nil
+        self:Refresh()
+      end, 120)
+    else
+      self.preDibRequestDetailsId = nil
+    end
+  end
+  self.ledgerPagination.UpdateState(pageNumber, totalCount, self.ledgerPageSize)
+  Dibs.AceGUI.SetValue(self.ledgerPagination.pageSize, tostring(self.ledgerPageSize))
+  tablePage.UpdateViewportHeight()
+  end
+
   local function renderRoute(self, routeContext)
     local moduleEnabled, renderSetupPageHelp, seasonRegistrationSelection, hasSeasonWorkspace =
       officerRouteDeps.moduleEnabled, officerRouteDeps.renderSetupPageHelp, officerRouteDeps.seasonRegistrationSelection, officerRouteDeps.hasSeasonWorkspace
@@ -12194,387 +12580,7 @@ local function createAceWindow(initialRoute, deferInitialRender)
 
     if self.activeTab == "dibsAdmin" then renderDibsAdminRoute(self, routeFns, tabs, currentId) return end
     if self.activeTab == "pendingAwards" then renderPendingAwardsRoute(self, tabs) return end
-    if self.activeTab == "automaticDibs" then
-      local tablePage = Dibs.AceGUI.AddTablePage(shell, tabs, {
-        footer = false, boundsFrame = navigation.content,
-      })
-      if not tablePage then return end
-      local header = tablePage.header
-      Dibs.AceGUI.AddHeading(shell, header, "Automatic Dibs", "Season-scoped member allocation.")
-      renderSetupPageHelp(shell, header, self, routeDB)
-      tablePage.UpdateViewportHeight()
-      self.automaticDibsTablePage = tablePage
-      self.automaticDibsCachedDetails = nil
-      self.automaticDibsCachedPresentation = nil
-      self.RefreshAutomaticDibsTable = nil
-      self.ReflowAutomaticDibsTable = nil
-      return
-    end
-
-    local tablePage = Dibs.AceGUI.AddTablePage(shell, tabs, {
-      footer = true, boundsFrame = navigation.content,
-    })
-    if not tablePage then return end
-    self.ledgerTablePage = tablePage
-    local pageHeader = tablePage.header
-    local isPreDibRequestRoute = self.activeTab == "preDibRequests" or self.activeTab == "predibs"
-    local preDibControlsStartedAt = isPreDibRequestRoute and Dibs.UIRenderStats
-      and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin(false)
-    local searchControls = Dibs.AceGUI.AddInlineGroup(shell, pageHeader)
-    local strings = Dibs.L or {}
-    local historyCriteria = {}
-    for key, value in pairs(type(self.historyFilters) == "table" and self.historyFilters or {}) do
-      historyCriteria[key] = value
-    end
-    if trimText(historyCriteria.query) == "" then historyCriteria.query = self.ledgerQuery or "" end
-    local filterDefinitions = {
-      { field = "query", label = strings.HISTORY_FILTER_SEARCH or "Search history", width = math.max(220, math.min(340, getOfficerContentWidth(frame, shell) * 0.35)) },
-      { field = "fromDate", label = strings.HISTORY_FILTER_FROM_DATE or "From date (YYYY-MM-DD)", width = 170 },
-      { field = "toDate", label = strings.HISTORY_FILTER_TO_DATE or "To date (YYYY-MM-DD)", width = 170 },
-      { field = "source", label = strings.HISTORY_FILTER_SOURCE or "Source", width = 150 },
-    }
-    if self.activeTab ~= "vault" then
-      filterDefinitions[#filterDefinitions + 1] = {
-        field = "status", label = strings.HISTORY_FILTER_STATUS or "Status", width = 150,
-      }
-    end
-    local filterInputs = {}
-    for _, definition in ipairs(filterDefinitions) do
-      local input = Dibs.AceGUI.AddEditBox(shell, searchControls, definition.label, nil, definition.width)
-      filterInputs[definition.field] = input
-      if input then
-        Dibs.AceGUI.AddTooltip(input, definition.label, strings.HISTORY_FILTER_SEARCH_HELP)
-        local value = historyCriteria[definition.field]
-        if definition.field == "query" and trimText(value) == "" then value = self.ledgerQuery end
-        routeFns.setControlText(input, value or "")
-      end
-    end
-    self.searchBox = filterInputs.query
-    Dibs.AceGUI.AddButton(shell, searchControls, strings.HISTORY_FILTER_APPLY or "Apply filters", function()
-      local criteria = {}
-      for _, definition in ipairs(filterDefinitions) do
-        criteria[definition.field] = getControlText(filterInputs[definition.field])
-      end
-      self.historyFilters = criteria
-      self.ledgerQuery = criteria.query or ""
-      self.ledgerPage = 1
-      self:Refresh()
-    end, 145)
-    Dibs.AceGUI.AddButton(shell, searchControls, strings.HISTORY_FILTER_CLEAR or "Clear filters", function()
-      self.historyFilters, self.ledgerQuery, self.vaultStatusFilter, self.ledgerPage = {}, "", nil, 1
-      self:Refresh()
-    end, 130)
-    local clearFields = {}
-    self.historyFilterClearFields = clearFields
-    local activeFilters = {}
-    for _, definition in ipairs(filterDefinitions) do
-      if trimText(historyCriteria[definition.field]) ~= "" then
-        activeFilters[#activeFilters + 1] = definition
-      end
-    end
-    if #activeFilters > 0 then
-      local clearGroup = Dibs.AceGUI.AddInlineGroup(shell, pageHeader)
-      for _, definition in ipairs(activeFilters) do
-        local label = string.format(strings.HISTORY_FILTER_CLEAR_FIELD or "Clear %s", definition.label)
-        local button = Dibs.AceGUI.AddButton(shell, clearGroup, label, function()
-          local updated = {}
-          for key, value in pairs(historyCriteria) do
-            if key ~= definition.field then updated[key] = value end
-          end
-          self.historyFilters = updated
-          if definition.field == "query" then self.ledgerQuery = "" end
-          self.ledgerPage = 1
-          self:Refresh()
-        end, 180)
-        clearFields[definition.field] = button
-        Dibs.AceGUI.AddTooltip(button, definition.label, strings.HISTORY_FILTER_CLEAR_FIELD_HELP)
-      end
-    end
-    if Dibs.MultiLedger and type(Dibs.MultiLedger.GetLedgers) == "function" then
-      local ledgerSelectorStartedAt = isPreDibRequestRoute and Dibs.UIRenderStats
-        and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin(false)
-      local selectorDB = type(routeContext) == "table" and routeContext.db or nil
-      local ledgers = Dibs.MultiLedger.GetLedgers({ includeTransactionCount = false }, selectorDB)
-      local activeLedgerId = Dibs.MultiLedger.GetActiveLedgerId(selectorDB)
-      local viewLedgerId = Dibs.MultiLedger.GetViewLedgerId
-        and Dibs.MultiLedger.GetViewLedgerId(selectorDB) or activeLedgerId
-      local ledgerValues = Dibs.AceGUI.GetLedgerDropdownValues(ledgers, activeLedgerId, viewLedgerId)
-      self.activeLedgerDropdown = Dibs.AceGUI.AddDropdown(shell, searchControls, strings.LEDGER_VIEW_LABEL or "View ledger", ledgerValues, function(value)
-        if Dibs.MultiLedger.SetViewLedger then Dibs.MultiLedger.SetViewLedger(value) end
-        self.ledgerPage = 1
-        self:Refresh()
-      end, 180)
-      Dibs.AceGUI.SetValue(self.activeLedgerDropdown, viewLedgerId)
-      Dibs.AceGUI.AddTooltip(self.activeLedgerDropdown, strings.LEDGER_VIEW_LABEL or "View ledger",
-        strings.LEDGER_VIEW_TOOLTIP or "Consult another ledger in read-only mode. Pre-Dibs and awards always use the guild active ledger set by GM/Officers.")
-      if isPreDibRequestRoute and Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
-        Dibs.UIRenderStats.Record("Officer data", "preDibRequests-ledger-selector", ledgerSelectorStartedAt)
-      end
-    end
-    local requestCriteria = {}
-    for key, value in pairs(historyCriteria) do requestCriteria[key] = value end
-    requestCriteria.kind, requestCriteria.limit = "predibs", 50
-    local preDibRows, preDibFilterError = {}, nil
-    local preDibViewStartedAt = isPreDibRequestRoute and Dibs.UIRenderStats
-      and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin(false)
-    if isPreDibRequestRoute then
-      preDibRows, preDibFilterError = Dibs.OfficerUI.BuildRequestView("officer", requestCriteria)
-    end
-    if isPreDibRequestRoute and Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
-      Dibs.UIRenderStats.Record("Officer data", "preDibRequests-filter-controls", preDibControlsStartedAt)
-      Dibs.UIRenderStats.Record("Officer data", "preDibRequests-view-build", preDibViewStartedAt)
-    end
-    local viewName = self.activeTab == "history" and "actions" or (isPreDibRequestRoute and "predibs" or self.activeTab)
-    self.ledgerPageSize = tonumber(self.ledgerPageSize) or 10
-    local view
-    if isPreDibRequestRoute then
-      local emptyText = preDibFilterError and routeFns.officerHistoryFilterErrorText(preDibFilterError)
-        or (routeFns.hasOfficerHistoryFilters(requestCriteria)
-          and (((Dibs.L or {}).HISTORY_FILTER_NO_RESULTS) or "No history records match these filters.")
-          or "No pre-Dibs for this season.")
-      view = { title = "Pre-Dibs", lines = { emptyText }, filterError = preDibFilterError }
-    else
-      view = Dibs.OfficerUI.GetPagedView(viewName, currentId, self.ledgerPage, self.ledgerPageSize, historyCriteria, self.vaultStatusFilter,
-        Dibs.MultiLedger and Dibs.MultiLedger.GetViewLedgerId and Dibs.MultiLedger.GetViewLedgerId() or nil)
-    end
-    view.filterError = view.filterError or preDibFilterError
-    local totalCount, totalPages, pageNumber = view.totalCount, view.totalPages, view.page
-    local pagedPreDibRows = preDibRows
-    local preDibPagingStartedAt = isPreDibRequestRoute and Dibs.UIRenderStats
-      and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin(false)
-    if isPreDibRequestRoute then
-      pagedPreDibRows, pageNumber, totalPages, totalCount = Dibs.AceGUI.GetPageSlice(
-        preDibRows, self.ledgerPage, self.ledgerPageSize)
-      self.ledgerPage = pageNumber
-    else
-      self.ledgerPage = view.page
-    end
-    if isPreDibRequestRoute and Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
-      Dibs.UIRenderStats.Record("Officer data", "preDibRequests-page-slice", preDibPagingStartedAt)
-    end
-    local pageTitle = self.activeTab == "preDibRequests" and "Pre-Dib Requests" or view.title
-    if preDibFilterError then
-      Dibs.AceGUI.AddLabel(shell, pageHeader, routeFns.officerHistoryFilterErrorText(preDibFilterError), true)
-    end
-    self.ledgerTitle = Dibs.AceGUI.AddHeading(shell, pageHeader, pageTitle .. " (" .. totalCount .. ")")
-    local headerText, headerTooltip
-    if self.activeTab == "history" or self.activeTab == "actions" then
-      headerText = "Date | Player | Action | Amount | Reason"
-      headerTooltip = "Date: when the ledger entry was recorded. Player: who it affected. Action: the ledger operation. Amount: Dibs gained or spent. Reason: audit context."
-    elseif self.activeTab == "automaticDibs" then
-      headerText = "Date | Player | Rank | Expected | Assigned | Action | Reason"
-      headerTooltip = "Date: assignment time. Player: guild member. Rank: rank used for the rule. Expected: Dibs expected for the rank. Assigned: Dibs delta. Action: Auto, roster reconciliation, or GM/Officer adjustment. Reason: audit context."
-    elseif isPreDibRequestRoute then
-      headerText = "Date | Player | Status | Item | Difficulty | Mode | Sync"
-      headerTooltip = "Date: request time. Player: requester. Status: lifecycle state. Item: reserved loot. Difficulty: requested difficulty. Mode: Wild Open or Encounter. Sync: delivery acknowledgement."
-    elseif self.activeTab == "vault" then
-      headerText = "Date | Player | Status | Item | Source | Reset | Sync | Review"
-      headerTooltip = "Date: acquisition time. Player: guild member. Status: verification state. Item: acquired item. Source: detection source. Reset: weekly context. Sync: guild state. Review: recorded Officer reason."
-    else
-      headerText = "Player | Balance | Actions"
-      headerTooltip = "Player: guild member. Balance: current Dibs allocation after ledger activity. Actions: number of ledger entries."
-    end
-    local expectedColumns = (self.activeTab == "history" or self.activeTab == "actions") and 5 or (self.activeTab == "automaticDibs" and 7 or (isPreDibRequestRoute and 7 or (self.activeTab == "vault" and 8 or 3)))
-    local tableRows = {}
-    local preDibRowsStartedAt = isPreDibRequestRoute and Dibs.UIRenderStats
-      and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin(false)
-    if isPreDibRequestRoute then
-      for _, row in ipairs(pagedPreDibRows) do
-        local values = {
-          routeFns.formatHistoryDate(row.createdAt), row.details.player,
-          row.status.label, row.details.item, row.details.difficulty,
-          row.details.mode, row.details.delivery ~= "" and row.details.delivery or row.explanation,
-        }
-        values.preDibRequest = row
-        table.insert(tableRows, values)
-      end
-    elseif self.activeTab == "automaticDibs" then
-      for _, row in ipairs(view.rows or {}) do
-        table.insert(tableRows, {
-          row.dateText or "",
-          row.playerName or row.plainPlayerName or "",
-          row.rankName or "Unknown",
-          tostring(row.expected or 0),
-          (tonumber(row.amount) or 0) >= 0 and ("+" .. tostring(row.amount or 0)) or tostring(row.amount or 0),
-          row.action or "Auto",
-          row.reason or "",
-        })
-      end
-    else
-      for _, line in ipairs(view.lines) do table.insert(tableRows, routeFns.splitPipeLine(line, expectedColumns)) end
-    end
-    local columns = {}
-    if expectedColumns == 7 and self.activeTab == "automaticDibs" then
-      columns = {
-        { title = "Date", width = 90, minWidth = 58, priority = 2, tooltip = "When the automatic assignment was recorded." },
-        { title = "Player", width = 150, minWidth = 112, priority = 5, tooltip = "Guild member affected by the assignment." },
-        { title = "Rank", width = 110, minWidth = 78, priority = 4, tooltip = "Guild rank used to calculate the assignment." },
-        { title = "Expected", width = 72, minWidth = 62, priority = 1, tooltip = "Dibs expected for the current guild rank." },
-        { title = "Assigned", width = 72, minWidth = 62, priority = 1, tooltip = "Dibs added or removed by this entry." },
-        { title = "Action", width = 105, minWidth = 88, priority = 3, tooltip = "Automatic, roster reconciliation, or GM/Officer adjustment." },
-        { title = "Reason", width = 190, minWidth = 120, priority = 6, tooltip = "Assignment or adjustment audit context." },
-      }
-    elseif expectedColumns == 5 then
-      columns = {
-        { title = "Date", width = 145, tooltip = "When the ledger entry was recorded." },
-        { title = "Player", width = 135, tooltip = "Guild member affected by the entry." },
-        { title = "Action", width = 135, tooltip = "Ledger operation." },
-        { title = "Amount", width = 70, tooltip = "Dibs gained or spent." },
-        { title = "Reason", width = 220, tooltip = "Audit context." },
-      }
-    elseif expectedColumns == 8 then
-      columns = {
-        { title = "Date", width = 135, align = "CENTER", tooltip = "Acquisition time." },
-        { title = "Player", width = 130, tooltip = "Guild member." },
-        { title = "Status", width = 150, align = "CENTER", tooltip = "Verification state." },
-        { title = "Item", width = 170, tooltip = "Acquired item." },
-        { title = "Source", width = 130, align = "CENTER", tooltip = "Detection source." },
-        { title = "Reset", width = 110, align = "CENTER", tooltip = "Weekly reset context." },
-        { title = "Sync", width = 90, align = "CENTER", tooltip = "Guild synchronization state." },
-        { title = "Review", width = 220, tooltip = "Officer review reason." },
-      }
-    elseif expectedColumns == 7 then
-      columns = {
-        { title = "Date", width = 135, align = "CENTER", tooltip = "Request creation time." },
-        { title = "Player", width = 130, tooltip = "Player who requested the item." },
-        { title = "Status", width = 80, align = "CENTER", tooltip = "Current request lifecycle status." },
-        { title = "Item", width = 180, tooltip = "Reserved item." },
-        { title = "Difficulty", width = 80, align = "CENTER", tooltip = "Normal, Heroic, or Mythic." },
-        { title = "Mode", width = 100, align = "CENTER", tooltip = "Wild Open or Encounter." },
-        { title = "Sync", width = 100, align = "CENTER", tooltip = "Officer delivery acknowledgement." },
-      }
-    else
-      columns = {
-        { title = "Player", width = 220, tooltip = "Guild member." },
-        { title = "Balance", width = 100, tooltip = "Current Dibs balance." },
-        { title = "Actions", width = 100, tooltip = "Number of ledger entries." },
-      }
-    end
-    if isPreDibRequestRoute and Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
-      Dibs.UIRenderStats.Record("Officer data", "preDibRequests-table-rows", preDibRowsStartedAt)
-    end
-    local compactVault = false
-    if self.activeTab == "vault" then
-      compactVault = getOfficerContentWidth(frame, shell) < 1200
-      if compactVault then
-        columns = {
-          { title = "Date", width = 125, minWidth = 95, weight = 1, align = "CENTER", tooltip = "Acquisition time." },
-          { title = "Player", width = 140, minWidth = 100, weight = 2, tooltip = "Guild member." },
-          { title = "Status", width = 145, minWidth = 110, weight = 1, align = "CENTER", tooltip = "Verification state." },
-          { title = "Item", width = 250, minWidth = 145, weight = 3, tooltip = "Acquired item. Hover for source, reset, sync, and review details." },
-        }
-        for _, row in ipairs(tableRows) do
-          row.vaultDetails = table.concat({
-            "Source: " .. tostring(row[5] or "Unknown"),
-            "Reset: " .. tostring(row[6] or "Unknown"),
-            "Sync: " .. tostring(row[7] or "Unknown"),
-            "Review: " .. tostring(row[8] or "None"),
-          }, "\n")
-          row[5], row[6], row[7], row[8] = nil, nil, nil, nil
-        end
-      end
-      local vaultCriteria = {}
-      for key, value in pairs(historyCriteria) do vaultCriteria[key] = value end
-      vaultCriteria.seasonId = currentId
-      vaultCriteria.verificationState = self.vaultStatusFilter
-      local vaultRows = view.sourceRows or Dibs.OfficerUI.BuildVaultAcquisitionReview(vaultCriteria).rows
-      local acquisitionValues, decisionValues = {}, { CONFIRM = "Confirm", REJECT = "Reject", REFERENCE = "Keep as reference" }
-      for _, row in ipairs(vaultRows) do acquisitionValues[row.acquisitionId] = row.playerName .. " | " .. tostring(row.projection.verificationState or "UNVERIFIED") .. " | " .. tostring(row.projection.itemID) end
-      local reviewControls = Dibs.AceGUI.AddInlineGroup(shell, pageHeader)
-      self.vaultAcquisition = Dibs.AceGUI.AddDropdown(shell, reviewControls, "Record", acquisitionValues, function(value) self.vaultAcquisitionId = value end, 360, false)
-      self.vaultDecision = Dibs.AceGUI.AddDropdown(shell, reviewControls, "Decision", decisionValues, function(value) self.vaultDecisionValue = value end, 180, false)
-      self.vaultReason = Dibs.AceGUI.AddEditBox(shell, reviewControls, "Reason", function(value) self.vaultReasonValue = value end, 360)
-      Dibs.AceGUI.AddButton(shell, reviewControls, "Apply review", function()
-        local result, reason = Dibs.OfficerUI.ReviewVaultAcquisition(self.vaultAcquisitionId, self.vaultDecisionValue or "CONFIRM", self.vaultReasonValue, nil)
-        self:SetStatus(result and "Great Vault review recorded." or ("Unable to review Great Vault record: " .. tostring(reason or "unknown error")))
-        if result then self:Refresh() end
-      end, 120)
-      local statusValues = { ALL = "All statuses", UNVERIFIED = "Unverified", MANUAL_RECORDED = "Manual", LEGACY_RECORDED = "Earlier record", AUTOMATIC_CONFIRMED = "Automatic", OFFICER_CONFIRMED = "Officer confirmed", REJECTED = "Rejected", REFERENCE_ONLY = "Reference only" }
-      self.vaultStatusControl = Dibs.AceGUI.AddDropdown(shell, pageHeader, "Status filter", statusValues, function(value) self.vaultStatusFilter = value == "ALL" and nil or value; self.ledgerPage = 1; self:Refresh() end, 220, false)
-      Dibs.AceGUI.SetValue(self.vaultStatusControl, self.vaultStatusFilter or "ALL")
-    end
-    local metrics = Dibs.AceGUI.GetLayoutMetrics()
-    local preDibPaginationStartedAt = isPreDibRequestRoute and Dibs.UIRenderStats
-      and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin(false)
-    self.ledgerPagination = Dibs.AceGUI.AddPaginationFooter(shell, tablePage, {
-      pageSize = self.ledgerPageSize,
-      onPrevious = function()
-        self.ledgerPage = math.max(1, self.ledgerPage - 1)
-        self:Refresh()
-      end,
-      onNext = function()
-        self.ledgerPage = math.min(totalPages, self.ledgerPage + 1)
-        self:Refresh()
-      end,
-      onPageSizeChanged = function(value)
-        local pageSize = tonumber(value)
-        if pageSize == 5 or pageSize == 10 or pageSize == 15 or pageSize == 20 then
-          self.ledgerPageSize, self.ledgerPage = pageSize, 1
-          self:Refresh()
-        end
-      end,
-    })
-    if isPreDibRequestRoute and Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
-      Dibs.UIRenderStats.Record("Officer data", "preDibRequests-pagination-controls", preDibPaginationStartedAt)
-    end
-    if not self.ledgerPagination then return end
-    self.pageText = self.ledgerPagination.page
-    local preDibTableStartedAt = isPreDibRequestRoute and Dibs.UIRenderStats
-      and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin(false)
-    self.aceLedgerScroll = Dibs.AceGUI.AddTable(shell, tablePage.scroll, columns, tableRows, nil, nil, {
-      noScrolling = true, fluidColumns = true, headerParent = tablePage.columnHeader,
-      widthHint = getOfficerContentWidth(frame, shell),
-      horizontalPadding = metrics.tableHorizontalPadding,
-      scrollbarReserve = metrics.tableScrollbarReserve, columnGap = metrics.tableColumnGap,
-      rowHeight = math.max(metrics.rowHeight, metrics.buttonHeight + 8),
-      emptyText = totalCount == 0 and view.lines[1] or nil,
-      cellTooltip = compactVault and function(row, index)
-        if index == 4 and row.vaultDetails then return row.vaultDetails end
-        return nil
-      end or nil,
-      contextMenu = isPreDibRequestRoute and function(row)
-        local request = row and row.preDibRequest
-        if not request or request.requestId == nil then return {} end
-        return { { text = "View details", callback = function()
-          self.preDibRequestDetailsId = request.requestId
-          self:Refresh()
-        end } }
-      end or nil,
-    })
-    if isPreDibRequestRoute and Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
-      Dibs.UIRenderStats.Record("Officer data", "preDibRequests-table-build", preDibTableStartedAt)
-    end
-    if isPreDibRequestRoute and self.preDibRequestDetailsId ~= nil then
-      local selectedRequest
-      for _, request in ipairs(preDibRows) do
-        if tostring(request.requestId) == tostring(self.preDibRequestDetailsId) then
-          selectedRequest = request
-          break
-        end
-      end
-      if selectedRequest then
-        local details = selectedRequest.details or {}
-        Dibs.AceGUI.AddHeader(shell, tablePage.scroll, "Pre-Dib details", selectedRequest.explanation)
-        Dibs.AceGUI.AddLabel(shell, tablePage.scroll,
-          "Request: " .. tostring(selectedRequest.requestId) ..
-          "\nPlayer: " .. tostring(details.player or "Unavailable") ..
-          "\nItem: " .. tostring(details.item or "Unavailable") ..
-          "\nStatus: " .. tostring(selectedRequest.status and selectedRequest.status.label or "Unknown") ..
-          "\nDifficulty: " .. tostring(details.difficulty or "Unknown") ..
-          " | Mode: " .. tostring(details.mode or "Unknown") ..
-          " | Sync: " .. tostring(details.delivery or "Unknown") ..
-          "\nNext action: " .. tostring(selectedRequest.nextAction or "None"), true)
-        Dibs.AceGUI.AddButton(shell, tablePage.scroll, "Close details", function()
-          self.preDibRequestDetailsId = nil
-          self:Refresh()
-        end, 120)
-      else
-        self.preDibRequestDetailsId = nil
-      end
-    end
-    self.ledgerPagination.UpdateState(pageNumber, totalCount, self.ledgerPageSize)
-    Dibs.AceGUI.SetValue(self.ledgerPagination.pageSize, tostring(self.ledgerPageSize))
-    tablePage.UpdateViewportHeight()
+    renderTablePageRoutes(self, routeFns, routeDB, tabs, current, currentId, status)
   end
   activateRoute = function(route, syncTree)
     local renderStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin()

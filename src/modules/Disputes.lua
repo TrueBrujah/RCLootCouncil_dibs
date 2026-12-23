@@ -365,6 +365,19 @@ local function categoryLabel(category)
   return text(keys[category], Disputes.CATEGORIES[category] or "Other")
 end
 
+local function statusLabel(status)
+  local keys = {
+    [Disputes.STATUSES.OPEN] = "DISPUTE_STATUS_OPEN",
+    [Disputes.STATUSES.UNDER_REVIEW] = "DISPUTE_STATUS_UNDER_REVIEW",
+    [Disputes.STATUSES.NEED_INFORMATION] = "DISPUTE_STATUS_NEED_INFORMATION",
+    [Disputes.STATUSES.RESOLVED] = "DISPUTE_STATUS_RESOLVED",
+    [Disputes.STATUSES.REJECTED] = "DISPUTE_STATUS_REJECTED",
+    [Disputes.STATUSES.CLOSED] = "REQUEST_CLOSED",
+    [Disputes.STATUSES.ARCHIVED] = "REQUEST_ARCHIVED",
+  }
+  return text(keys[status], status or "Open")
+end
+
 local function field(raw, first, second)
   if type(raw) ~= "table" then return nil end
   return raw[first] or (second and raw[second])
@@ -647,6 +660,10 @@ end
 
 function Disputes.GetStatuses()
   return copy(Disputes.STATUSES)
+end
+
+function Disputes.StatusLabel(status)
+  return statusLabel(status)
 end
 
 function Disputes.GetActionLabels()

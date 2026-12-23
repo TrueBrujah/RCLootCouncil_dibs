@@ -992,7 +992,9 @@ end
 
 local function disputeStatusLabel(request)
   if not request then return "" end
-  return tostring(request.status or "Open") .. " | " .. tostring(request.categoryLabel or request.category or "Other")
+  local statusText = Dibs.Disputes and Dibs.Disputes.StatusLabel and Dibs.Disputes.StatusLabel(request.status)
+    or tostring(request.status or "Open")
+  return statusText .. " | " .. tostring(request.categoryLabel or request.category or "Other")
 end
 
 local function playerRequestStatus(status, unavailable)
