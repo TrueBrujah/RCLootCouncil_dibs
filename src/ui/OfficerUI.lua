@@ -6116,7 +6116,100 @@ local function lootRulesLayoutMode(contentWidth)
   return "NARROW"
 end
 
+-- Immutable file-scope helpers shared by the officer window. Closures capture this
+-- single table instead of each helper individually, keeping createAceWindow and
+-- renderRoute within WoW Lua 5.1's 60-upvalue compile limit. Values never change
+-- after file load, so per-function aliases below are exact lexical equivalents.
+local officerRouteDeps = {
+  ensureAutomaticReconciliationSnapshot = ensureAutomaticReconciliationSnapshot,
+  automaticDibsTableRows = automaticDibsTableRows,
+  normalizeOfficerTab = normalizeOfficerTab,
+  setControlText = setControlText,
+  formatHistoryDate = formatHistoryDate,
+  renderSeasonDateTimePicker = renderSeasonDateTimePicker,
+  officerHistoryFilterErrorText = officerHistoryFilterErrorText,
+  hasOfficerHistoryFilters = hasOfficerHistoryFilters,
+  splitPipeLine = splitPipeLine,
+  historyReviewLabel = historyReviewLabel,
+  trimText = trimText,
+  buildGuildMemberChoices = buildGuildMemberChoices,
+  itemCandidateContext = itemCandidateContext,
+  buildAdventureGuideItemChoices = buildAdventureGuideItemChoices,
+  getCurrentExpansionID = getCurrentExpansionID,
+  buildAdventureGuideFilterChoices = buildAdventureGuideFilterChoices,
+  filterValue = filterValue,
+  requestEvidencePresentation = requestEvidencePresentation,
+  getSeasonList = getSeasonList,
+  findSeasonById = findSeasonById,
+  getSelectedSeason = getSelectedSeason,
+  buildOfficerTree = buildOfficerTree,
+  getOfficerNavigationTree = getOfficerNavigationTree,
+  OFFICER_TREE_WIDTH = OFFICER_TREE_WIDTH,
+  getOfficerContentWidth = getOfficerContentWidth,
+  renderDashboard = renderDashboard,
+  renderIndependentRaidPage = renderIndependentRaidPage,
+  renderWizardPage = renderWizardPage,
+  moduleEnabled = moduleEnabled,
+  renderSetupPageHelp = renderSetupPageHelp,
+  seasonRegistrationSelection = seasonRegistrationSelection,
+  hasSeasonWorkspace = hasSeasonWorkspace,
+  officerRouteVisible = officerRouteVisible,
+  renderInstallationPage = renderInstallationPage,
+  focusControlAtEnd = focusControlAtEnd,
+  formatSyncReasonCodes = formatSyncReasonCodes,
+  setupIssueHelp = setupIssueHelp,
+  moduleUiDebug = moduleUiDebug,
+  getControlText = getControlText,
+  uiDebug = uiDebug,
+  widgetIdentity = widgetIdentity,
+  buildOfficerRequestRow = buildOfficerRequestRow,
+  requestPlayerPresentation = requestPlayerPresentation,
+  parseHistoryDate = parseHistoryDate,
+  historyCalendarWeekday = historyCalendarWeekday,
+  historyCalendarDate = historyCalendarDate,
+  historyDateTimestamp = historyDateTimestamp,
+  DEFAULT_PREDIB_TEMPLATE = DEFAULT_PREDIB_TEMPLATE,
+  DEFAULT_REMINDER_TEMPLATE = DEFAULT_REMINDER_TEMPLATE,
+  ANNOUNCEMENT_CHANNEL_VALUES = ANNOUNCEMENT_CHANNEL_VALUES,
+  lootRulesLayoutMode = lootRulesLayoutMode,
+  getDefaultSeasonName = getDefaultSeasonName,
+  makeUniqueSeasonName = makeUniqueSeasonName,
+  findSeasonByName = findSeasonByName,
+  renderRankAllocationRows = renderRankAllocationRows,
+  officerTreeSelectionValue = officerTreeSelectionValue,
+}
+
 local function createAceWindow(initialRoute, deferInitialRender)
+  -- Lexical aliases: identical values, resolved as function locals instead of
+  -- 56 individual upvalue captures (see officerRouteDeps above).
+  local ensureAutomaticReconciliationSnapshot, automaticDibsTableRows, normalizeOfficerTab, setControlText =
+    officerRouteDeps.ensureAutomaticReconciliationSnapshot, officerRouteDeps.automaticDibsTableRows, officerRouteDeps.normalizeOfficerTab, officerRouteDeps.setControlText
+  local formatHistoryDate, renderSeasonDateTimePicker, officerHistoryFilterErrorText, hasOfficerHistoryFilters =
+    officerRouteDeps.formatHistoryDate, officerRouteDeps.renderSeasonDateTimePicker, officerRouteDeps.officerHistoryFilterErrorText, officerRouteDeps.hasOfficerHistoryFilters
+  local splitPipeLine, historyReviewLabel, trimText, buildGuildMemberChoices =
+    officerRouteDeps.splitPipeLine, officerRouteDeps.historyReviewLabel, officerRouteDeps.trimText, officerRouteDeps.buildGuildMemberChoices
+  local itemCandidateContext, buildAdventureGuideItemChoices, getCurrentExpansionID, buildAdventureGuideFilterChoices =
+    officerRouteDeps.itemCandidateContext, officerRouteDeps.buildAdventureGuideItemChoices, officerRouteDeps.getCurrentExpansionID, officerRouteDeps.buildAdventureGuideFilterChoices
+  local filterValue, requestEvidencePresentation, getSeasonList, findSeasonById =
+    officerRouteDeps.filterValue, officerRouteDeps.requestEvidencePresentation, officerRouteDeps.getSeasonList, officerRouteDeps.findSeasonById
+  local getSelectedSeason, buildOfficerTree, getOfficerNavigationTree, OFFICER_TREE_WIDTH =
+    officerRouteDeps.getSelectedSeason, officerRouteDeps.buildOfficerTree, officerRouteDeps.getOfficerNavigationTree, officerRouteDeps.OFFICER_TREE_WIDTH
+  local getOfficerContentWidth, renderDashboard, renderIndependentRaidPage, renderWizardPage =
+    officerRouteDeps.getOfficerContentWidth, officerRouteDeps.renderDashboard, officerRouteDeps.renderIndependentRaidPage, officerRouteDeps.renderWizardPage
+  local moduleEnabled, renderSetupPageHelp, seasonRegistrationSelection, hasSeasonWorkspace =
+    officerRouteDeps.moduleEnabled, officerRouteDeps.renderSetupPageHelp, officerRouteDeps.seasonRegistrationSelection, officerRouteDeps.hasSeasonWorkspace
+  local officerRouteVisible, renderInstallationPage, focusControlAtEnd, formatSyncReasonCodes =
+    officerRouteDeps.officerRouteVisible, officerRouteDeps.renderInstallationPage, officerRouteDeps.focusControlAtEnd, officerRouteDeps.formatSyncReasonCodes
+  local setupIssueHelp, moduleUiDebug, getControlText, uiDebug =
+    officerRouteDeps.setupIssueHelp, officerRouteDeps.moduleUiDebug, officerRouteDeps.getControlText, officerRouteDeps.uiDebug
+  local widgetIdentity, buildOfficerRequestRow, requestPlayerPresentation, parseHistoryDate =
+    officerRouteDeps.widgetIdentity, officerRouteDeps.buildOfficerRequestRow, officerRouteDeps.requestPlayerPresentation, officerRouteDeps.parseHistoryDate
+  local historyCalendarWeekday, historyCalendarDate, historyDateTimestamp, DEFAULT_PREDIB_TEMPLATE =
+    officerRouteDeps.historyCalendarWeekday, officerRouteDeps.historyCalendarDate, officerRouteDeps.historyDateTimestamp, officerRouteDeps.DEFAULT_PREDIB_TEMPLATE
+  local DEFAULT_REMINDER_TEMPLATE, ANNOUNCEMENT_CHANNEL_VALUES, lootRulesLayoutMode, getDefaultSeasonName =
+    officerRouteDeps.DEFAULT_REMINDER_TEMPLATE, officerRouteDeps.ANNOUNCEMENT_CHANNEL_VALUES, officerRouteDeps.lootRulesLayoutMode, officerRouteDeps.getDefaultSeasonName
+  local makeUniqueSeasonName, findSeasonByName, renderRankAllocationRows, officerTreeSelectionValue =
+    officerRouteDeps.makeUniqueSeasonName, officerRouteDeps.findSeasonByName, officerRouteDeps.renderRankAllocationRows, officerRouteDeps.officerTreeSelectionValue
   local shell = Dibs.AceGUI.CreateWindow("RCLootCouncil - Dibs | Officer", 980, 760, { "CENTER", 280, 0 }, "OfficerWindowPosition")
   if not shell then return nil end
   local frame = shell.frame
@@ -7637,6 +7730,26 @@ local function createAceWindow(initialRoute, deferInitialRender)
   }
 
   local function renderRoute(self, routeContext)
+    local moduleEnabled, renderSetupPageHelp, seasonRegistrationSelection, hasSeasonWorkspace =
+      officerRouteDeps.moduleEnabled, officerRouteDeps.renderSetupPageHelp, officerRouteDeps.seasonRegistrationSelection, officerRouteDeps.hasSeasonWorkspace
+    local officerRouteVisible, getOfficerContentWidth, renderInstallationPage, trimText =
+      officerRouteDeps.officerRouteVisible, officerRouteDeps.getOfficerContentWidth, officerRouteDeps.renderInstallationPage, officerRouteDeps.trimText
+    local focusControlAtEnd, formatSyncReasonCodes, setupIssueHelp, moduleUiDebug =
+      officerRouteDeps.focusControlAtEnd, officerRouteDeps.formatSyncReasonCodes, officerRouteDeps.setupIssueHelp, officerRouteDeps.moduleUiDebug
+    local getControlText, uiDebug, widgetIdentity, buildOfficerRequestRow =
+      officerRouteDeps.getControlText, officerRouteDeps.uiDebug, officerRouteDeps.widgetIdentity, officerRouteDeps.buildOfficerRequestRow
+    local requestPlayerPresentation, requestEvidencePresentation, buildGuildMemberChoices, itemCandidateContext =
+      officerRouteDeps.requestPlayerPresentation, officerRouteDeps.requestEvidencePresentation, officerRouteDeps.buildGuildMemberChoices, officerRouteDeps.itemCandidateContext
+    local filterValue, getCurrentExpansionID, buildAdventureGuideFilterChoices, buildAdventureGuideItemChoices =
+      officerRouteDeps.filterValue, officerRouteDeps.getCurrentExpansionID, officerRouteDeps.buildAdventureGuideFilterChoices, officerRouteDeps.buildAdventureGuideItemChoices
+    local getSeasonList, parseHistoryDate, historyCalendarWeekday, historyCalendarDate =
+      officerRouteDeps.getSeasonList, officerRouteDeps.parseHistoryDate, officerRouteDeps.historyCalendarWeekday, officerRouteDeps.historyCalendarDate
+    local historyDateTimestamp, historyReviewLabel, DEFAULT_PREDIB_TEMPLATE, DEFAULT_REMINDER_TEMPLATE =
+      officerRouteDeps.historyDateTimestamp, officerRouteDeps.historyReviewLabel, officerRouteDeps.DEFAULT_PREDIB_TEMPLATE, officerRouteDeps.DEFAULT_REMINDER_TEMPLATE
+    local ANNOUNCEMENT_CHANNEL_VALUES, lootRulesLayoutMode, getSelectedSeason, getDefaultSeasonName =
+      officerRouteDeps.ANNOUNCEMENT_CHANNEL_VALUES, officerRouteDeps.lootRulesLayoutMode, officerRouteDeps.getSelectedSeason, officerRouteDeps.getDefaultSeasonName
+    local makeUniqueSeasonName, findSeasonByName, renderRankAllocationRows =
+      officerRouteDeps.makeUniqueSeasonName, officerRouteDeps.findSeasonByName, officerRouteDeps.renderRankAllocationRows
     local routeFns = self._renderRouteFns
     self.activeTab = routeFns.normalizeOfficerTab(self.activeTab or "overview")
     self.selectedRoute = self.activeTab
