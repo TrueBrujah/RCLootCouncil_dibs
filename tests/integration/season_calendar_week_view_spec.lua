@@ -322,6 +322,55 @@ describe("SeasonCalendarController week integration", function()
     assert_equal("2026-11-24", state.recurringSelected.originalDate)
   end)
 
+  it("opens the configuration popup from a month-view session row (FR-079)", function()
+    local dibs, ui, shell, parent, state, options = controllerScene()
+    state.calendar.mode = "month"
+    options.onCreateEvent = function() return true end
+    options.onEditEvent = function() return true end
+    options.getProjection = function()
+      return { status = "ready", timeBasis = "Server time", occurrences = {
+        occurrence("2026-12-01", 1230, 180, { eventId = "e1" }),
+      } }
+    end
+    options.getEventPage = function(date, page)
+      if page ~= 1 then return { status = "ready", total = 0, events = {} } end
+      return { status = "ready", total = 1, events = {
+        { id = "e1", revision = 7, label = "Session e1",
+          data = { groupId = "g1", instanceId = "i1", date = "2026-12-01",
+            time = "20:30", timeBasis = "Server time", duration = 180, difficulty = "HEROIC" } },
+      } }
+    end
+    local captured
+    local originalAddTable = ui.AddTable
+    ui.AddTable = function(shellArg, parentArg, columns, rows, height, rowActions, tableOptions)
+      captured = { rows = rows, options = tableOptions }
+      return originalAddTable(shellArg, parentArg, columns, rows, height, rowActions, tableOptions)
+    end
+    assert(dibs.SeasonCalendarController.Render(shell, parent, state, options))
+    ui.AddTable = originalAddTable
+    assert_not_nil(captured)
+    assert_not_nil(captured.options)
+    assert_equal("function", type(captured.options.onRowClick))
+    -- Rows carry display-only identity as named fields alongside the cells.
+    local row = captured.rows[1]
+    assert_equal("e1", row.eventId)
+    assert_equal("2026-12-01", row.date)
+    assert_equal(180, row.durationMinutes)
+    -- Clicking the row opens the popup with the edit action available.
+    local count = #(_G.__dibsAceWidgets or {})
+    captured.options.onRowClick(row, 1)
+    local widgets = {}
+    for index = count + 1, #(_G.__dibsAceWidgets or {}) do widgets[#widgets + 1] = _G.__dibsAceWidgets[index] end
+    local editButton
+    for _, widget in ipairs(widgets) do
+      if widget.kind == "Button" and widget.text == "Edit selected session" then editButton = widget end
+    end
+    assert_not_nil(editButton)
+    editButton.callbacks.OnClick(editButton, "OnClick")
+    assert_equal("editor", state.screen)
+    assert_equal("e1", state.editTarget.id)
+  end)
+
   it("shows a read-only popup without write actions when editing is unavailable", function()
     local dibs, ui, shell, parent, state, options = controllerScene()
     options.getProjection = function()

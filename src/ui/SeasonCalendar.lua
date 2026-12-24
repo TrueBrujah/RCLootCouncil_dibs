@@ -79,6 +79,10 @@ local function displayRow(occurrence)
     date = occurrence.date, groupLabel = label(occurrence.groupLabel),
     instanceLabel = label(occurrence.instanceLabel), timeLabel = label(occurrence.timeLabel),
     difficultyLabel = label(occurrence.difficultyLabel),
+    -- Display-only passthrough for the configuration popup (FR-079): identity
+    -- and structured time never grant authority; revisions are re-fetched.
+    startMinutes = occurrence.startMinutes, durationMinutes = occurrence.durationMinutes,
+    eventId = occurrence.eventId, seriesId = occurrence.seriesId, originalDate = occurrence.originalDate,
   }
 end
 
@@ -385,14 +389,20 @@ function View.Render(shell, parent, state, options)
   local offset = projection.page and 0 or (state.page - 1) * PAGE_SIZE
   for index = offset + 1, math.min(offset + PAGE_SIZE, #pageRows) do
     local event = pageRows[index]
-    model.rows[#model.rows + 1] = { event.groupLabel, event.instanceLabel, event.timeLabel, event.difficultyLabel }
+    model.rows[#model.rows + 1] = { event.groupLabel, event.instanceLabel, event.timeLabel, event.difficultyLabel,
+      date = event.date, startMinutes = event.startMinutes, durationMinutes = event.durationMinutes,
+      eventId = event.eventId, seriesId = event.seriesId, originalDate = event.originalDate }
   end
   ui.AddTable(shell, parent, {
     { title = text("GROUP", "Group"), width = 140 },
     { title = text("INSTANCE", "Instance"), width = 180 },
     { title = text("TIME", "Time"), width = 100 },
     { title = text("DIFFICULTY", "Difficulty"), width = 100 },
-  }, model.rows, 180, nil, { fluidColumns = true, disableContextMenu = true })
+  }, model.rows, 180, nil, { fluidColumns = true, disableContextMenu = true,
+    onRowClick = type(options.onEventClick) ~= "function" and nil or function(row)
+      if type(row) ~= "table" or type(row.date) ~= "string" then return end
+      options.onEventClick(row)
+    end })
   local footer = ui.AddInlineGroup(shell, parent)
   local pager = ui.AddPaginationFooter(shell, { footer = footer }, {
     pageSize = PAGE_SIZE, showPageSize = false,

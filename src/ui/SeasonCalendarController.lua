@@ -667,6 +667,14 @@ function Controller.Render(shell, parent, state, options)
         state.eventPage, state.selected, state.confirmCancel = 1, nil, false
         state.recurringPage, state.recurringSelected, state.recurringScope = 1, nil, nil
       end,
+      onEventClick = function(occurrence)
+        if not alive() or type(occurrence) ~= "table" or type(occurrence.date) ~= "string"
+          or not calendar.ValidateDate(occurrence.date) then return end
+        state.calendar.selectedDate = occurrence.date
+        state.eventPage, state.selected, state.confirmCancel = 1, nil, false
+        state.recurringPage, state.recurringSelected, state.recurringScope = 1, nil, nil
+        openSessionPopup(state, options, occurrence, alive, refresh, navigate)
+      end,
     })
     if not model then
       ui.AddLabel(shell, parent, text("ERROR_VIEW", "Calendar could not be displayed."), true)

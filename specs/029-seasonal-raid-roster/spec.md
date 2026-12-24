@@ -303,6 +303,46 @@ Non-objectifs confirmés : pas de déplacement d'événements dans la grille, pa
 redimensionnement de durée dans la grille, pas de synchronisation vers le
 calendrier Blizzard, aucun changement aux règles d'autorité ou d'écriture.
 
+### Analyse de la décision D3 — blocage d'écriture calendrier (2026-12-23)
+
+Constats établis par lecture du code :
+
+1. `SeasonCalendar.localWriteAvailability()` retourne **inconditionnellement**
+   `false, "ROSTER_FRESHNESS_UNAVAILABLE"` : aucune opération calendrier ne peut
+   être validée localement, et `ValidateReceivedOperation` rejette de même toute
+   opération reçue après validation structurelle. Le sous-système d'écriture est
+   donc désactivé au niveau service, pas seulement au niveau interface.
+2. La justification inscrite dans le code : l'autorité d'écriture doit être
+   prouvée avec une **fraîcheur de roster courante**; un rôle en cache est
+   insuffisant car un officier rétrogradé pourrait encore écrire ou rejouer des
+   opérations. Exigence distribuée : chaque récepteur doit pouvoir vérifier que
+   l'émetteur était autorisé au moment de l'opération, et cette preuve doit
+   survivre à la réplication.
+3. Le reste du chemin d'écriture est entièrement construit et testé :
+   interface → ProtectedActions (évaluation de permission, validation, combat)
+   → ApplyLocalOperation (validation, chaînes de révision) → réplication SyncV2.
+   Le verrou est un point unique et délibéré.
+
+Options pour la décision (à trancher par l'utilisateur) :
+
+- **Option A — preuve de fraîcheur roster** : exiger une fenêtre de fraîcheur
+  GUILD_ROSTER_UPDATE à l'écriture et transporter une preuve vérifiable dans
+  chaque opération. Aligné avec la justification inscrite; complexité élevée
+  (vérification à réception d'une autorité passée, fenêtres de révocation,
+  comportement hors ligne).
+- **Option B — autorité ancrée au ledger/gouvernance** : dériver l'autorité des
+  enregistrements de gouvernance répliqués (nommations d'officiers auditées),
+  indépendamment de la fraîcheur roster live. Cohérent avec la séparation
+  gouvernance/politique opérationnelle déjà architecturée; exige que la chaîne
+  de gouvernance soit la référence d'autorité pour le calendrier.
+- **Option C — écriture maître unique** : un seul client désigné (GM ou
+  coordinateur de saison) écrit; les autres sont en lecture. Vérification
+  simple, mais perte de la collaboration multi-officiers.
+
+Les trois options ont des compromis sécurité/disponibilité distincts; aucune
+n'est un correctif technique neutre. Conformément à la règle de gouvernance, ce
+choix reste à l'utilisateur avant toute implémentation.
+
 ### Calendrier-hub type Outlook — direction approuvée (2026-12-23)
 
 Décisions utilisateur du 2026-12-23 : le calendrier visuel devient la surface
