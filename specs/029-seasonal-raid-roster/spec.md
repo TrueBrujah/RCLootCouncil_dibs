@@ -303,6 +303,38 @@ Non-objectifs confirmés : pas de déplacement d'événements dans la grille, pa
 redimensionnement de durée dans la grille, pas de synchronisation vers le
 calendrier Blizzard, aucun changement aux règles d'autorité ou d'écriture.
 
+### Calendrier-hub type Outlook — direction approuvée (2026-12-23)
+
+Décisions utilisateur du 2026-12-23 : le calendrier visuel devient la surface
+centrale — « un calendrier pour la création de saison, des événements » avec
+« popup le menu de configuration des options RAID, Event, inscription » au clic
+sur un bloc, à la manière d'Outlook, y compris pour des événements de guilde
+au-delà des raids.
+
+- **FR-079**: Cliquer une séance dans la vue semaine ou la vue mois MUST ouvrir
+  un popup de configuration dans la surface calendrier, sans navigation vers un
+  écran-liste intermédiaire. Le popup MUST présenter les détails de la séance
+  (groupe, instance, date, heure, base horaire, durée, difficulté) et offrir les
+  actions d'édition et d'annulation permises par l'autorité courante, qui MUST
+  emprunter les parcours d'écriture existants (éditeur, portées de série,
+  confirmations, sémantique d'attente). Aucun nouveau chemin d'écriture n'est
+  créé; le blocage d'écriture actuel (décision D3 ouverte) s'applique sans
+  exception. Les séances récurrentes MUST être distinguées des ponctuelles et
+  ouvrir le parcours de portée existant.
+- **FR-080** (cible, dépend des décisions D1/D3): la création et l'édition de
+  saison ainsi que les fenêtres d'inscription MUST pouvoir être présentées depuis
+  la surface calendrier. Cette exigence est subordonnée à la décision ouverte D1
+  (chemin unique de création de saison) et ne crée aucun second chemin d'autorité.
+- **FR-081** (cible, extension métier à spécifier): le calendrier MUST pouvoir
+  porter des événements de guilde sans instance ni difficulté de raid. Cette
+  extension du modèle de données (entités, synchronisation, autorisations,
+  migrations) MUST faire l'objet de sa propre révision de spécification avant
+  toute implémentation; elle ne modifie ni les séances de raid ni les
+  inscriptions existantes.
+
+Non-objectifs confirmés : pas de glisser-déposer, pas de redimensionnement dans
+la grille, aucune écriture vers le calendrier Blizzard.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 9 — Calendrier de saison et responsables (Priority: P1)

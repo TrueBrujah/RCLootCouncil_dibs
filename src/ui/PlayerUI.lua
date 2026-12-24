@@ -327,6 +327,12 @@ function Dibs.PlayerUI.RenderSeasonCalendar(shell, parent, frame, editable)
       difficultyLabel = row.difficulty,
       startMinutes = startMinutes,
       durationMinutes = tonumber(row.duration),
+      -- Display-only identity passthrough: the configuration popup uses these
+      -- to reach the existing edit/cancel evidence chains; they never grant
+      -- authority by themselves and revisions are always re-fetched before use.
+      eventId = row.eventId,
+      seriesId = row.seriesId,
+      originalDate = row.originalDate,
     }
   end
   -- read(month) returns the service result; shared failure mapping for both providers.

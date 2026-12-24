@@ -429,3 +429,20 @@ selection. Retail rendering remains open; see `quickstart.md`.
 - [x] T111 [US9] Audit date-input consistency (FR-078): the wizard reuses the
   Officer season form with the visual month-picker, so form inputs were
   already homogeneous; enUS/frFR locales added for the week view.
+
+## Calendrier-hub type Outlook — FR-079 à FR-081 (2026-12-23)
+
+- [x] Révision de spec FR-079 (popup de configuration depuis la grille), FR-080
+  (saison depuis le calendrier — cible subordonnée à D1/D3), FR-081 (événements
+  de guilde — extension métier à spécifier séparément)
+- [x] Passage d'identité display-only (eventId/seriesId/originalDate) dans la
+  projection PlayerUI
+- [x] Popup de configuration : détails de séance, édition ponctuelle directe avec
+  preuve fraîche paginée, annulation confirmée avec révision fraîche, routage
+  récurrent vers le parcours de portée, mode lecture seule sans actions
+- [x] Locales enUS/frFR du popup
+- [x] Tests FR-079 : édition directe, annulation confirmée, routage récurrent,
+  lecture seule
+- [ ] Validation en client WoW réel du popup (non couvrable par les tests Lua)
+- [ ] FR-080/FR-081 : en attente des décisions D1/D3 et d'une révision de spec
+  dédiée pour le modèle d'événements de guilde

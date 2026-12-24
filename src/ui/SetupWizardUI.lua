@@ -598,6 +598,13 @@ function Dibs.SetupWizardUI.CreateWindow()
   if shell.window and shell.window.Show then shell.window:Show() end
   wizardVisible = true
   frame:Refresh()
+  -- Textures applied while the loading screen finishes can stick translucent;
+  -- one deferred re-render after the world UI settles rebuilds them cleanly.
+  if type(C_Timer) == "table" and type(C_Timer.After) == "function" then
+    C_Timer.After(1, function()
+      if wizardVisible and wizardFrame == frame and frame.Refresh then frame:Refresh() end
+    end)
+  end
   return frame
 end
 

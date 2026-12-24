@@ -385,6 +385,127 @@ function Controller.ResolvePending(state, committed, code)
   return true
 end
 
+-- FR-079: Outlook-style configuration popup. The popup is a small independent
+-- window released through the adapter OnClose chain; every action re-fetches
+-- fresh evidence through the exact events/recurring flows, so no new write
+-- path exists and stale popups fail closed through the generation checks.
+local function openSessionPopup(state, options, occurrence, alive, refresh, navigate)
+  local ui, editor, calendar = Dibs.AceGUI, Dibs.SeasonCalendarEditor, Dibs.RaidCalendar
+  if not ui or not editor or not calendar or type(ui.CreateWindow) ~= "function" then return end
+  if type(occurrence) ~= "table" or type(occurrence.date) ~= "string" then return end
+  local popupShell = ui.CreateWindow(text("POPUP_TITLE", "Session") .. " — " .. occurrence.date, 440, 420)
+  if not popupShell or not popupShell.window then return end
+  local host = popupShell.window
+  local function close()
+    if host and host.Hide then host:Hide() end
+  end
+  local parent = ui.Create(popupShell, "SimpleGroup", host) or host
+  if parent and parent.SetLayout then parent:SetLayout("List") end
+  if parent and parent.SetFullWidth then parent:SetFullWidth(true) end
+
+  local kind = occurrence.eventId and text("POPUP_KIND_PUNCTUAL", "Punctual session")
+    or text("POPUP_KIND_RECURRING", "Recurring session")
+  ui.AddLabel(popupShell, parent, kind, true)
+  ui.AddLabel(popupShell, parent, tostring(occurrence.groupLabel or text("UNKNOWN", "Unknown"))
+    .. " — " .. tostring(occurrence.instanceLabel or text("UNKNOWN", "Unknown")), true)
+  ui.AddLabel(popupShell, parent, tostring(occurrence.timeLabel or "?"), false)
+  if tonumber(occurrence.durationMinutes) then
+    ui.AddLabel(popupShell, parent, text("POPUP_DURATION", "Duration:") .. " "
+      .. tostring(occurrence.durationMinutes) .. " " .. text("POPUP_MINUTES", "min"), false)
+  end
+  if occurrence.difficultyLabel then
+    ui.AddLabel(popupShell, parent, tostring(occurrence.difficultyLabel), false)
+  end
+
+  local editable = type(options.onCreateEvent) == "function"
+  if not editable then
+    ui.AddLabel(popupShell, parent, text("POPUP_READ_ONLY", "This calendar is read-only here."), true)
+  end
+
+  local function findPunctualEvidence(dateISO, eventId)
+    local probe = {
+      calendar = { year = state.calendar.year, month = state.calendar.month, selectedDate = dateISO },
+      eventPage = 1,
+    }
+    local year, month = dateISO:match("^(%d%d%d%d)%-(%d%d)%-")
+    probe.calendar.year, probe.calendar.month = tonumber(year), tonumber(month)
+    for page = 1, 20 do
+      probe.eventPage = page
+      local result, problem = readPage(probe, options)
+      if not result then return nil, statusMessage(problem or "error") end
+      for _, row in ipairs(result.events or {}) do
+        if row.id == eventId then return row, nil, page end
+      end
+      if not result.maxPage or page >= result.maxPage then return nil, text("REVISION_CONFLICT",
+        "The selected session changed or is no longer available. Select it again.") end
+    end
+    return nil, text("REVISION_CONFLICT", "The selected session changed or is no longer available. Select it again.")
+  end
+
+  if editable and occurrence.eventId and type(options.onEditEvent) == "function" then
+    ui.AddButton(popupShell, parent, text("EDIT_EVENT", "Edit selected session"), function()
+      if not alive() then close() return end
+      if state.editor then
+        state.message = text("DRAFT_EXISTS", "A session draft already exists. Return to it before starting another.")
+        close(); refresh(); return
+      end
+      local fresh, problem, page = findPunctualEvidence(occurrence.date, occurrence.eventId)
+      if not fresh then
+        state.message = problem or text("REVISION_CONFLICT", "The selected session changed or is no longer available. Select it again.")
+        close(); refresh(); return
+      end
+      state.calendar.selectedDate = occurrence.date
+      state.editTarget = { id = fresh.id, revision = fresh.revision, date = occurrence.date,
+        page = page or 1, year = tonumber(occurrence.date:sub(1, 4)), month = tonumber(occurrence.date:sub(6, 7)) }
+      state.editor = editor.NewState("edit", fresh.data)
+      state.screen, state.message = "editor", nil
+      close()
+      refresh()
+    end, 260)
+  end
+
+  if editable and occurrence.seriesId and not occurrence.eventId then
+    ui.AddButton(popupShell, parent, text("EDIT_RECURRING", "Edit recurring session"), function()
+      if not alive() then close() return end
+      state.calendar.selectedDate = occurrence.date
+      state.recurringSelected = { seriesId = occurrence.seriesId,
+        originalDate = occurrence.originalDate or occurrence.date, date = occurrence.date }
+      state.recurringScope, state.recurringPage, state.message = nil, 1, nil
+      close()
+      navigate("recurring")
+    end, 260)
+  end
+
+  if editable and occurrence.eventId and type(options.onCancelEvent) == "function" then
+    local confirming = false
+    local confirmLabel
+    local cancelButton
+    cancelButton = ui.AddButton(popupShell, parent, text("CANCEL_SESSION", "Cancel this session"), function()
+      if not alive() then close() return end
+      if not confirming then
+        confirming = true
+        if confirmLabel and ui.SetText then ui.SetText(confirmLabel, text("CANCEL_WARNING",
+          "Cancel this session? Confirm before recording the cancellation.")) end
+        if cancelButton and ui.SetText then ui.SetText(cancelButton, text("CONFIRM_CANCEL", "Confirm cancellation")) end
+        return
+      end
+      local fresh, problem = findPunctualEvidence(occurrence.date, occurrence.eventId)
+      if not fresh then
+        state.message = problem or text("REVISION_CONFLICT", "The selected session changed or is no longer available. Select it again.")
+        close(); refresh(); return
+      end
+      local success, message = callService(state, options.onCancelEvent, "cancel", fresh.id, fresh.revision)
+      state.message = success and text("CANCELLED", "Session cancelled locally.") or message
+      close()
+      refresh()
+    end, 260)
+    confirmLabel = ui.AddLabel(popupShell, parent, "", true)
+  end
+
+  ui.AddButton(popupShell, parent, text("POPUP_CLOSE", "Close"), close, 160)
+  if host.Show then host:Show() end
+end
+
 function Controller.Render(shell, parent, state, options)
   local ui, view, editor, calendar = Dibs.AceGUI, Dibs.SeasonCalendarView, Dibs.SeasonCalendarEditor, Dibs.RaidCalendar
   local weekView = Dibs.SeasonCalendarWeekView
@@ -527,7 +648,7 @@ function Controller.Render(shell, parent, state, options)
           state.calendar.selectedDate = occurrence.date
           state.eventPage, state.selected, state.confirmCancel = 1, nil, false
           state.recurringPage, state.recurringSelected, state.recurringScope = 1, nil, nil
-          navigate("events")
+          openSessionPopup(state, options, occurrence, alive, refresh, navigate)
         end,
       })
       if not model then

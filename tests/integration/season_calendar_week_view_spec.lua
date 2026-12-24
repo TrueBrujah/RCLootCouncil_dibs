@@ -211,4 +211,135 @@ describe("SeasonCalendarController week integration", function()
     local model = dibs.SeasonCalendarController.Render(shell, parent, state, options)
     assert(model ~= nil)
   end)
+
+  -- FR-079: Outlook-style configuration popup opened from a grid block.
+  local function scanButtons(root, found)
+    found = found or {}
+    for _, child in ipairs(root.children or {}) do
+      if child.kind == "Button" then found[#found + 1] = child end
+      scanButtons(child, found)
+    end
+    return found
+  end
+
+  local function clickBlock(parent)
+    for _, button in ipairs(scanButtons(parent)) do
+      if type(button.text) == "string" and button.text:find("Group - Raid", 1, true) then
+        button.callbacks.OnClick(button, "OnClick")
+        return button
+      end
+    end
+    return nil
+  end
+
+  local function newWidgetsSince(count)
+    local result = {}
+    local widgets = _G.__dibsAceWidgets or {}
+    for index = count + 1, #widgets do result[#result + 1] = widgets[index] end
+    return result
+  end
+
+  local function findPopupButton(widgets, label)
+    for _, widget in ipairs(widgets) do
+      if widget.kind == "Button" and widget.text == label then return widget end
+    end
+    return nil
+  end
+
+  local function popupScene(occ)
+    local dibs, ui, shell, parent, state, options = controllerScene()
+    local writes = {}
+    options.onCreateEvent = function() return true end
+    options.onEditEvent = function() return true end
+    options.onCancelEvent = function(id, revision)
+      writes[#writes + 1] = { id = id, revision = revision }
+      return true
+    end
+    options.getProjection = function()
+      return { status = "ready", timeBasis = "Server time", occurrences = { occ } }
+    end
+    options.getEventPage = function(date, page, size)
+      if date ~= "2026-12-01" or page ~= 1 then return { status = "ready", total = 0, events = {} } end
+      return { status = "ready", total = 1, events = {
+        { id = "e1", revision = 7, label = "Session e1",
+          data = { groupId = "g1", instanceId = "i1", date = "2026-12-01",
+            time = "20:30", timeBasis = "Server time", duration = 180, difficulty = "HEROIC" } },
+      } }
+    end
+    assert(dibs.SeasonCalendarController.Render(shell, parent, state, options))
+    return dibs, state, options, parent, writes
+  end
+
+  it("opens the configuration popup from a punctual block and edits it directly (FR-079)", function()
+    local dibs, state, options, parent = popupScene(
+      occurrence("2026-12-01", 1230, 180, { eventId = "e1" }))
+    local count = #(_G.__dibsAceWidgets or {})
+    assert_not_nil(clickBlock(parent))
+    local popupWidgets = newWidgetsSince(count)
+    -- Details are presented in the popup window.
+    local found = false
+    for _, widget in ipairs(popupWidgets) do
+      if widget.kind == "Label" and type(widget.text) == "string"
+        and widget.text:find("Punctual session", 1, true) then found = true end
+    end
+    assert_true(found)
+    -- Edit jumps straight into the editor with fresh evidence, no list screen.
+    local editButton = assert(findPopupButton(popupWidgets, "Edit selected session"))
+    editButton.callbacks.OnClick(editButton, "OnClick")
+    assert_equal("editor", state.screen)
+    assert_equal("edit", state.editor.mode)
+    assert_equal("e1", state.editTarget.id)
+    assert_equal(7, state.editTarget.revision)
+    assert_equal("2026-12-01", state.editTarget.date)
+  end)
+
+  it("confirms cancellation of a punctual session through the popup with fresh revision", function()
+    local dibs, state, options, parent, writes = popupScene(
+      occurrence("2026-12-01", 1230, 180, { eventId = "e1" }))
+    local count = #(_G.__dibsAceWidgets or {})
+    assert_not_nil(clickBlock(parent))
+    local cancelButton = assert(findPopupButton(newWidgetsSince(count), "Cancel this session"))
+    -- First click arms the confirmation; nothing is written yet.
+    cancelButton.callbacks.OnClick(cancelButton, "OnClick")
+    assert_equal(0, #writes)
+    cancelButton.callbacks.OnClick(cancelButton, "OnClick")
+    assert_equal(1, #writes)
+    assert_equal("e1", writes[1].id)
+    assert_equal(7, writes[1].revision)
+  end)
+
+  it("routes recurring blocks to the scoped recurring flow (FR-079, FR-061)", function()
+    local dibs, state, options, parent = popupScene(
+      occurrence("2026-12-01", 1230, 180, { seriesId = "s1", originalDate = "2026-11-24" }))
+    local count = #(_G.__dibsAceWidgets or {})
+    assert_not_nil(clickBlock(parent))
+    local widgets = newWidgetsSince(count)
+    assert_nil(findPopupButton(widgets, "Edit selected session"))
+    local recurringButton = assert(findPopupButton(widgets, "Edit recurring session"))
+    recurringButton.callbacks.OnClick(recurringButton, "OnClick")
+    assert_equal("recurring", state.screen)
+    assert_equal("s1", state.recurringSelected.seriesId)
+    assert_equal("2026-11-24", state.recurringSelected.originalDate)
+  end)
+
+  it("shows a read-only popup without write actions when editing is unavailable", function()
+    local dibs, ui, shell, parent, state, options = controllerScene()
+    options.getProjection = function()
+      return { status = "ready", timeBasis = "Server time", occurrences = {
+        occurrence("2026-12-01", 1230, 180, { eventId = "e1" }),
+      } }
+    end
+    assert(dibs.SeasonCalendarController.Render(shell, parent, state, options))
+    local count = #(_G.__dibsAceWidgets or {})
+    assert_not_nil(clickBlock(parent))
+    local widgets = newWidgetsSince(count)
+    assert_nil(findPopupButton(widgets, "Edit selected session"))
+    assert_nil(findPopupButton(widgets, "Cancel this session"))
+    local found = false
+    for _, widget in ipairs(widgets) do
+      if widget.kind == "Label" and type(widget.text) == "string"
+        and widget.text:find("read-only", 1, true) then found = true end
+    end
+    assert_true(found)
+  end)
 end)
