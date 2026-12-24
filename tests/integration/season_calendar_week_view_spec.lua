@@ -95,7 +95,7 @@ describe("SeasonCalendarWeekView pure logic", function()
     local week = scene().SeasonCalendarWeekView
     local x, y, width, height = week.BlockGeometry(1, 1200, 180, 1, 1)
     assert_equal(44, x)
-    assert_equal(30 + 800, y) -- 20:00 is two thirds of a 40px hour, times 20h
+    assert_equal(800, y) -- 20:00 is twenty 40px hours into the scrollable grid origin
     assert_equal(120, height)
     local _, _, _, clamped = week.BlockGeometry(1, 1200, 10, 1, 1)
     assert_equal(18, clamped)

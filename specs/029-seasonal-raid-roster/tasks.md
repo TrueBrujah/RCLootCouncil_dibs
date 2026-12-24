@@ -443,6 +443,9 @@ selection. Retail rendering remains open; see `quickstart.md`.
 - [x] Locales enUS/frFR du popup
 - [x] Tests FR-079 : édition directe, annulation confirmée, routage récurrent,
   lecture seule
+- [x] Parité vue mois : lignes de séances cliquables → même popup (FR-079)
+- [x] En-têtes de jours fixes hors viewport défilant (alignement type Reservio)
+- [x] Analyse D3 documentée dans la spec (options A/B/C) — décision utilisateur
 - [ ] Validation en client WoW réel du popup (non couvrable par les tests Lua)
 - [ ] FR-080/FR-081 : en attente des décisions D1/D3 et d'une révision de spec
   dédiée pour le modèle d'événements de guilde

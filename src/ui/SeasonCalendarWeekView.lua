@@ -25,7 +25,6 @@ local GRID_HOURS = 24
 local MIN_BLOCK_HEIGHT = 18
 local SNAP_MINUTES = 30
 local HEADER_HEIGHT = 30
-local GRID_HEIGHT = HEADER_HEIGHT + GRID_HOURS * HOUR_HEIGHT
 local WEEKDAYS = { "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday" }
 local STATUS_TEXT = {
   missing = "Calendar data missing.",
@@ -113,7 +112,9 @@ end
 function WeekView.BlockGeometry(dayIndex, startMinutes, durationMinutes, column, columns)
   local width = math.floor((DAY_WIDTH - 2) / math.max(columns, 1))
   local x = TIME_WIDTH + (dayIndex - 1) * DAY_WIDTH + (column - 1) * width
-  local y = HEADER_HEIGHT + math.floor(startMinutes / 60 * HOUR_HEIGHT)
+  -- Blocks live inside the scrollable grid whose origin is the first hour row;
+  -- the fixed day captions are a separate strip outside the scroll viewport.
+  local y = math.floor(startMinutes / 60 * HOUR_HEIGHT)
   local height = math.max(math.floor(durationMinutes / 60 * HOUR_HEIGHT), MIN_BLOCK_HEIGHT)
   return x, y, width - 1, height
 end
@@ -213,37 +214,51 @@ function WeekView.Render(shell, parent, state, options)
     ui.AddLabel(shell, parent, text("EMPTY", "No sessions in this calendar range."), true)
   end
 
-  local scroll = ui.AddScrollableList(shell, parent, 480, 240) or parent
-  local host = ui.Create(shell, "SimpleGroup", scroll)
-  if not host then return model end
-  if host.SetFullWidth then host:SetFullWidth(true) end
-  host._dibsAbsoluteHeight = GRID_HEIGHT
-  if host.SetLayout then host:SetLayout("DibsAbsolute") end
-  if host.frame and host.frame.SetHeight then host.frame:SetHeight(GRID_HEIGHT) end
-
-  -- Hour labels along the left gutter.
-  for hour = 0, GRID_HOURS - 1 do
-    local label = ui.AddLabel(shell, host, string.format("%02d:00", hour), false)
-    positionFrame(label, 2, HEADER_HEIGHT + hour * HOUR_HEIGHT + 2, TIME_WIDTH - 4, 14)
-  end
-
-  local editable = type(options.onSlotClick) == "function"
+  -- Fixed day-header strip above the scroll viewport, aligned with the day
+  -- columns below: scrolling the grid never hides the weekday captions.
   local markers = {}
   for _, marker in ipairs(options.registrationMarkers or {}) do
     if type(marker) == "table" and type(marker.date) == "string" then markers[marker.date] = marker.kind end
   end
+  local headerStrip = ui.Create(shell, "SimpleGroup", parent)
+  if headerStrip then
+    if headerStrip.SetFullWidth then headerStrip:SetFullWidth(true) end
+    headerStrip._dibsAbsoluteHeight = HEADER_HEIGHT
+    if headerStrip.SetLayout then headerStrip:SetLayout("DibsAbsolute") end
+    if headerStrip.frame and headerStrip.frame.SetHeight then headerStrip.frame:SetHeight(HEADER_HEIGHT) end
+    for dayIndex = 1, 7 do
+      local dateISO = calendar.AddDays(monday, dayIndex - 1)
+      local caption = text("WEEKDAY_" .. dayIndex, WEEKDAYS[dayIndex]) .. " " .. tostring(dateISO):sub(6)
+      if markers[dateISO] then
+        caption = caption .. " " .. text("MARKER_" .. tostring(markers[dateISO]), "[registration]")
+      end
+      local header = ui.AddLabel(shell, headerStrip, caption, false)
+      positionFrame(header, TIME_WIDTH + (dayIndex - 1) * DAY_WIDTH + 2, 2, DAY_WIDTH - 4, HEADER_HEIGHT - 4)
+    end
+  end
+
+  local contentHeight = GRID_HOURS * HOUR_HEIGHT
+  local scroll = ui.AddScrollableList(shell, parent, 480, 240) or parent
+  local host = ui.Create(shell, "SimpleGroup", scroll)
+  if not host then return model end
+  if host.SetFullWidth then host:SetFullWidth(true) end
+  host._dibsAbsoluteHeight = contentHeight
+  if host.SetLayout then host:SetLayout("DibsAbsolute") end
+  if host.frame and host.frame.SetHeight then host.frame:SetHeight(contentHeight) end
+
+  -- Hour labels along the left gutter.
+  for hour = 0, GRID_HOURS - 1 do
+    local label = ui.AddLabel(shell, host, string.format("%02d:00", hour), false)
+    positionFrame(label, 2, hour * HOUR_HEIGHT + 2, TIME_WIDTH - 4, 14)
+  end
+
+  local editable = type(options.onSlotClick) == "function"
 
   for dayIndex = 1, 7 do
     local dateISO = calendar.AddDays(monday, dayIndex - 1)
     local columnX = TIME_WIDTH + (dayIndex - 1) * DAY_WIDTH
-    local caption = text("WEEKDAY_" .. dayIndex, WEEKDAYS[dayIndex]) .. " " .. tostring(dateISO):sub(6)
-    if markers[dateISO] then
-      caption = caption .. " " .. text("MARKER_" .. tostring(markers[dateISO]), "[registration]")
-    end
-    local header = ui.AddLabel(shell, host, caption, false)
-    positionFrame(header, columnX + 2, 2, DAY_WIDTH - 4, 28)
 
-    local columnTop = HEADER_HEIGHT
+    local columnTop = 0
     local columnRef
     local column = ui.AddButton(shell, host, "", function()
       -- Empty-slot click: derive the time from the cursor height, snapped.
@@ -255,13 +270,13 @@ function WeekView.Render(shell, parent, state, options)
       if not scale or scale == 0 or not cursorY then return end
       local top = frame:GetTop()
       if not top then return end
-      local relY = top - cursorY / scale - HEADER_HEIGHT
+      local relY = top - cursorY / scale
       if not relY or relY < 0 then return end
       local minutes = math.floor(relY / HOUR_HEIGHT * 60 / SNAP_MINUTES) * SNAP_MINUTES
       if minutes >= 0 and minutes < 1440 then options.onSlotClick(dateISO, minutes) end
     end)
     columnRef = column
-    positionFrame(column, columnX + 1, columnTop, DAY_WIDTH - 3, GRID_HEIGHT - columnTop)
+    positionFrame(column, columnX + 1, columnTop, DAY_WIDTH - 3, contentHeight - columnTop)
 
     local rows = days[dayIndex]
     table.sort(rows, function(a, b)
