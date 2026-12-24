@@ -3398,6 +3398,932 @@ local function receiveControlMessage(message, sender, channel, resolved, state, 
   end
 end
 
+local function handleAwardReservationDigest(message, sender, channel, resolved, state, peer)
+  local entries = message.records
+  local releases = message.releases == nil and {} or message.releases
+  if resolved.role ~= "gm" and resolved.role ~= "officer" then return false, "RESERVATION_SENDER_AUTHORITY_REQUIRED" end
+  if type(entries) ~= "table" or #entries > MAX_INDEX or type(message.contentHash) ~= "string"
+    or hash(entries) ~= message.contentHash then return false, "INVALID_AWARD_RESERVATION_DIGEST" end
+  if type(releases) ~= "table" or #entries + #releases > MAX_INDEX
+    or (message.releases ~= nil and (type(message.releaseHash) ~= "string" or hash(releases) ~= message.releaseHash))
+    or (message.releases == nil and message.releaseHash ~= nil) then
+    return false, "INVALID_AWARD_RESERVATION_DIGEST"
+  end
+  local releaseCount = 0
+  for index in pairs(releases) do
+    if type(index) ~= "number" or index < 1 or index > #releases or index ~= math.floor(index) then
+      return false, "INVALID_AWARD_RESERVATION_DIGEST"
+    end
+    releaseCount = releaseCount + 1
+  end
+  if releaseCount ~= #releases then return false, "INVALID_AWARD_RESERVATION_DIGEST" end
+  local validated, seen = {}, {}
+  for _, entry in ipairs(entries) do
+    if type(entry) ~= "table" or type(entry.proposalId) ~= "string" or entry.proposalId == ""
+      or type(entry.playerMemberKey) ~= "string" or type(entry.actorMemberKey) ~= "string"
+      or not finiteInteger(entry.amount) or tonumber(entry.amount) <= 0
+      or type(entry.seasonId) ~= "string" or entry.seasonId == ""
+      or entry.state ~= "PENDING" or not finiteInteger(entry.updatedAt)
+      or seen[entry.proposalId] then return false, "INVALID_AWARD_RESERVATION_DIGEST" end
+    if (entry.awardRef ~= nil and type(entry.awardRef) ~= "string")
+      or (entry.evidenceId ~= nil and type(entry.evidenceId) ~= "string")
+      or (entry.ledgerId ~= nil and (type(entry.ledgerId) ~= "string" or entry.ledgerId == "" or #entry.ledgerId > 64)) then
+      return false, "INVALID_AWARD_RESERVATION_DIGEST"
+    end
+    local player = member(entry.playerMemberKey)
+    local actor = member(entry.actorMemberKey)
+    if not player or not actor or (actor.role ~= "gm" and actor.role ~= "officer") then
+      return false, "INVALID_AWARD_RESERVATION_IDENTITY"
+    end
+    seen[entry.proposalId] = true
+    validated[#validated + 1] = copy(entry)
+  end
+  local validatedReleases = {}
+  local authority = #releases > 0 and Dibs.Governance and Dibs.Governance.GetAuthorityState
+    and Dibs.Governance.GetAuthorityState() or nil
+  local senderIsCoordinator = authority and authority.state == "ACTIVE" and authority.coordinator
+    and authority.coordinator.memberKey == resolved.memberKey
+  for _, entry in ipairs(releases) do
+    if type(entry) ~= "table" or type(entry.proposalId) ~= "string" or entry.proposalId == ""
+      or type(entry.playerMemberKey) ~= "string" or type(entry.actorMemberKey) ~= "string"
+      or not finiteInteger(entry.amount) or tonumber(entry.amount) <= 0
+      or type(entry.seasonId) ~= "string" or entry.seasonId == ""
+      or entry.state ~= "RELEASED" or not finiteInteger(entry.updatedAt)
+      or seen[entry.proposalId]
+      or (entry.awardRef ~= nil and type(entry.awardRef) ~= "string")
+      or (entry.evidenceId ~= nil and type(entry.evidenceId) ~= "string")
+      or (entry.ledgerId ~= nil and (type(entry.ledgerId) ~= "string" or entry.ledgerId == "" or #entry.ledgerId > 64)) then
+      return false, "INVALID_AWARD_RESERVATION_DIGEST"
+    end
+    if not member(entry.playerMemberKey) or not member(entry.actorMemberKey) then
+      return false, "INVALID_AWARD_RESERVATION_IDENTITY"
+    end
+    if resolved.memberKey ~= entry.actorMemberKey and not senderIsCoordinator then
+      return false, "RESERVATION_RELEASE_AUTHORITY_REQUIRED"
+    end
+    local existing = state.awardReservations[entry.proposalId] or state.awardReservationTombstones[entry.proposalId]
+    if existing and (existing.playerMemberKey ~= entry.playerMemberKey
+      or existing.actorMemberKey ~= entry.actorMemberKey or existing.seasonId ~= entry.seasonId
+      or tonumber(existing.amount) ~= tonumber(entry.amount)
+      or (existing.ledgerId or "guild-primary") ~= (entry.ledgerId or "guild-primary")
+      or existing.awardRef ~= entry.awardRef or existing.evidenceId ~= entry.evidenceId) then
+      return false, "RESERVATION_RELEASE_SCOPE_MISMATCH"
+    end
+    seen[entry.proposalId] = true
+    local release = copy(entry)
+    release.localRelease = nil
+    validatedReleases[#validatedReleases + 1] = release
+  end
+  for _, release in ipairs(validatedReleases) do
+    local existing, tombstone = state.awardReservations[release.proposalId], state.awardReservationTombstones[release.proposalId]
+    if not tombstone then
+      state.awardReservationTombstones[release.proposalId] = release
+    elseif tonumber(release.updatedAt) > (tonumber(tombstone.updatedAt) or 0) then
+      release.localRelease = tombstone.localRelease
+      state.awardReservationTombstones[release.proposalId] = release
+    end
+    state.awardReservations[release.proposalId] = nil
+    if existing or not tombstone then bumpAwardReservationGeneration(release.playerMemberKey) end
+  end
+  for _, entry in ipairs(validated) do
+    local tombstone = state.awardReservationTombstones[entry.proposalId]
+    if not tombstone then
+      if reservationHasCanonicalCommit(entry) then
+        Sync.ClearAwardReservation(entry.proposalId)
+      else
+        local existing = state.awardReservations[entry.proposalId]
+        if not existing or tonumber(entry.updatedAt) >= (tonumber(existing.updatedAt) or 0) then
+          local changed = not existing
+            or existing.playerMemberKey ~= entry.playerMemberKey
+            or existing.seasonId ~= entry.seasonId
+            or existing.amount ~= entry.amount
+            or existing.state ~= entry.state
+          state.awardReservations[entry.proposalId] = entry
+          if changed then
+            if existing and existing.playerMemberKey ~= entry.playerMemberKey then
+              bumpAwardReservationGeneration(existing.playerMemberKey)
+            end
+            bumpAwardReservationGeneration(entry.playerMemberKey)
+          end
+        end
+      end
+    end
+  end
+  boundMap(state.awardReservations, MAX_INDEX)
+  boundMap(state.awardReservationTombstones, MAX_INDEX)
+  return true, "AWARD_RESERVATIONS_APPLIED"
+end
+
+local function handleAwardProposalAck(message, sender, channel, resolved, state, peer)
+  if type(message.proposalId) ~= "string" or message.proposalId == "" then return false, "INVALID_PROPOSAL_ACK" end
+  local authority = Dibs.Governance and Dibs.Governance.GetAuthorityState and Dibs.Governance.GetAuthorityState()
+  if not authority or authority.state ~= "ACTIVE" or not authority.coordinator or authority.coordinator.memberKey ~= resolved.memberKey then
+    return false, "CURRENT_COORDINATOR_REQUIRED"
+  end
+  if message.result == "STALE" or message.result == "REJECTED" then
+    local resolvedProposal = Dibs.Governance and Dibs.Governance.ResolveAwardProposal
+      and Dibs.Governance.ResolveAwardProposal(message.proposalId, message.result, message.reasonCode)
+    if not resolvedProposal then return false, "PROPOSAL_TERMINAL_UPDATE_UNAVAILABLE" end
+    return true, "PROPOSAL_" .. message.result
+  end
+  if message.result ~= nil and message.result ~= "RECEIVED" then return false, "INVALID_PROPOSAL_ACK_RESULT" end
+  local acknowledged = false
+  local acknowledgementReason = "PROPOSAL_ACK_UNAVAILABLE"
+  if Dibs.Governance and Dibs.Governance.AckProposalRelay then
+    local acknowledgement = { Dibs.Governance.AckProposalRelay(message.proposalId) }
+    acknowledged, acknowledgementReason = acknowledgement[1], acknowledgement[2]
+  end
+  if not acknowledged then return false, acknowledgementReason or "PROPOSAL_ACK_UNAVAILABLE" end
+  return true, "PROPOSAL_ACK_APPLIED"
+end
+
+local function handleLedgerOperationProposalAck(message, sender, channel, resolved, state, peer)
+  if channel ~= "WHISPER" then return false, "OPERATION_PROPOSAL_WHISPER_REQUIRED" end
+  if not operationTransportEnabled() then return false, "CANONICAL_DISPUTE_OPERATIONS_DISABLED" end
+  local compatible, compatibilityReason = operationProtocolCompatible(message.protocol, message.addonVersion)
+  if not compatible then return false, compatibilityReason end
+  local validResults = { RECEIVED = true, DUPLICATE = true, REJECTED = true, STALE = true, INCOMPATIBLE = true }
+  if type(message.proposalId) ~= "string" or message.proposalId == ""
+    or type(message.contentHash) ~= "string" or message.contentHash == ""
+    or not validResults[message.result] or not finiteInteger(message.ledgerEpoch)
+    or type(message.ledgerId) ~= "string" or message.ledgerId == "" then
+    return false, "INVALID_OPERATION_PROPOSAL_ACK"
+  end
+  local authority = Dibs.Governance and Dibs.Governance.GetAuthorityState
+    and Dibs.Governance.GetAuthorityState()
+  local localMember = localSnapshot()
+  local coordinator = authority and authority.coordinator
+  local verifiedCoordinator = type(coordinator) == "table" and member(coordinator.displayName)
+  if not authority or authority.state ~= "ACTIVE" or not localMember or not coordinator
+    or coordinator.memberKey ~= resolved.memberKey or coordinator.memberKey == localMember.memberKey
+    or not verifiedCoordinator or verifiedCoordinator.memberKey ~= resolved.memberKey
+    or not hasOperationAuthority(resolved) then return false, "CURRENT_COORDINATOR_REQUIRED" end
+  local proposal = Dibs.Governance and Dibs.Governance.GetDisputeOperationProposal
+    and Dibs.Governance.GetDisputeOperationProposal(message.proposalId)
+  if not proposal or proposal.status ~= "PENDING" or type(proposal.operation) ~= "table"
+    or type(proposal.operation.actor) ~= "table"
+    or proposal.operation.actor.memberKey ~= localMember.memberKey then return false, "UNSOLICITED_OPERATION_PROPOSAL_ACK" end
+  if proposal.ledgerEpoch ~= authority.ledgerEpoch or proposal.ledgerEpoch ~= tonumber(message.ledgerEpoch)
+    or not proposal.coordinator or proposal.coordinator.memberKey ~= coordinator.memberKey
+    or proposal.operation.ledgerId ~= message.ledgerId then return false, "STALE_OPERATION_PROPOSAL_ACK" end
+  local acknowledged, acknowledgementReason = false, "PROPOSAL_ACK_UNAVAILABLE"
+  if Dibs.Governance.RecordDisputeOperationProposalRelayAck then
+    acknowledged, acknowledgementReason = Dibs.Governance.RecordDisputeOperationProposalRelayAck(
+      message.proposalId, message.result, message.contentHash)
+  end
+  if acknowledged ~= true then return false, acknowledgementReason or "PROPOSAL_ACK_UNAVAILABLE" end
+  return true, "OPERATION_PROPOSAL_ACK_APPLIED"
+end
+
+local function handleVaultDigest(message, sender, channel, resolved, state, peer)
+  local entries = message.records or message.entries
+  if type(entries) ~= "table" or #entries > MAX_INDEX then return false, "INVALID_VAULT_DIGEST" end
+  local needed = {}
+  for _, entry in ipairs(entries) do
+    if type(entry) ~= "table" or type(entry.acquisitionId) ~= "string"
+      or not finiteInteger(entry.revision) or type(entry.contentHash) ~= "string" then
+      return false, "INVALID_VAULT_DIGEST"
+    end
+    local current = Dibs.PreDibs.GetVaultAcquisition and Dibs.PreDibs.GetVaultAcquisition(entry.acquisitionId)
+    local currentRevision = current and (tonumber(current.revision) or 1) or 0
+    if tonumber(entry.revision) > currentRevision then
+      needed[#needed + 1] = { acquisitionId = entry.acquisitionId, revision = entry.revision, contentHash = entry.contentHash }
+      rememberVaultRequests({ needed[#needed] }, resolved.displayName)
+    elseif tonumber(entry.revision) == currentRevision and current and vaultHash(current) ~= entry.contentHash then
+      return false, "CONFLICT"
+    else
+      clearVaultRequest(entry.acquisitionId)
+    end
+  end
+  if #needed > 0 then
+    Sync.MarkSyncBehind("VAULT_DETAIL_MISSING")
+    Sync.Send(Sync.BuildVaultFetch(needed), "WHISPER", resolved.displayName)
+    return true, "VAULT_DETAIL_REQUESTED"
+  end
+  return true, "VAULT_DIGEST_CURRENT"
+end
+
+local function handleVaultFetch(message, sender, channel, resolved, state, peer)
+  if type(message.requests) ~= "table" or #message.requests > 32 then return false, "INVALID_VAULT_FETCH" end
+  for _, request in ipairs(message.requests) do
+    if type(request) ~= "table" or type(request.acquisitionId) ~= "string" or not finiteInteger(request.revision)
+      or type(request.contentHash) ~= "string" then return false, "INVALID_VAULT_FETCH" end
+    local record = Dibs.PreDibs.GetVaultAcquisition and Dibs.PreDibs.GetVaultAcquisition(request.acquisitionId)
+    if record and (isAdmin(resolved.displayName) or member(record.playerName) and member(record.playerName).memberKey == resolved.memberKey) then
+      Sync.SendDetail("VAULT_DETAIL", record.acquisitionId, tonumber(record.revision) or 1, vaultHash(record), record, resolved.displayName)
+    end
+  end
+  return true, "VAULT_DETAIL_SENT"
+end
+
+local function handleVaultDetail(message, sender, channel, resolved, state, peer)
+  local payload = message.acquisition or message.payload
+  if type(payload) ~= "table" or type(message.acquisitionId) ~= "string"
+    or payload.acquisitionId ~= message.acquisitionId or not finiteInteger(message.revision)
+    or tonumber(payload.revision) ~= tonumber(message.revision) or type(message.contentHash) ~= "string" then
+    return false, "INVALID_VAULT_DETAIL"
+  end
+  return applyVaultDetail(payload, { entityId = message.acquisitionId, revision = message.revision, contentHash = message.contentHash }, resolved)
+end
+
+local function handleVaultAck(message, sender, channel, resolved, state, peer)
+  if type(message.acquisitionId) ~= "string" or not finiteInteger(message.revision)
+    or type(message.result or message.outcome) ~= "string" then
+    return false, "INVALID_VAULT_ACK"
+  end
+  return true, "VAULT_ACK_ACCEPTED"
+end
+
+local function handleLedgerDigest(message, sender, channel, resolved, state, peer)
+  if not (Dibs.Governance and Dibs.Governance.IsV2Enforced and Dibs.Governance.IsV2Enforced()) then
+    if message.revision and tonumber(message.revision) > 0 then Sync.MarkSyncBehind("LEDGER_ENFORCEMENT_MISSING") end
+    return true, "LEDGER_DIGEST_ONLY"
+  end
+  if not finiteInteger(message.ledgerEpoch) or not finiteInteger(message.lastSeq) or type(message.rootHash) ~= "string"
+    or message.contentHash ~= message.rootHash then return false, "INVALID_LEDGER_DIGEST" end
+  local ledgerId = message.ledgerId
+  if ledgerId == nil then ledgerId = "guild-primary" end
+  if not isApprovedLedger(ledgerId) then return false, "LEDGER_NOT_APPROVED" end
+  local authority = Dibs.Governance and Dibs.Governance.GetAuthorityState and Dibs.Governance.GetAuthorityState()
+  if not authority or authority.state ~= "ACTIVE" or not authority.coordinator then return false, "AUTHORITY_UNAVAILABLE" end
+  local localState = Dibs.Ledger and Dibs.Ledger.GetCanonicalState and Dibs.Ledger.GetCanonicalState(ledgerId) or {}
+  if not localState then return false, "LEDGER_NOT_APPROVED" end
+  if tonumber(message.ledgerEpoch) ~= tonumber(localState.epoch) then return false, "STALE_EPOCH" end
+  if authority.coordinator.memberKey ~= resolved.memberKey then return true, "LEDGER_STATUS_ONLY" end
+  local localLast = tonumber(localState.nextSeq or 1) - 1
+  if tonumber(message.lastSeq) > localLast then
+    local state = ensure()
+    local target = { ledgerId = ledgerId, epoch = message.ledgerEpoch, lastSeq = message.lastSeq, rootHash = message.rootHash, source = resolved.displayName }
+    ledgerSyncState(state, ledgerId).target = target
+    if ledgerId == "guild-primary" then state.ledgerTarget = target end
+    Sync.MarkSyncBehind("LEDGER_GAP")
+    requestLedgerBatch(resolved.displayName, state, target, localLast)
+    return true, "LEDGER_DETAIL_REQUESTED"
+  end
+  if tonumber(message.lastSeq) == localLast and message.rootHash ~= localState.rootHash then
+    Sync.MarkSyncBehind("CANONICAL_ROOT_CONFLICT")
+    return false, "CANONICAL_ROOT_CONFLICT"
+  end
+  return true, "LEDGER_CURRENT"
+end
+
+local function handleLedgerDelete(message, sender, channel, resolved, state, peer)
+  if resolved.role ~= "gm" then return false, "GUILD_MASTER_REQUIRED" end
+  if type(message.ledgerId) ~= "string" or message.ledgerId == ""
+    or type(message.deletedBy) ~= "string" or not finiteInteger(message.timestamp) then
+    return false, "INVALID_LEDGER_DELETE"
+  end
+  if message.name ~= nil and (type(message.name) ~= "string" or message.name == "" or #message.name > 50) then
+    return false, "INVALID_LEDGER_DELETE"
+  end
+  if message.deletedBy ~= resolved.displayName then return false, "SENDER_IDENTITY_MISMATCH" end
+  if not (Dibs.Governance and type(Dibs.Governance.RecordLedgerDeletion) == "function") then
+    return false, "AUDIT_UNAVAILABLE"
+  end
+  local recorded, recordReason = Dibs.Governance.RecordLedgerDeletion(
+    resolved.displayName, message.ledgerId, message.name)
+  if not recorded then return false, recordReason or "AUDIT_RECORD_FAILED" end
+  local result = Dibs.MultiLedger and Dibs.MultiLedger.ApplyLedgerDeletion
+    and Dibs.MultiLedger.ApplyLedgerDeletion(resolved.displayName, message.ledgerId, {
+      timestamp = message.timestamp, deletedBy = message.deletedBy, name = message.name, verifiedTombstone = true,
+    })
+  if not result or not result.ok then return false, result and result.reasonCode or "LEDGER_DELETE_FAILED" end
+  return true, "LEDGER_DELETED"
+end
+
+local function handleGovernanceDigest(message, sender, channel, resolved, state, peer)
+  if not finiteInteger(message.revision) or type(message.contentHash) ~= "string" then return false, "INVALID_GOVERNANCE_DIGEST" end
+  if resolved.role ~= "gm" then return receiveRelayDigest("GOVERNANCE", message, resolved, "INVALID_GOVERNANCE_DIGEST") end
+  rememberTrustedDigest("GOVERNANCE", message.revision, message.contentHash, resolved)
+  if type(message.baselineHash) == "string" and message.baselineHash ~= "" then
+    rememberTrustedDigest("LEGACY_BASELINE", 1, message.baselineHash, resolved)
+  end
+  local current = Dibs.Governance and Dibs.Governance.GetState and Dibs.Governance.GetState() or { revision = 0, hash = "GENESIS" }
+  if tonumber(message.revision) > (tonumber(current.revision) or 0) then
+    ensure().governanceTarget = { revision = message.revision, contentHash = message.contentHash, parentHash = message.parentHash, source = resolved.displayName }
+    Sync.MarkSyncBehind("GOVERNANCE_PARENT_MISSING")
+    sendDetailFetch({ { entityType = "GOVERNANCE", entityId = tostring(message.revision), revision = message.revision, contentHash = message.contentHash, parentHash = message.parentHash } }, resolved.displayName)
+    return true, "GOVERNANCE_DETAIL_REQUESTED"
+  end
+  if tonumber(message.revision) == (tonumber(current.revision) or 0) and message.contentHash ~= current.hash then
+    Sync.MarkSyncBehind("GOVERNANCE_CONFLICT")
+    return false, "GOVERNANCE_CONFLICT"
+  end
+  local governanceTarget = ensure().governanceTarget
+  if not governanceTarget or (tonumber(current.revision) or 0) >= (tonumber(governanceTarget.revision) or 0) then
+    ensure().governanceTarget = nil
+    clearSyncBehindReasons("GOVERNANCE_PARENT_MISSING")
+  end
+  local baseline = Dibs.HistoricalBaseline and Dibs.HistoricalBaseline.GetBaseline and Dibs.HistoricalBaseline.GetBaseline() or {}
+  if message.baselineHash and baseline.legacyBaselineHash ~= message.baselineHash then
+    sendDetailFetch({ {
+      entityType = "LEGACY_BASELINE", entityId = message.baselineHash, revision = 1, contentHash = message.baselineHash,
+    } }, resolved.displayName)
+    return true, "LEGACY_BASELINE_REQUESTED"
+  end
+  return true, "GOVERNANCE_CURRENT"
+end
+
+local function handleOperationalPolicyDigest(message, sender, channel, resolved, state, peer)
+  if not finiteInteger(message.revision) or type(message.contentHash) ~= "string" then return false, "INVALID_POLICY_DIGEST" end
+  local writerAllowed = false
+  local writerReason = "POLICY_WRITER_REQUIRED"
+  if Dibs.OperationalPolicy and Dibs.OperationalPolicy.CanWrite then
+    local authorization = { Dibs.OperationalPolicy.CanWrite(resolved.displayName) }
+    writerAllowed, writerReason = authorization[1], authorization[2]
+  end
+  if not writerAllowed then return receiveRelayDigest("OPERATIONAL_POLICY", message, resolved, writerReason or "POLICY_WRITER_REQUIRED") end
+  rememberTrustedDigest("OPERATIONAL_POLICY", message.revision, message.contentHash, resolved)
+  local current = Dibs.OperationalPolicy and Dibs.OperationalPolicy.GetState and Dibs.OperationalPolicy.GetState() or { policyRevision = 0, hash = "GENESIS" }
+  if tonumber(message.revision) > (tonumber(current.policyRevision) or 0) then
+    local target = rememberChainTarget("policyTarget", message.revision, message.contentHash, resolved.displayName, "POLICY_CONFLICT")
+    if not target then return false, "POLICY_CONFLICT" end
+    Sync.MarkSyncBehind("POLICY_CHAIN_MISSING")
+    requestNextRevision("OPERATIONAL_POLICY", target, current.policyRevision)
+    return true, "POLICY_DETAIL_REQUESTED"
+  end
+  if tonumber(message.revision) == (tonumber(current.policyRevision) or 0) and message.contentHash ~= current.hash then
+    Sync.MarkSyncBehind("POLICY_CONFLICT")
+    return false, "POLICY_CONFLICT"
+  end
+  return true, "POLICY_CURRENT"
+end
+
+local function handleLedgerCatalogDigest(message, sender, channel, resolved, state, peer)
+  if resolved.role ~= "gm" then return false, "GUILD_MASTER_REQUIRED" end
+  if type(message.ledgers) ~= "table" then return false, "INVALID_LEDGER_CATALOG" end
+  for id, remoteLedger in pairs(message.ledgers) do
+    if type(id) ~= "string" or type(remoteLedger) ~= "table" or remoteLedger.id ~= id
+      or remoteLedger.status ~= "APPROVED" or type(remoteLedger.name) ~= "string"
+      or not finiteInteger(remoteLedger.approvedAt) or type(remoteLedger.approvedBy) ~= "string"
+      or not finiteInteger(remoteLedger.epoch) or not finiteInteger(remoteLedger.revision)
+      or type(remoteLedger.rootHash) ~= "string" then
+      return false, "INVALID_LEDGER_CATALOG"
+    end
+  end
+  local db = Dibs.GetDB and Dibs.GetDB()
+  if not db then return false, "DB_UNAVAILABLE" end
+  db.ledgers = db.ledgers or {}
+  db.ledgerDeletionTombstones = db.ledgerDeletionTombstones or {}
+  for id, remoteLedger in pairs(message.ledgers) do
+    if not db.ledgerDeletionTombstones[id]
+      and type(remoteLedger) == "table" and remoteLedger.status == "APPROVED" then
+      local approvalApplied, approvalReason = Dibs.Governance and Dibs.Governance.ApplyLedgerApproval
+        and Dibs.Governance.ApplyLedgerApproval(resolved.displayName, remoteLedger)
+      if not approvalApplied then return false, approvalReason or "LEDGER_APPROVAL_FAILED" end
+      if id ~= "guild-primary" then
+        local approved, approvalReason = Dibs.Governance.ApplyLedgerApproval
+          and Dibs.Governance.ApplyLedgerApproval(resolved.displayName, remoteLedger)
+        if not approved then return false, approvalReason or "LEDGER_APPROVAL_FAILED" end
+      end
+      if not db.ledgers[id] then
+        db.ledgers[id] = {
+          id = id,
+          name = remoteLedger.name or id,
+          status = "APPROVED",
+          createdAt = remoteLedger.createdAt or time(),
+          createdBy = remoteLedger.createdBy or "REMOTE",
+          approvedAt = remoteLedger.approvedAt or time(),
+          approvedBy = remoteLedger.approvedBy or resolved.displayName,
+          isDefault = id == "guild-primary",
+          transactions = {},
+          playerStates = {},
+          awardTransactions = {},
+          evidenceTransactions = {},
+          canonical = { schema = 1, epoch = remoteLedger.epoch, nextSeq = 1, rootHash = remoteLedger.rootHash, commits = {}, transactionIndex = {}, positions = {} },
+        }
+      elseif db.ledgers[id].status == "PROPOSED" then
+        db.ledgers[id].status = "APPROVED"
+        db.ledgers[id].approvedAt = remoteLedger.approvedAt or time()
+        db.ledgers[id].approvedBy = remoteLedger.approvedBy or resolved.displayName
+      end
+    end
+  end
+  return true, "LEDGER_CATALOG_SYNCED"
+end
+
+local function handleSeasonCatalogDigest(message, sender, channel, resolved, state, peer)
+  if not finiteInteger(message.revision) or type(message.contentHash) ~= "string" then return false, "INVALID_SEASON_CATALOG_DIGEST" end
+  local writerAllowed = false
+  local writerReason = "POLICY_WRITER_REQUIRED"
+  if Dibs.OperationalPolicy and Dibs.OperationalPolicy.CanWrite then
+    writerAllowed, writerReason = Dibs.OperationalPolicy.CanWrite(resolved.displayName)
+  end
+  if not writerAllowed then return receiveRelayDigest("SEASON_CATALOG", message, resolved, writerReason or "POLICY_WRITER_REQUIRED") end
+  rememberTrustedDigest("SEASON_CATALOG", message.revision, message.contentHash, resolved)
+  local current = Dibs.Seasons and Dibs.Seasons.GetCatalogState and Dibs.Seasons.GetCatalogState() or { catalogRevision = 0, hash = "GENESIS" }
+  if tonumber(message.revision) > (tonumber(current.catalogRevision) or 0) then
+    local target = rememberChainTarget("seasonCatalogTarget", message.revision, message.contentHash, resolved.displayName, "SEASON_CATALOG_CONFLICT")
+    if not target then return false, "SEASON_CATALOG_CONFLICT" end
+    Sync.MarkSyncBehind("SEASON_CATALOG_PARENT_MISSING")
+    requestNextRevision("SEASON_CATALOG", target, current.catalogRevision)
+    return true, "SEASON_CATALOG_DETAIL_REQUESTED"
+  end
+  if tonumber(message.revision) == (tonumber(current.catalogRevision) or 0) and message.contentHash ~= current.hash then
+    Sync.MarkSyncBehind("SEASON_CATALOG_CONFLICT")
+    return false, "SEASON_CATALOG_CONFLICT"
+  end
+  return true, "SEASON_CATALOG_CURRENT"
+end
+
+local function handleSeasonActivationDigest(message, sender, channel, resolved, state, peer)
+  local allowed, activationReason = Sync._activationTransport.peerAllowed(message, resolved)
+  if not allowed then return false, activationReason end
+  if type(message.entityId) ~= "string" or #message.entityId < 1 or #message.entityId > 96
+    or type(message.revision) ~= "number" or not finiteInteger(message.revision)
+    or message.revision < 1 or message.revision == math.huge
+    or type(message.contentHash) ~= "string" or #message.contentHash < 1 or #message.contentHash > 128 then
+    return false, "INVALID_SEASON_ACTIVATION_DIGEST"
+  end
+  local roster = Dibs.SeasonalRoster
+  if not roster or not roster.GetActivationManifest then return false, "ROSTER_UNAVAILABLE" end
+  local current = roster.GetActivationManifest(message.entityId)
+  if current and current.revision >= message.revision then
+    if current.revision == message.revision and current.contentHash ~= message.contentHash then
+      return false, "SEASON_ACTIVATION_CONFLICT"
+    end
+    return true, "SEASON_ACTIVATION_CURRENT"
+  end
+  local target, targetReason = Sync._activationTransport.rememberTarget(message.entityId, message.revision,
+    message.contentHash, resolved.displayName)
+  if not target then return false, targetReason end
+  Sync.RetrySeasonActivations()
+  return true, "SEASON_ACTIVATION_DETAIL_REQUESTED"
+end
+
+local function handleSeasonalRosterDigest(message, sender, channel, resolved, state, peer)
+  local enrollmentEntity = Dibs.SeasonalRoster and Dibs.SeasonalRoster.IsEnrollmentEntity
+    and Dibs.SeasonalRoster.IsEnrollmentEntity(message.entityId)
+  if not finiteInteger(message.revision) or message.revision < 1 or type(message.entityId) ~= "string"
+    or #message.entityId < 1 or #message.entityId > (enrollmentEntity and 194 or 96) or type(message.contentHash) ~= "string"
+    or #message.contentHash > 128
+    or not message.protocol or not message.protocol.capabilities
+    or message.protocol.capabilities.seasonalRoster ~= true then return false, "INVALID_SEASONAL_ROSTER_DIGEST" end
+  if not enrollmentEntity and resolved.role ~= "gm" and resolved.role ~= "officer" then return false, "GUILD_ADMIN_REQUIRED" end
+  local enabled = Dibs.FeatureRegistry and Dibs.FeatureRegistry.RequireEnabled
+    and Dibs.FeatureRegistry.RequireEnabled("seasonalRoster", { silent = true })
+  if enabled ~= true then return false, "MODULE_DISABLED" end
+  local roster = Dibs.SeasonalRoster
+  local stateReader = enrollmentEntity and roster and roster.GetSyncEntityState or roster and roster.GetCurrentRevision
+  local currentRevision, currentReason, currentHash = stateReader and stateReader(message.entityId)
+  if currentRevision == nil then return false, currentReason or "ROSTER_UNAVAILABLE" end
+  if message.revision > currentRevision then
+    local state = ensure()
+    state.seasonalRosterTargets = state.seasonalRosterTargets or {}
+    local target = state.seasonalRosterTargets[message.entityId]
+    if target and tonumber(target.revision) > message.revision then return true, "SEASONAL_ROSTER_OLDER_DIGEST" end
+    if target and target.contentHash and target.revision == message.revision and target.contentHash ~= message.contentHash then
+      Sync.MarkSyncBehind("SEASONAL_ROSTER_CONFLICT")
+      return false, "SEASONAL_ROSTER_CONFLICT"
+    end
+    state.seasonalRosterTargets[message.entityId] = { revision = message.revision,
+      contentHash = message.contentHash, source = resolved.displayName }
+    Sync.MarkSyncBehind("SEASONAL_ROSTER_PARENT_MISSING")
+    local requested, requestReason = sendDetailFetch({ { entityType = "SEASONAL_ROSTER",
+      entityId = message.entityId, revision = currentRevision + 1 } }, resolved.displayName)
+    if not requested then return false, requestReason end
+    return true, "SEASONAL_ROSTER_DETAIL_REQUESTED"
+  end
+  if message.revision == currentRevision and message.contentHash ~= currentHash then
+    Sync.MarkSyncBehind("SEASONAL_ROSTER_CONFLICT")
+    return false, "SEASONAL_ROSTER_CONFLICT"
+  end
+  return true, "SEASONAL_ROSTER_CURRENT"
+end
+
+local function handleAuthorityDigest(message, sender, channel, resolved, state, peer)
+  if not isAdmin(resolved.displayName) or type(message.contentHash) ~= "string" then return false, "INVALID_AUTHORITY_DIGEST" end
+  local localSignal = Dibs.Governance and Dibs.Governance.BuildAuthoritySignal and Dibs.Governance.BuildAuthoritySignal()
+  if not localSignal or localSignal.contentHash ~= message.contentHash then
+    ensure().authorityTarget = { entityId = message.entityId, contentHash = message.contentHash, source = resolved.displayName }
+    Sync.MarkSyncBehind("AUTHORITY_DETAIL_MISSING")
+    sendDetailFetch({ { entityType = "AUTHORITY_SIGNAL", entityId = message.entityId, revision = 1, contentHash = message.contentHash } }, resolved.displayName)
+    return true, "AUTHORITY_DETAIL_REQUESTED"
+  end
+  local authorityTarget = ensure().authorityTarget
+  if not authorityTarget or authorityTarget.contentHash == message.contentHash then
+    ensure().authorityTarget = nil
+    clearSyncBehindReasons("AUTHORITY_DETAIL_MISSING")
+  end
+  return true, "AUTHORITY_CURRENT"
+end
+
+local function handleGenericDigest(message, sender, channel, resolved, state, peer)
+  if message.entityType ~= "PREDIB_INDEX" or type(message.index) ~= "table" or #message.index > MAX_INDEX
+    or type(message.contentHash) ~= "string" or hash(message.index) ~= message.contentHash then return false, "INVALID_DIGEST" end
+  local ledgerId = message.ledgerId or "guild-primary"
+  if not isApprovedLedger(ledgerId) then return false, "LEDGER_NOT_APPROVED" end
+  local needed = {}
+  local localMember = localSnapshot()
+  local senderIsAdmin = resolved.role == "gm" or resolved.role == "officer"
+  local adminExchange = (resolved.role == "gm" or resolved.role == "officer")
+    and (localRole() == "gm" or localRole() == "officer")
+  for _, entry in ipairs(message.index) do
+    if type(entry) ~= "table" or type(entry.requestId) ~= "string" or not finiteInteger(entry.revision)
+      or type(entry.contentHash) ~= "string" or (entry.ledgerId ~= nil and entry.ledgerId ~= ledgerId)
+      or (ledgerId ~= "guild-primary" and entry.ledgerId ~= ledgerId) then return false, "INVALID_DIGEST" end
+  end
+  local requestsById = Dibs.PreDibs and Dibs.PreDibs.GetHistoryLookup
+    and Dibs.PreDibs.GetHistoryLookup(ledgerId) or nil
+  if type(requestsById) ~= "table" then
+    requestsById = {}
+    for _, request in ipairs(Dibs.PreDibs and Dibs.PreDibs.GetHistory
+      and Dibs.PreDibs.GetHistory(ledgerId) or {}) do
+      if type(request) == "table" and type(request.requestId) == "string"
+        and requestsById[request.requestId] == nil then
+        requestsById[request.requestId] = request
+      end
+    end
+  end
+  for _, entry in ipairs(message.index) do
+    local current = requestsById[entry.requestId]
+    local currentRevision = current and (tonumber(current.revision) or 1) or 0
+    if tonumber(entry.revision) > currentRevision then
+      -- Only fetch details this sender will serve and this client will accept
+      -- (owner, officer-to-officer relay, or restoring the recipient's own
+      -- request from an Officer); otherwise the client would stay
+      -- behind forever waiting for a detail that is never sent. Entries without
+      -- an owner name keep the previous fetch behavior.
+      local owner = type(entry.playerName) == "string" and member(entry.playerName) or nil
+      local ownerRecovery = owner and localMember and owner.memberKey == localMember.memberKey and senderIsAdmin
+      if entry.playerName == nil or (owner and (owner.memberKey == resolved.memberKey or adminExchange or ownerRecovery)) then
+        needed[#needed + 1] = { entityType = "PREDIB_REQUEST", entityId = entry.requestId,
+          ledgerId = ledgerId, revision = entry.revision, contentHash = entry.contentHash }
+        rememberPredibRequest(needed[#needed], resolved.displayName)
+      end
+    end
+    if tonumber(entry.revision) == currentRevision and current and requestHash(current) ~= entry.contentHash then return false, "REQUEST_CONFLICT" end
+  end
+  if #needed > 0 then Sync.MarkSyncBehind("MISSING_DETAIL"); sendPredibFetches(needed, resolved.displayName) end
+  return true, #needed > 0 and "DETAIL_REQUESTED" or "DIGEST_CURRENT"
+end
+
+local function handleDetailFetch(message, sender, channel, resolved, state, peer)
+  if type(message.requests) ~= "table" or #message.requests > 32 then return false, "INVALID_FETCH" end
+  for _, requested in ipairs(message.requests) do
+    if requested.entityType == "PREDIB_REQUEST" and type(requested.entityId) == "string" then
+      local ledgerId = requested.ledgerId
+      if ledgerId == nil then ledgerId = "guild-primary" end
+      if not isApprovedLedger(ledgerId) then return false, "LEDGER_NOT_APPROVED" end
+      local request = localRequest(requested.entityId, ledgerId)
+      local owner = request and member(request.playerName)
+      local localMember = localSnapshot()
+      local ownerIsLocal = owner and localMember and owner.memberKey == localMember.memberKey
+      local recipientIsOwner = owner and owner.memberKey == resolved.memberKey
+      local localIsAdmin = localRole() == "gm" or localRole() == "officer"
+      local officerRelay = (localRole() == "gm" or localRole() == "officer")
+        and (resolved.role == "gm" or resolved.role == "officer")
+      if request and owner and (ownerIsLocal or officerRelay or (localIsAdmin and recipientIsOwner)) then
+        requestDetail(resolved.displayName, requested.entityId, ledgerId, recipientIsOwner and not isAdmin(resolved.displayName))
+      end
+    elseif requested.entityType == "GOVERNANCE" then
+      local governanceState = Dibs.Governance and Dibs.Governance.GetState and Dibs.Governance.GetState()
+      local record = governanceState and governanceState.records and governanceState.records[tostring(requested.revision)]
+      if record and tonumber(record.governanceRevision) == tonumber(requested.revision)
+        and (not requested.contentHash or requested.contentHash == record.contentHash) then
+        local baseline = Dibs.HistoricalBaseline and Dibs.HistoricalBaseline.GetBaseline and Dibs.HistoricalBaseline.GetBaseline()
+        if baseline and baseline.legacyBaselineHash then
+          Sync.SendDetail("LEGACY_BASELINE", baseline.legacyBaselineHash, 1, baseline.legacyBaselineHash, baseline, resolved.displayName)
+        end
+        local current = Dibs.Governance.GetState()
+        local firstRevision = math.max(1, tonumber(requested.parentRevision) and tonumber(requested.parentRevision) + 1 or 1)
+        for revision = firstRevision, tonumber(requested.revision) do
+          local nextRecord = current.records and current.records[tostring(revision)]
+          if not nextRecord then break end
+          Sync.SendDetail("GOVERNANCE", tostring(nextRecord.governanceRevision), nextRecord.governanceRevision, nextRecord.contentHash, nextRecord, resolved.displayName)
+        end
+      end
+    elseif requested.entityType == "LEGACY_BASELINE" then
+      local baseline = Dibs.HistoricalBaseline and Dibs.HistoricalBaseline.GetBaseline and Dibs.HistoricalBaseline.GetBaseline()
+      if baseline and baseline.legacyBaselineHash and (not requested.contentHash or requested.contentHash == baseline.legacyBaselineHash) then
+        Sync.SendDetail("LEGACY_BASELINE", baseline.legacyBaselineHash, 1, baseline.legacyBaselineHash, baseline, resolved.displayName)
+      end
+    elseif requested.entityType == "OPERATIONAL_POLICY" and Dibs.OperationalPolicy then
+      local record = Dibs.OperationalPolicy.GetRecord and Dibs.OperationalPolicy.GetRecord(requested.revision)
+      if record and tonumber(record.policyRevision) == tonumber(requested.revision)
+        and (not requested.contentHash or requested.contentHash == record.contentHash) then
+        Sync.SendDetail("OPERATIONAL_POLICY", tostring(record.policyRevision), record.policyRevision, record.contentHash, record, resolved.displayName)
+      end
+    elseif requested.entityType == "SEASON_CATALOG" and Dibs.Seasons then
+      local record = Dibs.Seasons.GetCatalogRecord and Dibs.Seasons.GetCatalogRecord(requested.revision)
+      if record and tonumber(record.catalogRevision) == tonumber(requested.revision)
+        and (not requested.contentHash or requested.contentHash == record.contentHash) then
+        Sync.SendDetail("SEASON_CATALOG", tostring(record.catalogRevision), record.catalogRevision, record.contentHash, record, resolved.displayName)
+      end
+    elseif requested.entityType == "SEASON_IDENTITY" and Dibs.SeasonalRoster then
+      local roster = Dibs.SeasonalRoster
+      local payload = roster.GetActivationIdentitySyncPayload and roster.GetActivationIdentitySyncPayload(requested.entityId)
+      if payload and tonumber(payload.revision) == tonumber(requested.revision)
+        and (not requested.contentHash or requested.contentHash == payload.contentHash)
+        and (message.protocol and message.protocol.capabilities or {}).seasonalActivationManifest == true then
+        Sync.SendDetail("SEASON_IDENTITY", requested.entityId, payload.revision,
+          payload.contentHash, payload, resolved.displayName)
+      end
+    elseif requested.entityType == "SEASON_ACTIVATION" and Dibs.SeasonalRoster then
+      local roster = Dibs.SeasonalRoster
+      local payload = roster.GetActivationSyncPayload and roster.GetActivationSyncPayload(requested.entityId)
+      if payload and tonumber(payload.revision) == tonumber(requested.revision)
+        and (not requested.contentHash or requested.contentHash == payload.contentHash)
+        and (message.protocol and message.protocol.capabilities or {}).seasonalActivationManifest == true then
+        Sync.SendDetail("SEASON_ACTIVATION", requested.entityId, payload.revision,
+          payload.contentHash, payload, resolved.displayName)
+      end
+    elseif requested.entityType == "SEASONAL_ROSTER" and Dibs.SeasonalRoster then
+      local role = localRole()
+      local enabled = Dibs.FeatureRegistry and Dibs.FeatureRegistry.RequireEnabled
+        and Dibs.FeatureRegistry.RequireEnabled("seasonalRoster", { silent = true })
+      local enrollmentEntity = Dibs.SeasonalRoster.IsEnrollmentEntity
+        and Dibs.SeasonalRoster.IsEnrollmentEntity(requested.entityId)
+      local localMember = localSnapshot()
+      local record = enabled == true and enrollmentEntity and Dibs.SeasonalRoster.GetSyncEntityRevision
+        and Dibs.SeasonalRoster.GetSyncEntityRevision(requested.entityId, requested.revision)
+        or enabled == true and not enrollmentEntity and (role == "gm" or role == "officer")
+          and Dibs.SeasonalRoster.GetSyncRevision(requested.entityId, requested.revision)
+      local mayServe = record and (not enrollmentEntity or record.ownerCharacterKey == (localMember or {}).memberKey
+        or role == "gm" or role == "officer")
+      local snapshotRevision = record and record.action == "SEASON_ALLOCATION_PUBLISHED"
+      local snapshotPeerSupported = not snapshotRevision or message.protocol and message.protocol.capabilities
+        and message.protocol.capabilities.seasonalAllocationSnapshot == true
+      local timingPeerSupported = not record or record.action ~= "SEASON_TIMING_UPDATED"
+        or message.protocol and message.protocol.capabilities
+          and message.protocol.capabilities.seasonalTimingUpdate == true
+      if enabled == true and mayServe
+        and snapshotPeerSupported
+        and timingPeerSupported
+        and message.protocol and message.protocol.capabilities
+        and message.protocol.capabilities.seasonalRoster == true then
+        if record and (not requested.contentHash or requested.contentHash == record.contentHash) then
+          Sync.SendDetail("SEASONAL_ROSTER", requested.entityId, record.revision, record.contentHash, record, resolved.displayName)
+        end
+      end
+    elseif requested.entityType == "AUTHORITY_SIGNAL" and Dibs.Governance and Dibs.Governance.BuildAuthoritySignal then
+      local signal = Dibs.Governance.BuildAuthoritySignal()
+      if signal and signal.state ~= "LEGACY_LOCAL" and (localRole() == "gm" or (signal.coordinator and signal.coordinator.memberKey == (localSnapshot() or {}).memberKey)) then
+        Sync.SendAuthoritySignal(resolved.displayName)
+      end
+    elseif requested.entityType == "AWARD_COMMIT" and Dibs.Ledger and Dibs.Ledger.GetCanonicalCommit then
+      local epoch, sequence = tostring(requested.entityId or ""):match("^(%d+):(%d+)$")
+      local ledgerId = requested.ledgerId or "guild-primary"
+      local commit = isApprovedLedger(ledgerId) and epoch and sequence
+        and Dibs.Ledger.GetCanonicalCommit(tonumber(epoch), tonumber(sequence), ledgerId)
+      local authority = Dibs.Governance and Dibs.Governance.GetAuthorityState and Dibs.Governance.GetAuthorityState()
+      local localMember = localSnapshot()
+      if commit and authority and authority.state == "ACTIVE" and localMember and authority.coordinator
+        and authority.coordinator.memberKey == localMember.memberKey then
+        if commit.recordClass == "LEDGER_OPERATION_COMMIT" then
+          if (message.protocol and message.protocol.capabilities or {}).ledgerOperationCommit == true then
+            Sync.SendDisputeOperationCommit(commit, resolved.displayName)
+          end
+        else
+          Sync.SendAwardCommit(commit, resolved.displayName)
+        end
+      end
+    end
+  end
+  return true, "DETAIL_SENT"
+end
+
+local function handleTransferBegin(message, sender, channel, resolved, state, peer)
+  if type(message.transferId) ~= "string" or #message.transferId > 128 or type(message.entityType) ~= "string" or type(message.entityId) ~= "string" or not finiteInteger(message.revision) or not finiteInteger(message.chunkCount) or message.chunkCount < 1 or message.chunkCount > MAX_CHUNKS or type(message.contentHash) ~= "string" or type(message.payloadHash) ~= "string" then return false, "INVALID_TRANSFER_BEGIN" end
+  if message.entityType ~= "SEASON_CALENDAR_OPERATION" and message.entityType ~= "SEASON_POLICY_DRAFT" and message.entityType ~= "PREDIB_REQUEST" and message.entityType ~= "VAULT_DETAIL" and message.entityType ~= "GOVERNANCE" and message.entityType ~= "OPERATIONAL_POLICY" and message.entityType ~= "LEGACY_BASELINE" and message.entityType ~= "LEGACY_RECOVERY_PACKAGE" and message.entityType ~= "AUTHORITY_SIGNAL" and message.entityType ~= "AUTHORITY_ORPHAN" and message.entityType ~= "AWARD_COMMIT" and message.entityType ~= "LEDGER_OPERATION_COMMIT" and message.entityType ~= "AWARD_PROPOSAL" and message.entityType ~= "LEDGER_OPERATION_PROPOSAL" and message.entityType ~= "SEASON_CATALOG" and message.entityType ~= "SEASONAL_ROSTER" and message.entityType ~= "SEASON_ACTIVATION" and message.entityType ~= "SEASON_IDENTITY" and message.entityType ~= "REQUEST_MESSAGE" then return false, "UNSUPPORTED_ENTITY" end
+  if message.entityType == "SEASON_POLICY_DRAFT" then
+    if channel ~= "OFFICER" then return false, "INVALID_SYNC_CHANNEL" end
+    if resolved.role ~= "gm" and resolved.role ~= "officer" then return false, "GUILD_ADMIN_REQUIRED" end
+    if localRole() ~= "gm" and localRole() ~= "officer" then return false, "GUILD_ADMIN_REQUIRED" end
+    local enabled = Dibs.FeatureRegistry and Dibs.FeatureRegistry.RequireEnabled
+      and Dibs.FeatureRegistry.RequireEnabled("seasonalRoster", { silent = true })
+    if enabled ~= true then return false, "MODULE_DISABLED" end
+    if not message.protocol or not message.protocol.capabilities
+      or message.protocol.capabilities.seasonalPolicyDraft ~= true then return false, "POLICY_DRAFT_PEER_UNSUPPORTED" end
+    if message.revision < 1 or #message.entityId < 1 or #message.entityId > 96
+      or #message.contentHash < 1 or #message.contentHash > 128 or #message.payloadHash > 128 then
+      return false, "INVALID_POLICY_DRAFT_TRANSFER"
+    end
+  end
+  if message.entityType == "SEASON_CALENDAR_OPERATION" then
+    if channel ~= "GUILD" then return false, "INVALID_SYNC_CHANNEL" end
+    local allowed, calendarReason = Sync._calendarTransport.allowed(message.protocol)
+    if not allowed then return false, calendarReason end
+    if type(message.revision) ~= "number" or message.revision < 1 or message.revision > 2147483646
+      or #message.transferId < 1 or #message.entityId < 1 or #message.entityId > 96
+      or #message.contentHash < 1 or #message.contentHash > 128
+      or #message.payloadHash < 1 or #message.payloadHash > 128 then
+      return false, "INVALID_CALENDAR_TRANSFER"
+    end
+  end
+  if (message.entityType == "SEASON_ACTIVATION" or message.entityType == "SEASON_IDENTITY") then
+    local allowed, activationReason = Sync._activationTransport.peerAllowed(message, resolved)
+    if not allowed then return false, activationReason end
+    if type(message.revision) ~= "number" or message.revision < 1 or message.revision == math.huge
+      or #message.entityId < 1 or #message.entityId > 194
+      or #message.contentHash < 1 or #message.contentHash > 128 or #message.payloadHash > 128 then
+      return false, "INVALID_SEASON_ACTIVATION_TRANSFER"
+    end
+  end
+  if message.entityType == "SEASONAL_ROSTER" then
+    local enrollmentEntity = Dibs.SeasonalRoster and Dibs.SeasonalRoster.IsEnrollmentEntity
+      and Dibs.SeasonalRoster.IsEnrollmentEntity(message.entityId)
+    if message.revision < 1 or #message.entityId < 1 or #message.entityId > (enrollmentEntity and 194 or 96)
+      or #message.contentHash > 128 or #message.payloadHash > 128 then return false, "INVALID_SEASONAL_ROSTER_TRANSFER" end
+    local enabled = Dibs.FeatureRegistry and Dibs.FeatureRegistry.RequireEnabled
+      and Dibs.FeatureRegistry.RequireEnabled("seasonalRoster", { silent = true })
+    if enabled ~= true then return false, "MODULE_DISABLED" end
+    if not enrollmentEntity and resolved.role ~= "gm" and resolved.role ~= "officer" then return false, "GUILD_ADMIN_REQUIRED" end
+    if not message.protocol or not message.protocol.capabilities
+      or message.protocol.capabilities.seasonalRoster ~= true then return false, "SEASONAL_ROSTER_PEER_UNSUPPORTED" end
+  end
+  local transferLedgerId
+  if message.entityType == "LEDGER_OPERATION_COMMIT" then
+    local ledger = Dibs.Ledger
+    if not ledger or type(ledger.IsDisputeOperationTransportEnabled) ~= "function"
+      or ledger.IsDisputeOperationTransportEnabled() ~= true
+      or type(ledger.ApplyDisputeOperationCommit) ~= "function" then
+      return false, "CANONICAL_DISPUTE_OPERATIONS_DISABLED"
+    end
+    if not message.protocol or not message.protocol.capabilities
+      or message.protocol.capabilities.ledgerOperationCommit ~= true
+      or message.protocol.operationProtocolVersion ~= 1 or message.protocol.operationSchemaVersion ~= 1 then
+      return false, "LEDGER_OPERATION_PEER_UNSUPPORTED"
+    end
+    transferLedgerId = message.ledgerId
+    if transferLedgerId == nil then transferLedgerId = "guild-primary" end
+    if not isApprovedLedger(transferLedgerId) then return false, "LEDGER_NOT_APPROVED" end
+    if not finiteInteger(message.revision) or message.revision < 1
+      or #message.entityId > 128 or #message.contentHash > 128 or #message.payloadHash > 128 then
+      return false, "INVALID_OPERATION_COMMIT_TRANSFER"
+    end
+    local authority = Dibs.Governance and Dibs.Governance.GetAuthorityState and Dibs.Governance.GetAuthorityState()
+    if not authority or authority.state ~= "ACTIVE" or not authority.coordinator
+      or authority.coordinator.memberKey ~= resolved.memberKey
+      or (resolved.role ~= "gm" and resolved.role ~= "officer") then return false, "CURRENT_COORDINATOR_REQUIRED" end
+  elseif message.entityType == "LEDGER_OPERATION_PROPOSAL" then
+    if channel ~= "WHISPER" then return false, "OPERATION_PROPOSAL_WHISPER_REQUIRED" end
+    if not operationTransportEnabled() then return false, "CANONICAL_DISPUTE_OPERATIONS_DISABLED" end
+    local compatible, compatibilityReason = operationProtocolCompatible(message.protocol, message.addonVersion)
+    if not compatible then return false, compatibilityReason end
+    transferLedgerId = message.ledgerId
+    if not isApprovedLedger(transferLedgerId) then return false, "LEDGER_NOT_APPROVED" end
+    if message.revision ~= 1 or #message.entityId < 1 or #message.entityId > 160
+      or #message.contentHash < 1 or #message.contentHash > 128
+      or #message.payloadHash < 1 or #message.payloadHash > 128 then
+      return false, "INVALID_OPERATION_PROPOSAL_TRANSFER"
+    end
+    local authority, localMember, coordinator = currentVerifiedCoordinator()
+    if not authority or not localMember or not coordinator
+      or coordinator.memberKey ~= localMember.memberKey then return false, "CURRENT_COORDINATOR_REQUIRED" end
+    if resolved.memberKey == coordinator.memberKey or not hasOperationAuthority(resolved) then
+      return false, "PROPOSER_NOT_AUTHORIZED"
+    end
+  elseif message.entityType == "AWARD_COMMIT" or message.entityType == "PREDIB_REQUEST" then
+    transferLedgerId = message.ledgerId
+    if transferLedgerId == nil then transferLedgerId = "guild-primary" end
+    if not isApprovedLedger(transferLedgerId) then return false, "LEDGER_NOT_APPROVED" end
+  end
+  local trustedRelay, relayChain = false, false
+  if message.entityType == "GOVERNANCE" and resolved.role ~= "gm" then
+    relayChain = relayChainAllows(message.entityType, message.revision, resolved)
+    trustedRelay = relayChain or hasTrustedDigest(message.entityType, message.revision, message.contentHash)
+    if not trustedRelay then return false, "APPROVED_DIGEST_REQUIRED" end
+  end
+  if message.entityType == "OPERATIONAL_POLICY" then
+    local writerAllowed = false
+    local writerReason = "POLICY_WRITER_REQUIRED"
+    if Dibs.OperationalPolicy and Dibs.OperationalPolicy.CanWrite then
+      local authorization = { Dibs.OperationalPolicy.CanWrite(resolved.displayName) }
+      writerAllowed, writerReason = authorization[1], authorization[2]
+    end
+    if not writerAllowed then
+      relayChain = relayChainAllows(message.entityType, message.revision, resolved)
+      trustedRelay = relayChain or hasTrustedDigest(message.entityType, message.revision, message.contentHash)
+      if not trustedRelay then return false, writerReason or "POLICY_WRITER_REQUIRED" end
+    end
+  end
+  if message.entityType == "LEGACY_BASELINE" and resolved.role ~= "gm" then
+    trustedRelay = hasTrustedDigest(message.entityType, message.revision, message.contentHash)
+    if not trustedRelay then return false, "GUILD_MASTER_REQUIRED" end
+  end
+  if message.entityType == "SEASON_CATALOG" then
+    local writerAllowed = false
+    local writerReason = "POLICY_WRITER_REQUIRED"
+    if Dibs.OperationalPolicy and Dibs.OperationalPolicy.CanWrite then
+      writerAllowed, writerReason = Dibs.OperationalPolicy.CanWrite(resolved.displayName)
+    end
+    if not writerAllowed then
+      relayChain = relayChainAllows(message.entityType, message.revision, resolved)
+      trustedRelay = relayChain or hasTrustedDigest(message.entityType, message.revision, message.contentHash)
+      if not trustedRelay then return false, writerReason or "POLICY_WRITER_REQUIRED" end
+    end
+  end
+  local existing = Dibs.runtime.v2Transfers[message.transferId]
+  if existing then
+    if existing.sender == resolved.memberKey and existing.entityType == message.entityType and existing.entityId == message.entityId
+      and tonumber(existing.revision) == tonumber(message.revision) and existing.contentHash == message.contentHash
+      and existing.payloadHash == message.payloadHash and tonumber(existing.chunkCount) == tonumber(message.chunkCount)
+      and existing.ledgerId == transferLedgerId then
+      return true, "IDEMPOTENT_TRANSFER_BEGIN"
+    end
+    return false, "TRANSFER_ID_CONFLICT"
+  end
+  local count = 0; for _ in pairs(Dibs.runtime.v2Transfers) do count = count + 1 end; if count >= MAX_TRANSFERS then return false, "TRANSFER_CAPACITY" end
+  Dibs.runtime.v2Transfers[message.transferId] = { transferId = message.transferId, sender = resolved.memberKey,
+    entityType = message.entityType, entityId = message.entityId, revision = message.revision,
+    contentHash = message.contentHash, payloadHash = message.payloadHash, chunkCount = message.chunkCount,
+    ledgerId = transferLedgerId,
+    operationProtocolVersion = message.entityType == "LEDGER_OPERATION_PROPOSAL"
+      and message.protocol.operationProtocolVersion or nil,
+    operationSchemaVersion = message.entityType == "LEDGER_OPERATION_PROPOSAL"
+      and message.protocol.operationSchemaVersion or nil,
+    chunks = {}, receivedChunks = 0, totalBytes = 0, expiresAt = time() + TTL,
+    trustedRelay = trustedRelay, relayChain = relayChain }
+  return true, "TRANSFER_STARTED"
+end
+
+local function handleTransferChunk(message, sender, channel, resolved, state, peer)
+  local transfer = Dibs.runtime.v2Transfers[message.transferId]; local index = tonumber(message.chunkIndex)
+  if not transfer or transfer.sender ~= resolved.memberKey or not finiteInteger(index) or index < 1 or index > transfer.chunkCount or type(message.chunk) ~= "string" or #message.chunk > MAX_BYTES then return false, "INVALID_TRANSFER_CHUNK" end
+  if transfer.chunks[index] and transfer.chunks[index] ~= message.chunk then Dibs.runtime.v2Transfers[message.transferId] = nil; return false, "CONFLICTING_CHUNK" end
+  if not transfer.chunks[index] then transfer.totalBytes = transfer.totalBytes + #message.chunk; transfer.receivedChunks = transfer.receivedChunks + 1 end
+  if transfer.totalBytes > MAX_BYTES then Dibs.runtime.v2Transfers[message.transferId] = nil; return false, "PAYLOAD_TOO_LARGE" end
+  transfer.chunks[index] = message.chunk; return true, "CHUNK_ACCEPTED"
+end
+
+local function handleTransferEnd(message, sender, channel, resolved, state, peer)
+  local transfer = Dibs.runtime.v2Transfers[message.transferId]
+  if not transfer or transfer.sender ~= resolved.memberKey then return false, "INVALID_TRANSFER_END" end
+  if message.entityType ~= nil and message.entityType ~= transfer.entityType
+    or message.entityId ~= nil and message.entityId ~= transfer.entityId
+    or message.revision ~= nil and tonumber(message.revision) ~= tonumber(transfer.revision)
+    or message.contentHash ~= nil and message.contentHash ~= transfer.contentHash then
+    return false, "TRANSFER_METADATA_MISMATCH"
+  end
+  local transferLedgerId = message.ledgerId
+  if transfer.entityType == "AWARD_COMMIT" or transfer.entityType == "LEDGER_OPERATION_COMMIT"
+    or transfer.entityType == "LEDGER_OPERATION_PROPOSAL"
+    or transfer.entityType == "PREDIB_REQUEST" then
+    if transferLedgerId == nil then transferLedgerId = "guild-primary" end
+  end
+  if transfer.ledgerId ~= transferLedgerId then
+    return false, "LEDGER_SCOPE_MISMATCH"
+  end
+  local chunks = {}; for i = 1, transfer.chunkCount do if not transfer.chunks[i] then return false, "MISSING_TRANSFER_CHUNK" end; chunks[#chunks + 1] = transfer.chunks[i] end
+  Dibs.runtime.v2Transfers[message.transferId] = nil
+  local raw = table.concat(chunks); if hash(raw) ~= transfer.payloadHash then return false, "PAYLOAD_HASH_MISMATCH" end
+  local payload = Dibs.Ace3.Deserialize(raw); if type(payload) ~= "table" then return false, "DESERIALIZE_FAILED" end
+  if transfer.entityType == "SEASON_CALENDAR_OPERATION" then
+    if channel ~= "GUILD" then return false, "INVALID_SYNC_CHANNEL" end
+    local allowed, calendarReason = Sync._calendarTransport.allowed(message.protocol)
+    if not allowed then return false, calendarReason end
+    return Sync._calendarTransport.receive(payload, transfer, sender)
+  end
+  if transfer.entityType == "SEASON_POLICY_DRAFT" then
+    if channel ~= "OFFICER" then return false, "INVALID_SYNC_CHANNEL" end
+    if payload.seasonId ~= transfer.entityId or tonumber(payload.draftRevision) ~= tonumber(transfer.revision)
+      or payload.contentHash ~= transfer.contentHash then return false, "ENTITY_IDENTITY_MISMATCH" end
+    local roster = Dibs.SeasonalRoster
+    if not roster or not roster.ApplyPolicyDraftSyncPayload then return false, "ROSTER_UNAVAILABLE" end
+    return roster.ApplyPolicyDraftSyncPayload(payload, resolved.displayName)
+  end
+  if transfer.entityType == "SEASON_IDENTITY" then
+    local allowed, identityReason = Sync._activationTransport.peerAllowed(message, resolved)
+    if not allowed then return false, identityReason end
+    if (payload.entityId or payload.seasonId) ~= transfer.entityId
+      or tonumber(payload.revision) ~= tonumber(transfer.revision)
+      or payload.contentHash ~= transfer.contentHash then return false, "ENTITY_IDENTITY_MISMATCH" end
+    local roster = Dibs.SeasonalRoster
+    if not roster or not roster.ApplyActivationIdentitySyncPayload then return false, "ROSTER_UNAVAILABLE" end
+    return roster.ApplyActivationIdentitySyncPayload(payload, resolved.displayName)
+  end
+  if transfer.entityType == "SEASON_ACTIVATION" then
+    local allowed, activationReason = Sync._activationTransport.peerAllowed(message, resolved)
+    if not allowed then return false, activationReason end
+    local expanded, expandReason = Sync._activationTransport.expandManifest(payload)
+    if not expanded then return false, expandReason end
+    payload = expanded
+    if payload.seasonId ~= transfer.entityId or tonumber(payload.revision) ~= tonumber(transfer.revision)
+      or payload.contentHash ~= transfer.contentHash then return false, "ENTITY_IDENTITY_MISMATCH" end
+    local roster = Dibs.SeasonalRoster
+    if not roster or not roster.ApplyActivationSyncPayload then return false, "ROSTER_UNAVAILABLE" end
+    local targets, count = ensure().seasonActivationTargets or {}, 0
+    for _ in pairs(targets) do count = count + 1 end
+    if not targets[transfer.entityId] and count >= MAX_TRANSFERS then return false, "ACTIVATION_STAGE_CAPACITY" end
+    local target = targets[transfer.entityId]
+    if target and target.revision == transfer.revision and target.contentHash ~= transfer.contentHash then
+      return false, "SEASON_ACTIVATION_CONFLICT"
+    end
+    local ok, applyReason = roster.ApplyActivationSyncPayload(payload, resolved.displayName)
+    if ok or applyReason == "ACTIVATION_DEPENDENCIES_MISSING" or applyReason == "SEASON_NOT_FOUND" then
+      local remembered, rememberReason = Sync._activationTransport.rememberTarget(transfer.entityId, transfer.revision,
+        transfer.contentHash, resolved.displayName, payload)
+      if not remembered then return false, rememberReason end
+      remembered.requestAt = nil
+      Sync.RetrySeasonActivations()
+      if applyReason == "SEASON_NOT_FOUND" then return true, "ACTIVATION_STAGED" end
+    end
+    return ok, applyReason
+  end
+  return applyTransferEntity(payload, transfer, resolved, message, channel)
+end
+
 function Sync.Receive(message, sender, channel)
   ensure(); expiry()
   if Sync.ContainsForbiddenLiveLootData and Sync.ContainsForbiddenLiveLootData(message) then return false, "FORBIDDEN_LIVE_LOOT_DATA" end
@@ -3438,909 +4364,87 @@ function Sync.Receive(message, sender, channel)
     return receiveControlMessage(message, sender, channel, resolved, state, peer)
   end
   if message.type == "AWARD_RESERVATION_DIGEST" then
-    local entries = message.records
-    local releases = message.releases == nil and {} or message.releases
-    if resolved.role ~= "gm" and resolved.role ~= "officer" then return false, "RESERVATION_SENDER_AUTHORITY_REQUIRED" end
-    if type(entries) ~= "table" or #entries > MAX_INDEX or type(message.contentHash) ~= "string"
-      or hash(entries) ~= message.contentHash then return false, "INVALID_AWARD_RESERVATION_DIGEST" end
-    if type(releases) ~= "table" or #entries + #releases > MAX_INDEX
-      or (message.releases ~= nil and (type(message.releaseHash) ~= "string" or hash(releases) ~= message.releaseHash))
-      or (message.releases == nil and message.releaseHash ~= nil) then
-      return false, "INVALID_AWARD_RESERVATION_DIGEST"
-    end
-    local releaseCount = 0
-    for index in pairs(releases) do
-      if type(index) ~= "number" or index < 1 or index > #releases or index ~= math.floor(index) then
-        return false, "INVALID_AWARD_RESERVATION_DIGEST"
-      end
-      releaseCount = releaseCount + 1
-    end
-    if releaseCount ~= #releases then return false, "INVALID_AWARD_RESERVATION_DIGEST" end
-    local validated, seen = {}, {}
-    for _, entry in ipairs(entries) do
-      if type(entry) ~= "table" or type(entry.proposalId) ~= "string" or entry.proposalId == ""
-        or type(entry.playerMemberKey) ~= "string" or type(entry.actorMemberKey) ~= "string"
-        or not finiteInteger(entry.amount) or tonumber(entry.amount) <= 0
-        or type(entry.seasonId) ~= "string" or entry.seasonId == ""
-        or entry.state ~= "PENDING" or not finiteInteger(entry.updatedAt)
-        or seen[entry.proposalId] then return false, "INVALID_AWARD_RESERVATION_DIGEST" end
-      if (entry.awardRef ~= nil and type(entry.awardRef) ~= "string")
-        or (entry.evidenceId ~= nil and type(entry.evidenceId) ~= "string")
-        or (entry.ledgerId ~= nil and (type(entry.ledgerId) ~= "string" or entry.ledgerId == "" or #entry.ledgerId > 64)) then
-        return false, "INVALID_AWARD_RESERVATION_DIGEST"
-      end
-      local player = member(entry.playerMemberKey)
-      local actor = member(entry.actorMemberKey)
-      if not player or not actor or (actor.role ~= "gm" and actor.role ~= "officer") then
-        return false, "INVALID_AWARD_RESERVATION_IDENTITY"
-      end
-      seen[entry.proposalId] = true
-      validated[#validated + 1] = copy(entry)
-    end
-    local validatedReleases = {}
-    local authority = #releases > 0 and Dibs.Governance and Dibs.Governance.GetAuthorityState
-      and Dibs.Governance.GetAuthorityState() or nil
-    local senderIsCoordinator = authority and authority.state == "ACTIVE" and authority.coordinator
-      and authority.coordinator.memberKey == resolved.memberKey
-    for _, entry in ipairs(releases) do
-      if type(entry) ~= "table" or type(entry.proposalId) ~= "string" or entry.proposalId == ""
-        or type(entry.playerMemberKey) ~= "string" or type(entry.actorMemberKey) ~= "string"
-        or not finiteInteger(entry.amount) or tonumber(entry.amount) <= 0
-        or type(entry.seasonId) ~= "string" or entry.seasonId == ""
-        or entry.state ~= "RELEASED" or not finiteInteger(entry.updatedAt)
-        or seen[entry.proposalId]
-        or (entry.awardRef ~= nil and type(entry.awardRef) ~= "string")
-        or (entry.evidenceId ~= nil and type(entry.evidenceId) ~= "string")
-        or (entry.ledgerId ~= nil and (type(entry.ledgerId) ~= "string" or entry.ledgerId == "" or #entry.ledgerId > 64)) then
-        return false, "INVALID_AWARD_RESERVATION_DIGEST"
-      end
-      if not member(entry.playerMemberKey) or not member(entry.actorMemberKey) then
-        return false, "INVALID_AWARD_RESERVATION_IDENTITY"
-      end
-      if resolved.memberKey ~= entry.actorMemberKey and not senderIsCoordinator then
-        return false, "RESERVATION_RELEASE_AUTHORITY_REQUIRED"
-      end
-      local existing = state.awardReservations[entry.proposalId] or state.awardReservationTombstones[entry.proposalId]
-      if existing and (existing.playerMemberKey ~= entry.playerMemberKey
-        or existing.actorMemberKey ~= entry.actorMemberKey or existing.seasonId ~= entry.seasonId
-        or tonumber(existing.amount) ~= tonumber(entry.amount)
-        or (existing.ledgerId or "guild-primary") ~= (entry.ledgerId or "guild-primary")
-        or existing.awardRef ~= entry.awardRef or existing.evidenceId ~= entry.evidenceId) then
-        return false, "RESERVATION_RELEASE_SCOPE_MISMATCH"
-      end
-      seen[entry.proposalId] = true
-      local release = copy(entry)
-      release.localRelease = nil
-      validatedReleases[#validatedReleases + 1] = release
-    end
-    for _, release in ipairs(validatedReleases) do
-      local existing, tombstone = state.awardReservations[release.proposalId], state.awardReservationTombstones[release.proposalId]
-      if not tombstone then
-        state.awardReservationTombstones[release.proposalId] = release
-      elseif tonumber(release.updatedAt) > (tonumber(tombstone.updatedAt) or 0) then
-        release.localRelease = tombstone.localRelease
-        state.awardReservationTombstones[release.proposalId] = release
-      end
-      state.awardReservations[release.proposalId] = nil
-      if existing or not tombstone then bumpAwardReservationGeneration(release.playerMemberKey) end
-    end
-    for _, entry in ipairs(validated) do
-      local tombstone = state.awardReservationTombstones[entry.proposalId]
-      if not tombstone then
-        if reservationHasCanonicalCommit(entry) then
-          Sync.ClearAwardReservation(entry.proposalId)
-        else
-          local existing = state.awardReservations[entry.proposalId]
-          if not existing or tonumber(entry.updatedAt) >= (tonumber(existing.updatedAt) or 0) then
-            local changed = not existing
-              or existing.playerMemberKey ~= entry.playerMemberKey
-              or existing.seasonId ~= entry.seasonId
-              or existing.amount ~= entry.amount
-              or existing.state ~= entry.state
-            state.awardReservations[entry.proposalId] = entry
-            if changed then
-              if existing and existing.playerMemberKey ~= entry.playerMemberKey then
-                bumpAwardReservationGeneration(existing.playerMemberKey)
-              end
-              bumpAwardReservationGeneration(entry.playerMemberKey)
-            end
-          end
-        end
-      end
-    end
-    boundMap(state.awardReservations, MAX_INDEX)
-    boundMap(state.awardReservationTombstones, MAX_INDEX)
-    return true, "AWARD_RESERVATIONS_APPLIED"
+    return handleAwardReservationDigest(message, sender, channel, resolved, state, peer)
   end
+
   if message.type == "AWARD_PROPOSAL_ACK" then
-    if type(message.proposalId) ~= "string" or message.proposalId == "" then return false, "INVALID_PROPOSAL_ACK" end
-    local authority = Dibs.Governance and Dibs.Governance.GetAuthorityState and Dibs.Governance.GetAuthorityState()
-    if not authority or authority.state ~= "ACTIVE" or not authority.coordinator or authority.coordinator.memberKey ~= resolved.memberKey then
-      return false, "CURRENT_COORDINATOR_REQUIRED"
-    end
-    if message.result == "STALE" or message.result == "REJECTED" then
-      local resolvedProposal = Dibs.Governance and Dibs.Governance.ResolveAwardProposal
-        and Dibs.Governance.ResolveAwardProposal(message.proposalId, message.result, message.reasonCode)
-      if not resolvedProposal then return false, "PROPOSAL_TERMINAL_UPDATE_UNAVAILABLE" end
-      return true, "PROPOSAL_" .. message.result
-    end
-    if message.result ~= nil and message.result ~= "RECEIVED" then return false, "INVALID_PROPOSAL_ACK_RESULT" end
-    local acknowledged = false
-    local acknowledgementReason = "PROPOSAL_ACK_UNAVAILABLE"
-    if Dibs.Governance and Dibs.Governance.AckProposalRelay then
-      local acknowledgement = { Dibs.Governance.AckProposalRelay(message.proposalId) }
-      acknowledged, acknowledgementReason = acknowledgement[1], acknowledgement[2]
-    end
-    if not acknowledged then return false, acknowledgementReason or "PROPOSAL_ACK_UNAVAILABLE" end
-    return true, "PROPOSAL_ACK_APPLIED"
+    return handleAwardProposalAck(message, sender, channel, resolved, state, peer)
   end
+
   if message.type == "LEDGER_OPERATION_PROPOSAL_ACK" then
-    if channel ~= "WHISPER" then return false, "OPERATION_PROPOSAL_WHISPER_REQUIRED" end
-    if not operationTransportEnabled() then return false, "CANONICAL_DISPUTE_OPERATIONS_DISABLED" end
-    local compatible, compatibilityReason = operationProtocolCompatible(message.protocol, message.addonVersion)
-    if not compatible then return false, compatibilityReason end
-    local validResults = { RECEIVED = true, DUPLICATE = true, REJECTED = true, STALE = true, INCOMPATIBLE = true }
-    if type(message.proposalId) ~= "string" or message.proposalId == ""
-      or type(message.contentHash) ~= "string" or message.contentHash == ""
-      or not validResults[message.result] or not finiteInteger(message.ledgerEpoch)
-      or type(message.ledgerId) ~= "string" or message.ledgerId == "" then
-      return false, "INVALID_OPERATION_PROPOSAL_ACK"
-    end
-    local authority = Dibs.Governance and Dibs.Governance.GetAuthorityState
-      and Dibs.Governance.GetAuthorityState()
-    local localMember = localSnapshot()
-    local coordinator = authority and authority.coordinator
-    local verifiedCoordinator = type(coordinator) == "table" and member(coordinator.displayName)
-    if not authority or authority.state ~= "ACTIVE" or not localMember or not coordinator
-      or coordinator.memberKey ~= resolved.memberKey or coordinator.memberKey == localMember.memberKey
-      or not verifiedCoordinator or verifiedCoordinator.memberKey ~= resolved.memberKey
-      or not hasOperationAuthority(resolved) then return false, "CURRENT_COORDINATOR_REQUIRED" end
-    local proposal = Dibs.Governance and Dibs.Governance.GetDisputeOperationProposal
-      and Dibs.Governance.GetDisputeOperationProposal(message.proposalId)
-    if not proposal or proposal.status ~= "PENDING" or type(proposal.operation) ~= "table"
-      or type(proposal.operation.actor) ~= "table"
-      or proposal.operation.actor.memberKey ~= localMember.memberKey then return false, "UNSOLICITED_OPERATION_PROPOSAL_ACK" end
-    if proposal.ledgerEpoch ~= authority.ledgerEpoch or proposal.ledgerEpoch ~= tonumber(message.ledgerEpoch)
-      or not proposal.coordinator or proposal.coordinator.memberKey ~= coordinator.memberKey
-      or proposal.operation.ledgerId ~= message.ledgerId then return false, "STALE_OPERATION_PROPOSAL_ACK" end
-    local acknowledged, acknowledgementReason = false, "PROPOSAL_ACK_UNAVAILABLE"
-    if Dibs.Governance.RecordDisputeOperationProposalRelayAck then
-      acknowledged, acknowledgementReason = Dibs.Governance.RecordDisputeOperationProposalRelayAck(
-        message.proposalId, message.result, message.contentHash)
-    end
-    if acknowledged ~= true then return false, acknowledgementReason or "PROPOSAL_ACK_UNAVAILABLE" end
-    return true, "OPERATION_PROPOSAL_ACK_APPLIED"
+    return handleLedgerOperationProposalAck(message, sender, channel, resolved, state, peer)
   end
+
   if message.type == "VAULT_DIGEST" then
-    local entries = message.records or message.entries
-    if type(entries) ~= "table" or #entries > MAX_INDEX then return false, "INVALID_VAULT_DIGEST" end
-    local needed = {}
-    for _, entry in ipairs(entries) do
-      if type(entry) ~= "table" or type(entry.acquisitionId) ~= "string"
-        or not finiteInteger(entry.revision) or type(entry.contentHash) ~= "string" then
-        return false, "INVALID_VAULT_DIGEST"
-      end
-      local current = Dibs.PreDibs.GetVaultAcquisition and Dibs.PreDibs.GetVaultAcquisition(entry.acquisitionId)
-      local currentRevision = current and (tonumber(current.revision) or 1) or 0
-      if tonumber(entry.revision) > currentRevision then
-        needed[#needed + 1] = { acquisitionId = entry.acquisitionId, revision = entry.revision, contentHash = entry.contentHash }
-        rememberVaultRequests({ needed[#needed] }, resolved.displayName)
-      elseif tonumber(entry.revision) == currentRevision and current and vaultHash(current) ~= entry.contentHash then
-        return false, "CONFLICT"
-      else
-        clearVaultRequest(entry.acquisitionId)
-      end
-    end
-    if #needed > 0 then
-      Sync.MarkSyncBehind("VAULT_DETAIL_MISSING")
-      Sync.Send(Sync.BuildVaultFetch(needed), "WHISPER", resolved.displayName)
-      return true, "VAULT_DETAIL_REQUESTED"
-    end
-    return true, "VAULT_DIGEST_CURRENT"
+    return handleVaultDigest(message, sender, channel, resolved, state, peer)
   end
+
   if message.type == "VAULT_FETCH" then
-    if type(message.requests) ~= "table" or #message.requests > 32 then return false, "INVALID_VAULT_FETCH" end
-    for _, request in ipairs(message.requests) do
-      if type(request) ~= "table" or type(request.acquisitionId) ~= "string" or not finiteInteger(request.revision)
-        or type(request.contentHash) ~= "string" then return false, "INVALID_VAULT_FETCH" end
-      local record = Dibs.PreDibs.GetVaultAcquisition and Dibs.PreDibs.GetVaultAcquisition(request.acquisitionId)
-      if record and (isAdmin(resolved.displayName) or member(record.playerName) and member(record.playerName).memberKey == resolved.memberKey) then
-        Sync.SendDetail("VAULT_DETAIL", record.acquisitionId, tonumber(record.revision) or 1, vaultHash(record), record, resolved.displayName)
-      end
-    end
-    return true, "VAULT_DETAIL_SENT"
+    return handleVaultFetch(message, sender, channel, resolved, state, peer)
   end
+
   if message.type == "VAULT_DETAIL" then
-    local payload = message.acquisition or message.payload
-    if type(payload) ~= "table" or type(message.acquisitionId) ~= "string"
-      or payload.acquisitionId ~= message.acquisitionId or not finiteInteger(message.revision)
-      or tonumber(payload.revision) ~= tonumber(message.revision) or type(message.contentHash) ~= "string" then
-      return false, "INVALID_VAULT_DETAIL"
-    end
-    return applyVaultDetail(payload, { entityId = message.acquisitionId, revision = message.revision, contentHash = message.contentHash }, resolved)
+    return handleVaultDetail(message, sender, channel, resolved, state, peer)
   end
+
   if message.type == "VAULT_ACK" then
-    if type(message.acquisitionId) ~= "string" or not finiteInteger(message.revision)
-      or type(message.result or message.outcome) ~= "string" then
-      return false, "INVALID_VAULT_ACK"
-    end
-    return true, "VAULT_ACK_ACCEPTED"
+    return handleVaultAck(message, sender, channel, resolved, state, peer)
   end
+
   if message.type == "LEDGER_DIGEST" then
-    if not (Dibs.Governance and Dibs.Governance.IsV2Enforced and Dibs.Governance.IsV2Enforced()) then
-      if message.revision and tonumber(message.revision) > 0 then Sync.MarkSyncBehind("LEDGER_ENFORCEMENT_MISSING") end
-      return true, "LEDGER_DIGEST_ONLY"
-    end
-    if not finiteInteger(message.ledgerEpoch) or not finiteInteger(message.lastSeq) or type(message.rootHash) ~= "string"
-      or message.contentHash ~= message.rootHash then return false, "INVALID_LEDGER_DIGEST" end
-    local ledgerId = message.ledgerId
-    if ledgerId == nil then ledgerId = "guild-primary" end
-    if not isApprovedLedger(ledgerId) then return false, "LEDGER_NOT_APPROVED" end
-    local authority = Dibs.Governance and Dibs.Governance.GetAuthorityState and Dibs.Governance.GetAuthorityState()
-    if not authority or authority.state ~= "ACTIVE" or not authority.coordinator then return false, "AUTHORITY_UNAVAILABLE" end
-    local localState = Dibs.Ledger and Dibs.Ledger.GetCanonicalState and Dibs.Ledger.GetCanonicalState(ledgerId) or {}
-    if not localState then return false, "LEDGER_NOT_APPROVED" end
-    if tonumber(message.ledgerEpoch) ~= tonumber(localState.epoch) then return false, "STALE_EPOCH" end
-    if authority.coordinator.memberKey ~= resolved.memberKey then return true, "LEDGER_STATUS_ONLY" end
-    local localLast = tonumber(localState.nextSeq or 1) - 1
-    if tonumber(message.lastSeq) > localLast then
-      local state = ensure()
-      local target = { ledgerId = ledgerId, epoch = message.ledgerEpoch, lastSeq = message.lastSeq, rootHash = message.rootHash, source = resolved.displayName }
-      ledgerSyncState(state, ledgerId).target = target
-      if ledgerId == "guild-primary" then state.ledgerTarget = target end
-      Sync.MarkSyncBehind("LEDGER_GAP")
-      requestLedgerBatch(resolved.displayName, state, target, localLast)
-      return true, "LEDGER_DETAIL_REQUESTED"
-    end
-    if tonumber(message.lastSeq) == localLast and message.rootHash ~= localState.rootHash then
-      Sync.MarkSyncBehind("CANONICAL_ROOT_CONFLICT")
-      return false, "CANONICAL_ROOT_CONFLICT"
-    end
-    return true, "LEDGER_CURRENT"
+    return handleLedgerDigest(message, sender, channel, resolved, state, peer)
   end
+
   if message.type == "LEDGER_DELETE" then
-    if resolved.role ~= "gm" then return false, "GUILD_MASTER_REQUIRED" end
-    if type(message.ledgerId) ~= "string" or message.ledgerId == ""
-      or type(message.deletedBy) ~= "string" or not finiteInteger(message.timestamp) then
-      return false, "INVALID_LEDGER_DELETE"
-    end
-    if message.name ~= nil and (type(message.name) ~= "string" or message.name == "" or #message.name > 50) then
-      return false, "INVALID_LEDGER_DELETE"
-    end
-    if message.deletedBy ~= resolved.displayName then return false, "SENDER_IDENTITY_MISMATCH" end
-    if not (Dibs.Governance and type(Dibs.Governance.RecordLedgerDeletion) == "function") then
-      return false, "AUDIT_UNAVAILABLE"
-    end
-    local recorded, recordReason = Dibs.Governance.RecordLedgerDeletion(
-      resolved.displayName, message.ledgerId, message.name)
-    if not recorded then return false, recordReason or "AUDIT_RECORD_FAILED" end
-    local result = Dibs.MultiLedger and Dibs.MultiLedger.ApplyLedgerDeletion
-      and Dibs.MultiLedger.ApplyLedgerDeletion(resolved.displayName, message.ledgerId, {
-        timestamp = message.timestamp, deletedBy = message.deletedBy, name = message.name, verifiedTombstone = true,
-      })
-    if not result or not result.ok then return false, result and result.reasonCode or "LEDGER_DELETE_FAILED" end
-    return true, "LEDGER_DELETED"
+    return handleLedgerDelete(message, sender, channel, resolved, state, peer)
   end
+
   if message.type == "DIGEST" and message.entityType == "GOVERNANCE" then
-    if not finiteInteger(message.revision) or type(message.contentHash) ~= "string" then return false, "INVALID_GOVERNANCE_DIGEST" end
-    if resolved.role ~= "gm" then return receiveRelayDigest("GOVERNANCE", message, resolved, "INVALID_GOVERNANCE_DIGEST") end
-    rememberTrustedDigest("GOVERNANCE", message.revision, message.contentHash, resolved)
-    if type(message.baselineHash) == "string" and message.baselineHash ~= "" then
-      rememberTrustedDigest("LEGACY_BASELINE", 1, message.baselineHash, resolved)
-    end
-    local current = Dibs.Governance and Dibs.Governance.GetState and Dibs.Governance.GetState() or { revision = 0, hash = "GENESIS" }
-    if tonumber(message.revision) > (tonumber(current.revision) or 0) then
-      ensure().governanceTarget = { revision = message.revision, contentHash = message.contentHash, parentHash = message.parentHash, source = resolved.displayName }
-      Sync.MarkSyncBehind("GOVERNANCE_PARENT_MISSING")
-      sendDetailFetch({ { entityType = "GOVERNANCE", entityId = tostring(message.revision), revision = message.revision, contentHash = message.contentHash, parentHash = message.parentHash } }, resolved.displayName)
-      return true, "GOVERNANCE_DETAIL_REQUESTED"
-    end
-    if tonumber(message.revision) == (tonumber(current.revision) or 0) and message.contentHash ~= current.hash then
-      Sync.MarkSyncBehind("GOVERNANCE_CONFLICT")
-      return false, "GOVERNANCE_CONFLICT"
-    end
-    local governanceTarget = ensure().governanceTarget
-    if not governanceTarget or (tonumber(current.revision) or 0) >= (tonumber(governanceTarget.revision) or 0) then
-      ensure().governanceTarget = nil
-      clearSyncBehindReasons("GOVERNANCE_PARENT_MISSING")
-    end
-    local baseline = Dibs.HistoricalBaseline and Dibs.HistoricalBaseline.GetBaseline and Dibs.HistoricalBaseline.GetBaseline() or {}
-    if message.baselineHash and baseline.legacyBaselineHash ~= message.baselineHash then
-      sendDetailFetch({ {
-        entityType = "LEGACY_BASELINE", entityId = message.baselineHash, revision = 1, contentHash = message.baselineHash,
-      } }, resolved.displayName)
-      return true, "LEGACY_BASELINE_REQUESTED"
-    end
-    return true, "GOVERNANCE_CURRENT"
+    return handleGovernanceDigest(message, sender, channel, resolved, state, peer)
   end
+
   if message.type == "DIGEST" and message.entityType == "OPERATIONAL_POLICY" then
-    if not finiteInteger(message.revision) or type(message.contentHash) ~= "string" then return false, "INVALID_POLICY_DIGEST" end
-    local writerAllowed = false
-    local writerReason = "POLICY_WRITER_REQUIRED"
-    if Dibs.OperationalPolicy and Dibs.OperationalPolicy.CanWrite then
-      local authorization = { Dibs.OperationalPolicy.CanWrite(resolved.displayName) }
-      writerAllowed, writerReason = authorization[1], authorization[2]
-    end
-    if not writerAllowed then return receiveRelayDigest("OPERATIONAL_POLICY", message, resolved, writerReason or "POLICY_WRITER_REQUIRED") end
-    rememberTrustedDigest("OPERATIONAL_POLICY", message.revision, message.contentHash, resolved)
-    local current = Dibs.OperationalPolicy and Dibs.OperationalPolicy.GetState and Dibs.OperationalPolicy.GetState() or { policyRevision = 0, hash = "GENESIS" }
-    if tonumber(message.revision) > (tonumber(current.policyRevision) or 0) then
-      local target = rememberChainTarget("policyTarget", message.revision, message.contentHash, resolved.displayName, "POLICY_CONFLICT")
-      if not target then return false, "POLICY_CONFLICT" end
-      Sync.MarkSyncBehind("POLICY_CHAIN_MISSING")
-      requestNextRevision("OPERATIONAL_POLICY", target, current.policyRevision)
-      return true, "POLICY_DETAIL_REQUESTED"
-    end
-    if tonumber(message.revision) == (tonumber(current.policyRevision) or 0) and message.contentHash ~= current.hash then
-      Sync.MarkSyncBehind("POLICY_CONFLICT")
-      return false, "POLICY_CONFLICT"
-    end
-    return true, "POLICY_CURRENT"
+    return handleOperationalPolicyDigest(message, sender, channel, resolved, state, peer)
   end
+
   if message.type == "DIGEST" and message.entityType == "LEDGER_CATALOG" then
-    if resolved.role ~= "gm" then return false, "GUILD_MASTER_REQUIRED" end
-    if type(message.ledgers) ~= "table" then return false, "INVALID_LEDGER_CATALOG" end
-    for id, remoteLedger in pairs(message.ledgers) do
-      if type(id) ~= "string" or type(remoteLedger) ~= "table" or remoteLedger.id ~= id
-        or remoteLedger.status ~= "APPROVED" or type(remoteLedger.name) ~= "string"
-        or not finiteInteger(remoteLedger.approvedAt) or type(remoteLedger.approvedBy) ~= "string"
-        or not finiteInteger(remoteLedger.epoch) or not finiteInteger(remoteLedger.revision)
-        or type(remoteLedger.rootHash) ~= "string" then
-        return false, "INVALID_LEDGER_CATALOG"
-      end
-    end
-    local db = Dibs.GetDB and Dibs.GetDB()
-    if not db then return false, "DB_UNAVAILABLE" end
-    db.ledgers = db.ledgers or {}
-    db.ledgerDeletionTombstones = db.ledgerDeletionTombstones or {}
-    for id, remoteLedger in pairs(message.ledgers) do
-      if not db.ledgerDeletionTombstones[id]
-        and type(remoteLedger) == "table" and remoteLedger.status == "APPROVED" then
-        local approvalApplied, approvalReason = Dibs.Governance and Dibs.Governance.ApplyLedgerApproval
-          and Dibs.Governance.ApplyLedgerApproval(resolved.displayName, remoteLedger)
-        if not approvalApplied then return false, approvalReason or "LEDGER_APPROVAL_FAILED" end
-        if id ~= "guild-primary" then
-          local approved, approvalReason = Dibs.Governance.ApplyLedgerApproval
-            and Dibs.Governance.ApplyLedgerApproval(resolved.displayName, remoteLedger)
-          if not approved then return false, approvalReason or "LEDGER_APPROVAL_FAILED" end
-        end
-        if not db.ledgers[id] then
-          db.ledgers[id] = {
-            id = id,
-            name = remoteLedger.name or id,
-            status = "APPROVED",
-            createdAt = remoteLedger.createdAt or time(),
-            createdBy = remoteLedger.createdBy or "REMOTE",
-            approvedAt = remoteLedger.approvedAt or time(),
-            approvedBy = remoteLedger.approvedBy or resolved.displayName,
-            isDefault = id == "guild-primary",
-            transactions = {},
-            playerStates = {},
-            awardTransactions = {},
-            evidenceTransactions = {},
-            canonical = { schema = 1, epoch = remoteLedger.epoch, nextSeq = 1, rootHash = remoteLedger.rootHash, commits = {}, transactionIndex = {}, positions = {} },
-          }
-        elseif db.ledgers[id].status == "PROPOSED" then
-          db.ledgers[id].status = "APPROVED"
-          db.ledgers[id].approvedAt = remoteLedger.approvedAt or time()
-          db.ledgers[id].approvedBy = remoteLedger.approvedBy or resolved.displayName
-        end
-      end
-    end
-    return true, "LEDGER_CATALOG_SYNCED"
+    return handleLedgerCatalogDigest(message, sender, channel, resolved, state, peer)
   end
+
   if message.type == "DIGEST" and message.entityType == "SEASON_CATALOG" then
-    if not finiteInteger(message.revision) or type(message.contentHash) ~= "string" then return false, "INVALID_SEASON_CATALOG_DIGEST" end
-    local writerAllowed = false
-    local writerReason = "POLICY_WRITER_REQUIRED"
-    if Dibs.OperationalPolicy and Dibs.OperationalPolicy.CanWrite then
-      writerAllowed, writerReason = Dibs.OperationalPolicy.CanWrite(resolved.displayName)
-    end
-    if not writerAllowed then return receiveRelayDigest("SEASON_CATALOG", message, resolved, writerReason or "POLICY_WRITER_REQUIRED") end
-    rememberTrustedDigest("SEASON_CATALOG", message.revision, message.contentHash, resolved)
-    local current = Dibs.Seasons and Dibs.Seasons.GetCatalogState and Dibs.Seasons.GetCatalogState() or { catalogRevision = 0, hash = "GENESIS" }
-    if tonumber(message.revision) > (tonumber(current.catalogRevision) or 0) then
-      local target = rememberChainTarget("seasonCatalogTarget", message.revision, message.contentHash, resolved.displayName, "SEASON_CATALOG_CONFLICT")
-      if not target then return false, "SEASON_CATALOG_CONFLICT" end
-      Sync.MarkSyncBehind("SEASON_CATALOG_PARENT_MISSING")
-      requestNextRevision("SEASON_CATALOG", target, current.catalogRevision)
-      return true, "SEASON_CATALOG_DETAIL_REQUESTED"
-    end
-    if tonumber(message.revision) == (tonumber(current.catalogRevision) or 0) and message.contentHash ~= current.hash then
-      Sync.MarkSyncBehind("SEASON_CATALOG_CONFLICT")
-      return false, "SEASON_CATALOG_CONFLICT"
-    end
-    return true, "SEASON_CATALOG_CURRENT"
+    return handleSeasonCatalogDigest(message, sender, channel, resolved, state, peer)
   end
+
   if message.type == "DIGEST" and message.entityType == "SEASON_ACTIVATION" then
-    local allowed, activationReason = Sync._activationTransport.peerAllowed(message, resolved)
-    if not allowed then return false, activationReason end
-    if type(message.entityId) ~= "string" or #message.entityId < 1 or #message.entityId > 96
-      or type(message.revision) ~= "number" or not finiteInteger(message.revision)
-      or message.revision < 1 or message.revision == math.huge
-      or type(message.contentHash) ~= "string" or #message.contentHash < 1 or #message.contentHash > 128 then
-      return false, "INVALID_SEASON_ACTIVATION_DIGEST"
-    end
-    local roster = Dibs.SeasonalRoster
-    if not roster or not roster.GetActivationManifest then return false, "ROSTER_UNAVAILABLE" end
-    local current = roster.GetActivationManifest(message.entityId)
-    if current and current.revision >= message.revision then
-      if current.revision == message.revision and current.contentHash ~= message.contentHash then
-        return false, "SEASON_ACTIVATION_CONFLICT"
-      end
-      return true, "SEASON_ACTIVATION_CURRENT"
-    end
-    local target, targetReason = Sync._activationTransport.rememberTarget(message.entityId, message.revision,
-      message.contentHash, resolved.displayName)
-    if not target then return false, targetReason end
-    Sync.RetrySeasonActivations()
-    return true, "SEASON_ACTIVATION_DETAIL_REQUESTED"
+    return handleSeasonActivationDigest(message, sender, channel, resolved, state, peer)
   end
+
   if message.type == "DIGEST" and message.entityType == "SEASONAL_ROSTER" then
-    local enrollmentEntity = Dibs.SeasonalRoster and Dibs.SeasonalRoster.IsEnrollmentEntity
-      and Dibs.SeasonalRoster.IsEnrollmentEntity(message.entityId)
-    if not finiteInteger(message.revision) or message.revision < 1 or type(message.entityId) ~= "string"
-      or #message.entityId < 1 or #message.entityId > (enrollmentEntity and 194 or 96) or type(message.contentHash) ~= "string"
-      or #message.contentHash > 128
-      or not message.protocol or not message.protocol.capabilities
-      or message.protocol.capabilities.seasonalRoster ~= true then return false, "INVALID_SEASONAL_ROSTER_DIGEST" end
-    if not enrollmentEntity and resolved.role ~= "gm" and resolved.role ~= "officer" then return false, "GUILD_ADMIN_REQUIRED" end
-    local enabled = Dibs.FeatureRegistry and Dibs.FeatureRegistry.RequireEnabled
-      and Dibs.FeatureRegistry.RequireEnabled("seasonalRoster", { silent = true })
-    if enabled ~= true then return false, "MODULE_DISABLED" end
-    local roster = Dibs.SeasonalRoster
-    local stateReader = enrollmentEntity and roster and roster.GetSyncEntityState or roster and roster.GetCurrentRevision
-    local currentRevision, currentReason, currentHash = stateReader and stateReader(message.entityId)
-    if currentRevision == nil then return false, currentReason or "ROSTER_UNAVAILABLE" end
-    if message.revision > currentRevision then
-      local state = ensure()
-      state.seasonalRosterTargets = state.seasonalRosterTargets or {}
-      local target = state.seasonalRosterTargets[message.entityId]
-      if target and tonumber(target.revision) > message.revision then return true, "SEASONAL_ROSTER_OLDER_DIGEST" end
-      if target and target.contentHash and target.revision == message.revision and target.contentHash ~= message.contentHash then
-        Sync.MarkSyncBehind("SEASONAL_ROSTER_CONFLICT")
-        return false, "SEASONAL_ROSTER_CONFLICT"
-      end
-      state.seasonalRosterTargets[message.entityId] = { revision = message.revision,
-        contentHash = message.contentHash, source = resolved.displayName }
-      Sync.MarkSyncBehind("SEASONAL_ROSTER_PARENT_MISSING")
-      local requested, requestReason = sendDetailFetch({ { entityType = "SEASONAL_ROSTER",
-        entityId = message.entityId, revision = currentRevision + 1 } }, resolved.displayName)
-      if not requested then return false, requestReason end
-      return true, "SEASONAL_ROSTER_DETAIL_REQUESTED"
-    end
-    if message.revision == currentRevision and message.contentHash ~= currentHash then
-      Sync.MarkSyncBehind("SEASONAL_ROSTER_CONFLICT")
-      return false, "SEASONAL_ROSTER_CONFLICT"
-    end
-    return true, "SEASONAL_ROSTER_CURRENT"
+    return handleSeasonalRosterDigest(message, sender, channel, resolved, state, peer)
   end
+
   if message.type == "DIGEST" and message.entityType == "AUTHORITY" then
-    if not isAdmin(resolved.displayName) or type(message.contentHash) ~= "string" then return false, "INVALID_AUTHORITY_DIGEST" end
-    local localSignal = Dibs.Governance and Dibs.Governance.BuildAuthoritySignal and Dibs.Governance.BuildAuthoritySignal()
-    if not localSignal or localSignal.contentHash ~= message.contentHash then
-      ensure().authorityTarget = { entityId = message.entityId, contentHash = message.contentHash, source = resolved.displayName }
-      Sync.MarkSyncBehind("AUTHORITY_DETAIL_MISSING")
-      sendDetailFetch({ { entityType = "AUTHORITY_SIGNAL", entityId = message.entityId, revision = 1, contentHash = message.contentHash } }, resolved.displayName)
-      return true, "AUTHORITY_DETAIL_REQUESTED"
-    end
-    local authorityTarget = ensure().authorityTarget
-    if not authorityTarget or authorityTarget.contentHash == message.contentHash then
-      ensure().authorityTarget = nil
-      clearSyncBehindReasons("AUTHORITY_DETAIL_MISSING")
-    end
-    return true, "AUTHORITY_CURRENT"
+    return handleAuthorityDigest(message, sender, channel, resolved, state, peer)
   end
+
   if message.type == "DIGEST" then
-    if message.entityType ~= "PREDIB_INDEX" or type(message.index) ~= "table" or #message.index > MAX_INDEX
-      or type(message.contentHash) ~= "string" or hash(message.index) ~= message.contentHash then return false, "INVALID_DIGEST" end
-    local ledgerId = message.ledgerId or "guild-primary"
-    if not isApprovedLedger(ledgerId) then return false, "LEDGER_NOT_APPROVED" end
-    local needed = {}
-    local localMember = localSnapshot()
-    local senderIsAdmin = resolved.role == "gm" or resolved.role == "officer"
-    local adminExchange = (resolved.role == "gm" or resolved.role == "officer")
-      and (localRole() == "gm" or localRole() == "officer")
-    for _, entry in ipairs(message.index) do
-      if type(entry) ~= "table" or type(entry.requestId) ~= "string" or not finiteInteger(entry.revision)
-        or type(entry.contentHash) ~= "string" or (entry.ledgerId ~= nil and entry.ledgerId ~= ledgerId)
-        or (ledgerId ~= "guild-primary" and entry.ledgerId ~= ledgerId) then return false, "INVALID_DIGEST" end
-    end
-    local requestsById = Dibs.PreDibs and Dibs.PreDibs.GetHistoryLookup
-      and Dibs.PreDibs.GetHistoryLookup(ledgerId) or nil
-    if type(requestsById) ~= "table" then
-      requestsById = {}
-      for _, request in ipairs(Dibs.PreDibs and Dibs.PreDibs.GetHistory
-        and Dibs.PreDibs.GetHistory(ledgerId) or {}) do
-        if type(request) == "table" and type(request.requestId) == "string"
-          and requestsById[request.requestId] == nil then
-          requestsById[request.requestId] = request
-        end
-      end
-    end
-    for _, entry in ipairs(message.index) do
-      local current = requestsById[entry.requestId]
-      local currentRevision = current and (tonumber(current.revision) or 1) or 0
-      if tonumber(entry.revision) > currentRevision then
-        -- Only fetch details this sender will serve and this client will accept
-        -- (owner, officer-to-officer relay, or restoring the recipient's own
-        -- request from an Officer); otherwise the client would stay
-        -- behind forever waiting for a detail that is never sent. Entries without
-        -- an owner name keep the previous fetch behavior.
-        local owner = type(entry.playerName) == "string" and member(entry.playerName) or nil
-        local ownerRecovery = owner and localMember and owner.memberKey == localMember.memberKey and senderIsAdmin
-        if entry.playerName == nil or (owner and (owner.memberKey == resolved.memberKey or adminExchange or ownerRecovery)) then
-          needed[#needed + 1] = { entityType = "PREDIB_REQUEST", entityId = entry.requestId,
-            ledgerId = ledgerId, revision = entry.revision, contentHash = entry.contentHash }
-          rememberPredibRequest(needed[#needed], resolved.displayName)
-        end
-      end
-      if tonumber(entry.revision) == currentRevision and current and requestHash(current) ~= entry.contentHash then return false, "REQUEST_CONFLICT" end
-    end
-    if #needed > 0 then Sync.MarkSyncBehind("MISSING_DETAIL"); sendPredibFetches(needed, resolved.displayName) end
-    return true, #needed > 0 and "DETAIL_REQUESTED" or "DIGEST_CURRENT"
+    return handleGenericDigest(message, sender, channel, resolved, state, peer)
   end
+
   if message.type == "DETAIL_FETCH" then
-    if type(message.requests) ~= "table" or #message.requests > 32 then return false, "INVALID_FETCH" end
-    for _, requested in ipairs(message.requests) do
-      if requested.entityType == "PREDIB_REQUEST" and type(requested.entityId) == "string" then
-        local ledgerId = requested.ledgerId
-        if ledgerId == nil then ledgerId = "guild-primary" end
-        if not isApprovedLedger(ledgerId) then return false, "LEDGER_NOT_APPROVED" end
-        local request = localRequest(requested.entityId, ledgerId)
-        local owner = request and member(request.playerName)
-        local localMember = localSnapshot()
-        local ownerIsLocal = owner and localMember and owner.memberKey == localMember.memberKey
-        local recipientIsOwner = owner and owner.memberKey == resolved.memberKey
-        local localIsAdmin = localRole() == "gm" or localRole() == "officer"
-        local officerRelay = (localRole() == "gm" or localRole() == "officer")
-          and (resolved.role == "gm" or resolved.role == "officer")
-        if request and owner and (ownerIsLocal or officerRelay or (localIsAdmin and recipientIsOwner)) then
-          requestDetail(resolved.displayName, requested.entityId, ledgerId, recipientIsOwner and not isAdmin(resolved.displayName))
-        end
-      elseif requested.entityType == "GOVERNANCE" then
-        local governanceState = Dibs.Governance and Dibs.Governance.GetState and Dibs.Governance.GetState()
-        local record = governanceState and governanceState.records and governanceState.records[tostring(requested.revision)]
-        if record and tonumber(record.governanceRevision) == tonumber(requested.revision)
-          and (not requested.contentHash or requested.contentHash == record.contentHash) then
-          local baseline = Dibs.HistoricalBaseline and Dibs.HistoricalBaseline.GetBaseline and Dibs.HistoricalBaseline.GetBaseline()
-          if baseline and baseline.legacyBaselineHash then
-            Sync.SendDetail("LEGACY_BASELINE", baseline.legacyBaselineHash, 1, baseline.legacyBaselineHash, baseline, resolved.displayName)
-          end
-          local current = Dibs.Governance.GetState()
-          local firstRevision = math.max(1, tonumber(requested.parentRevision) and tonumber(requested.parentRevision) + 1 or 1)
-          for revision = firstRevision, tonumber(requested.revision) do
-            local nextRecord = current.records and current.records[tostring(revision)]
-            if not nextRecord then break end
-            Sync.SendDetail("GOVERNANCE", tostring(nextRecord.governanceRevision), nextRecord.governanceRevision, nextRecord.contentHash, nextRecord, resolved.displayName)
-          end
-        end
-      elseif requested.entityType == "LEGACY_BASELINE" then
-        local baseline = Dibs.HistoricalBaseline and Dibs.HistoricalBaseline.GetBaseline and Dibs.HistoricalBaseline.GetBaseline()
-        if baseline and baseline.legacyBaselineHash and (not requested.contentHash or requested.contentHash == baseline.legacyBaselineHash) then
-          Sync.SendDetail("LEGACY_BASELINE", baseline.legacyBaselineHash, 1, baseline.legacyBaselineHash, baseline, resolved.displayName)
-        end
-      elseif requested.entityType == "OPERATIONAL_POLICY" and Dibs.OperationalPolicy then
-        local record = Dibs.OperationalPolicy.GetRecord and Dibs.OperationalPolicy.GetRecord(requested.revision)
-        if record and tonumber(record.policyRevision) == tonumber(requested.revision)
-          and (not requested.contentHash or requested.contentHash == record.contentHash) then
-          Sync.SendDetail("OPERATIONAL_POLICY", tostring(record.policyRevision), record.policyRevision, record.contentHash, record, resolved.displayName)
-        end
-      elseif requested.entityType == "SEASON_CATALOG" and Dibs.Seasons then
-        local record = Dibs.Seasons.GetCatalogRecord and Dibs.Seasons.GetCatalogRecord(requested.revision)
-        if record and tonumber(record.catalogRevision) == tonumber(requested.revision)
-          and (not requested.contentHash or requested.contentHash == record.contentHash) then
-          Sync.SendDetail("SEASON_CATALOG", tostring(record.catalogRevision), record.catalogRevision, record.contentHash, record, resolved.displayName)
-        end
-      elseif requested.entityType == "SEASON_IDENTITY" and Dibs.SeasonalRoster then
-        local roster = Dibs.SeasonalRoster
-        local payload = roster.GetActivationIdentitySyncPayload and roster.GetActivationIdentitySyncPayload(requested.entityId)
-        if payload and tonumber(payload.revision) == tonumber(requested.revision)
-          and (not requested.contentHash or requested.contentHash == payload.contentHash)
-          and (message.protocol and message.protocol.capabilities or {}).seasonalActivationManifest == true then
-          Sync.SendDetail("SEASON_IDENTITY", requested.entityId, payload.revision,
-            payload.contentHash, payload, resolved.displayName)
-        end
-      elseif requested.entityType == "SEASON_ACTIVATION" and Dibs.SeasonalRoster then
-        local roster = Dibs.SeasonalRoster
-        local payload = roster.GetActivationSyncPayload and roster.GetActivationSyncPayload(requested.entityId)
-        if payload and tonumber(payload.revision) == tonumber(requested.revision)
-          and (not requested.contentHash or requested.contentHash == payload.contentHash)
-          and (message.protocol and message.protocol.capabilities or {}).seasonalActivationManifest == true then
-          Sync.SendDetail("SEASON_ACTIVATION", requested.entityId, payload.revision,
-            payload.contentHash, payload, resolved.displayName)
-        end
-      elseif requested.entityType == "SEASONAL_ROSTER" and Dibs.SeasonalRoster then
-        local role = localRole()
-        local enabled = Dibs.FeatureRegistry and Dibs.FeatureRegistry.RequireEnabled
-          and Dibs.FeatureRegistry.RequireEnabled("seasonalRoster", { silent = true })
-        local enrollmentEntity = Dibs.SeasonalRoster.IsEnrollmentEntity
-          and Dibs.SeasonalRoster.IsEnrollmentEntity(requested.entityId)
-        local localMember = localSnapshot()
-        local record = enabled == true and enrollmentEntity and Dibs.SeasonalRoster.GetSyncEntityRevision
-          and Dibs.SeasonalRoster.GetSyncEntityRevision(requested.entityId, requested.revision)
-          or enabled == true and not enrollmentEntity and (role == "gm" or role == "officer")
-            and Dibs.SeasonalRoster.GetSyncRevision(requested.entityId, requested.revision)
-        local mayServe = record and (not enrollmentEntity or record.ownerCharacterKey == (localMember or {}).memberKey
-          or role == "gm" or role == "officer")
-        local snapshotRevision = record and record.action == "SEASON_ALLOCATION_PUBLISHED"
-        local snapshotPeerSupported = not snapshotRevision or message.protocol and message.protocol.capabilities
-          and message.protocol.capabilities.seasonalAllocationSnapshot == true
-        local timingPeerSupported = not record or record.action ~= "SEASON_TIMING_UPDATED"
-          or message.protocol and message.protocol.capabilities
-            and message.protocol.capabilities.seasonalTimingUpdate == true
-        if enabled == true and mayServe
-          and snapshotPeerSupported
-          and timingPeerSupported
-          and message.protocol and message.protocol.capabilities
-          and message.protocol.capabilities.seasonalRoster == true then
-          if record and (not requested.contentHash or requested.contentHash == record.contentHash) then
-            Sync.SendDetail("SEASONAL_ROSTER", requested.entityId, record.revision, record.contentHash, record, resolved.displayName)
-          end
-        end
-      elseif requested.entityType == "AUTHORITY_SIGNAL" and Dibs.Governance and Dibs.Governance.BuildAuthoritySignal then
-        local signal = Dibs.Governance.BuildAuthoritySignal()
-        if signal and signal.state ~= "LEGACY_LOCAL" and (localRole() == "gm" or (signal.coordinator and signal.coordinator.memberKey == (localSnapshot() or {}).memberKey)) then
-          Sync.SendAuthoritySignal(resolved.displayName)
-        end
-      elseif requested.entityType == "AWARD_COMMIT" and Dibs.Ledger and Dibs.Ledger.GetCanonicalCommit then
-        local epoch, sequence = tostring(requested.entityId or ""):match("^(%d+):(%d+)$")
-        local ledgerId = requested.ledgerId or "guild-primary"
-        local commit = isApprovedLedger(ledgerId) and epoch and sequence
-          and Dibs.Ledger.GetCanonicalCommit(tonumber(epoch), tonumber(sequence), ledgerId)
-        local authority = Dibs.Governance and Dibs.Governance.GetAuthorityState and Dibs.Governance.GetAuthorityState()
-        local localMember = localSnapshot()
-        if commit and authority and authority.state == "ACTIVE" and localMember and authority.coordinator
-          and authority.coordinator.memberKey == localMember.memberKey then
-          if commit.recordClass == "LEDGER_OPERATION_COMMIT" then
-            if (message.protocol and message.protocol.capabilities or {}).ledgerOperationCommit == true then
-              Sync.SendDisputeOperationCommit(commit, resolved.displayName)
-            end
-          else
-            Sync.SendAwardCommit(commit, resolved.displayName)
-          end
-        end
-      end
-    end
-    return true, "DETAIL_SENT"
+    return handleDetailFetch(message, sender, channel, resolved, state, peer)
   end
+
   if message.type == "TRANSFER_BEGIN" then
-    if type(message.transferId) ~= "string" or #message.transferId > 128 or type(message.entityType) ~= "string" or type(message.entityId) ~= "string" or not finiteInteger(message.revision) or not finiteInteger(message.chunkCount) or message.chunkCount < 1 or message.chunkCount > MAX_CHUNKS or type(message.contentHash) ~= "string" or type(message.payloadHash) ~= "string" then return false, "INVALID_TRANSFER_BEGIN" end
-    if message.entityType ~= "SEASON_CALENDAR_OPERATION" and message.entityType ~= "SEASON_POLICY_DRAFT" and message.entityType ~= "PREDIB_REQUEST" and message.entityType ~= "VAULT_DETAIL" and message.entityType ~= "GOVERNANCE" and message.entityType ~= "OPERATIONAL_POLICY" and message.entityType ~= "LEGACY_BASELINE" and message.entityType ~= "LEGACY_RECOVERY_PACKAGE" and message.entityType ~= "AUTHORITY_SIGNAL" and message.entityType ~= "AUTHORITY_ORPHAN" and message.entityType ~= "AWARD_COMMIT" and message.entityType ~= "LEDGER_OPERATION_COMMIT" and message.entityType ~= "AWARD_PROPOSAL" and message.entityType ~= "LEDGER_OPERATION_PROPOSAL" and message.entityType ~= "SEASON_CATALOG" and message.entityType ~= "SEASONAL_ROSTER" and message.entityType ~= "SEASON_ACTIVATION" and message.entityType ~= "SEASON_IDENTITY" and message.entityType ~= "REQUEST_MESSAGE" then return false, "UNSUPPORTED_ENTITY" end
-    if message.entityType == "SEASON_POLICY_DRAFT" then
-      if channel ~= "OFFICER" then return false, "INVALID_SYNC_CHANNEL" end
-      if resolved.role ~= "gm" and resolved.role ~= "officer" then return false, "GUILD_ADMIN_REQUIRED" end
-      if localRole() ~= "gm" and localRole() ~= "officer" then return false, "GUILD_ADMIN_REQUIRED" end
-      local enabled = Dibs.FeatureRegistry and Dibs.FeatureRegistry.RequireEnabled
-        and Dibs.FeatureRegistry.RequireEnabled("seasonalRoster", { silent = true })
-      if enabled ~= true then return false, "MODULE_DISABLED" end
-      if not message.protocol or not message.protocol.capabilities
-        or message.protocol.capabilities.seasonalPolicyDraft ~= true then return false, "POLICY_DRAFT_PEER_UNSUPPORTED" end
-      if message.revision < 1 or #message.entityId < 1 or #message.entityId > 96
-        or #message.contentHash < 1 or #message.contentHash > 128 or #message.payloadHash > 128 then
-        return false, "INVALID_POLICY_DRAFT_TRANSFER"
-      end
-    end
-    if message.entityType == "SEASON_CALENDAR_OPERATION" then
-      if channel ~= "GUILD" then return false, "INVALID_SYNC_CHANNEL" end
-      local allowed, calendarReason = Sync._calendarTransport.allowed(message.protocol)
-      if not allowed then return false, calendarReason end
-      if type(message.revision) ~= "number" or message.revision < 1 or message.revision > 2147483646
-        or #message.transferId < 1 or #message.entityId < 1 or #message.entityId > 96
-        or #message.contentHash < 1 or #message.contentHash > 128
-        or #message.payloadHash < 1 or #message.payloadHash > 128 then
-        return false, "INVALID_CALENDAR_TRANSFER"
-      end
-    end
-    if (message.entityType == "SEASON_ACTIVATION" or message.entityType == "SEASON_IDENTITY") then
-      local allowed, activationReason = Sync._activationTransport.peerAllowed(message, resolved)
-      if not allowed then return false, activationReason end
-      if type(message.revision) ~= "number" or message.revision < 1 or message.revision == math.huge
-        or #message.entityId < 1 or #message.entityId > 194
-        or #message.contentHash < 1 or #message.contentHash > 128 or #message.payloadHash > 128 then
-        return false, "INVALID_SEASON_ACTIVATION_TRANSFER"
-      end
-    end
-    if message.entityType == "SEASONAL_ROSTER" then
-      local enrollmentEntity = Dibs.SeasonalRoster and Dibs.SeasonalRoster.IsEnrollmentEntity
-        and Dibs.SeasonalRoster.IsEnrollmentEntity(message.entityId)
-      if message.revision < 1 or #message.entityId < 1 or #message.entityId > (enrollmentEntity and 194 or 96)
-        or #message.contentHash > 128 or #message.payloadHash > 128 then return false, "INVALID_SEASONAL_ROSTER_TRANSFER" end
-      local enabled = Dibs.FeatureRegistry and Dibs.FeatureRegistry.RequireEnabled
-        and Dibs.FeatureRegistry.RequireEnabled("seasonalRoster", { silent = true })
-      if enabled ~= true then return false, "MODULE_DISABLED" end
-      if not enrollmentEntity and resolved.role ~= "gm" and resolved.role ~= "officer" then return false, "GUILD_ADMIN_REQUIRED" end
-      if not message.protocol or not message.protocol.capabilities
-        or message.protocol.capabilities.seasonalRoster ~= true then return false, "SEASONAL_ROSTER_PEER_UNSUPPORTED" end
-    end
-    local transferLedgerId
-    if message.entityType == "LEDGER_OPERATION_COMMIT" then
-      local ledger = Dibs.Ledger
-      if not ledger or type(ledger.IsDisputeOperationTransportEnabled) ~= "function"
-        or ledger.IsDisputeOperationTransportEnabled() ~= true
-        or type(ledger.ApplyDisputeOperationCommit) ~= "function" then
-        return false, "CANONICAL_DISPUTE_OPERATIONS_DISABLED"
-      end
-      if not message.protocol or not message.protocol.capabilities
-        or message.protocol.capabilities.ledgerOperationCommit ~= true
-        or message.protocol.operationProtocolVersion ~= 1 or message.protocol.operationSchemaVersion ~= 1 then
-        return false, "LEDGER_OPERATION_PEER_UNSUPPORTED"
-      end
-      transferLedgerId = message.ledgerId
-      if transferLedgerId == nil then transferLedgerId = "guild-primary" end
-      if not isApprovedLedger(transferLedgerId) then return false, "LEDGER_NOT_APPROVED" end
-      if not finiteInteger(message.revision) or message.revision < 1
-        or #message.entityId > 128 or #message.contentHash > 128 or #message.payloadHash > 128 then
-        return false, "INVALID_OPERATION_COMMIT_TRANSFER"
-      end
-      local authority = Dibs.Governance and Dibs.Governance.GetAuthorityState and Dibs.Governance.GetAuthorityState()
-      if not authority or authority.state ~= "ACTIVE" or not authority.coordinator
-        or authority.coordinator.memberKey ~= resolved.memberKey
-        or (resolved.role ~= "gm" and resolved.role ~= "officer") then return false, "CURRENT_COORDINATOR_REQUIRED" end
-    elseif message.entityType == "LEDGER_OPERATION_PROPOSAL" then
-      if channel ~= "WHISPER" then return false, "OPERATION_PROPOSAL_WHISPER_REQUIRED" end
-      if not operationTransportEnabled() then return false, "CANONICAL_DISPUTE_OPERATIONS_DISABLED" end
-      local compatible, compatibilityReason = operationProtocolCompatible(message.protocol, message.addonVersion)
-      if not compatible then return false, compatibilityReason end
-      transferLedgerId = message.ledgerId
-      if not isApprovedLedger(transferLedgerId) then return false, "LEDGER_NOT_APPROVED" end
-      if message.revision ~= 1 or #message.entityId < 1 or #message.entityId > 160
-        or #message.contentHash < 1 or #message.contentHash > 128
-        or #message.payloadHash < 1 or #message.payloadHash > 128 then
-        return false, "INVALID_OPERATION_PROPOSAL_TRANSFER"
-      end
-      local authority, localMember, coordinator = currentVerifiedCoordinator()
-      if not authority or not localMember or not coordinator
-        or coordinator.memberKey ~= localMember.memberKey then return false, "CURRENT_COORDINATOR_REQUIRED" end
-      if resolved.memberKey == coordinator.memberKey or not hasOperationAuthority(resolved) then
-        return false, "PROPOSER_NOT_AUTHORIZED"
-      end
-    elseif message.entityType == "AWARD_COMMIT" or message.entityType == "PREDIB_REQUEST" then
-      transferLedgerId = message.ledgerId
-      if transferLedgerId == nil then transferLedgerId = "guild-primary" end
-      if not isApprovedLedger(transferLedgerId) then return false, "LEDGER_NOT_APPROVED" end
-    end
-    local trustedRelay, relayChain = false, false
-    if message.entityType == "GOVERNANCE" and resolved.role ~= "gm" then
-      relayChain = relayChainAllows(message.entityType, message.revision, resolved)
-      trustedRelay = relayChain or hasTrustedDigest(message.entityType, message.revision, message.contentHash)
-      if not trustedRelay then return false, "APPROVED_DIGEST_REQUIRED" end
-    end
-    if message.entityType == "OPERATIONAL_POLICY" then
-      local writerAllowed = false
-      local writerReason = "POLICY_WRITER_REQUIRED"
-      if Dibs.OperationalPolicy and Dibs.OperationalPolicy.CanWrite then
-        local authorization = { Dibs.OperationalPolicy.CanWrite(resolved.displayName) }
-        writerAllowed, writerReason = authorization[1], authorization[2]
-      end
-      if not writerAllowed then
-        relayChain = relayChainAllows(message.entityType, message.revision, resolved)
-        trustedRelay = relayChain or hasTrustedDigest(message.entityType, message.revision, message.contentHash)
-        if not trustedRelay then return false, writerReason or "POLICY_WRITER_REQUIRED" end
-      end
-    end
-    if message.entityType == "LEGACY_BASELINE" and resolved.role ~= "gm" then
-      trustedRelay = hasTrustedDigest(message.entityType, message.revision, message.contentHash)
-      if not trustedRelay then return false, "GUILD_MASTER_REQUIRED" end
-    end
-    if message.entityType == "SEASON_CATALOG" then
-      local writerAllowed = false
-      local writerReason = "POLICY_WRITER_REQUIRED"
-      if Dibs.OperationalPolicy and Dibs.OperationalPolicy.CanWrite then
-        writerAllowed, writerReason = Dibs.OperationalPolicy.CanWrite(resolved.displayName)
-      end
-      if not writerAllowed then
-        relayChain = relayChainAllows(message.entityType, message.revision, resolved)
-        trustedRelay = relayChain or hasTrustedDigest(message.entityType, message.revision, message.contentHash)
-        if not trustedRelay then return false, writerReason or "POLICY_WRITER_REQUIRED" end
-      end
-    end
-    local existing = Dibs.runtime.v2Transfers[message.transferId]
-    if existing then
-      if existing.sender == resolved.memberKey and existing.entityType == message.entityType and existing.entityId == message.entityId
-        and tonumber(existing.revision) == tonumber(message.revision) and existing.contentHash == message.contentHash
-        and existing.payloadHash == message.payloadHash and tonumber(existing.chunkCount) == tonumber(message.chunkCount)
-        and existing.ledgerId == transferLedgerId then
-        return true, "IDEMPOTENT_TRANSFER_BEGIN"
-      end
-      return false, "TRANSFER_ID_CONFLICT"
-    end
-    local count = 0; for _ in pairs(Dibs.runtime.v2Transfers) do count = count + 1 end; if count >= MAX_TRANSFERS then return false, "TRANSFER_CAPACITY" end
-    Dibs.runtime.v2Transfers[message.transferId] = { transferId = message.transferId, sender = resolved.memberKey,
-      entityType = message.entityType, entityId = message.entityId, revision = message.revision,
-      contentHash = message.contentHash, payloadHash = message.payloadHash, chunkCount = message.chunkCount,
-      ledgerId = transferLedgerId,
-      operationProtocolVersion = message.entityType == "LEDGER_OPERATION_PROPOSAL"
-        and message.protocol.operationProtocolVersion or nil,
-      operationSchemaVersion = message.entityType == "LEDGER_OPERATION_PROPOSAL"
-        and message.protocol.operationSchemaVersion or nil,
-      chunks = {}, receivedChunks = 0, totalBytes = 0, expiresAt = time() + TTL,
-      trustedRelay = trustedRelay, relayChain = relayChain }
-    return true, "TRANSFER_STARTED"
+    return handleTransferBegin(message, sender, channel, resolved, state, peer)
   end
+
   if message.type == "TRANSFER_CHUNK" then
-    local transfer = Dibs.runtime.v2Transfers[message.transferId]; local index = tonumber(message.chunkIndex)
-    if not transfer or transfer.sender ~= resolved.memberKey or not finiteInteger(index) or index < 1 or index > transfer.chunkCount or type(message.chunk) ~= "string" or #message.chunk > MAX_BYTES then return false, "INVALID_TRANSFER_CHUNK" end
-    if transfer.chunks[index] and transfer.chunks[index] ~= message.chunk then Dibs.runtime.v2Transfers[message.transferId] = nil; return false, "CONFLICTING_CHUNK" end
-    if not transfer.chunks[index] then transfer.totalBytes = transfer.totalBytes + #message.chunk; transfer.receivedChunks = transfer.receivedChunks + 1 end
-    if transfer.totalBytes > MAX_BYTES then Dibs.runtime.v2Transfers[message.transferId] = nil; return false, "PAYLOAD_TOO_LARGE" end
-    transfer.chunks[index] = message.chunk; return true, "CHUNK_ACCEPTED"
+    return handleTransferChunk(message, sender, channel, resolved, state, peer)
   end
+
   if message.type == "TRANSFER_END" then
-    local transfer = Dibs.runtime.v2Transfers[message.transferId]
-    if not transfer or transfer.sender ~= resolved.memberKey then return false, "INVALID_TRANSFER_END" end
-    if message.entityType ~= nil and message.entityType ~= transfer.entityType
-      or message.entityId ~= nil and message.entityId ~= transfer.entityId
-      or message.revision ~= nil and tonumber(message.revision) ~= tonumber(transfer.revision)
-      or message.contentHash ~= nil and message.contentHash ~= transfer.contentHash then
-      return false, "TRANSFER_METADATA_MISMATCH"
-    end
-    local transferLedgerId = message.ledgerId
-    if transfer.entityType == "AWARD_COMMIT" or transfer.entityType == "LEDGER_OPERATION_COMMIT"
-      or transfer.entityType == "LEDGER_OPERATION_PROPOSAL"
-      or transfer.entityType == "PREDIB_REQUEST" then
-      if transferLedgerId == nil then transferLedgerId = "guild-primary" end
-    end
-    if transfer.ledgerId ~= transferLedgerId then
-      return false, "LEDGER_SCOPE_MISMATCH"
-    end
-    local chunks = {}; for i = 1, transfer.chunkCount do if not transfer.chunks[i] then return false, "MISSING_TRANSFER_CHUNK" end; chunks[#chunks + 1] = transfer.chunks[i] end
-    Dibs.runtime.v2Transfers[message.transferId] = nil
-    local raw = table.concat(chunks); if hash(raw) ~= transfer.payloadHash then return false, "PAYLOAD_HASH_MISMATCH" end
-    local payload = Dibs.Ace3.Deserialize(raw); if type(payload) ~= "table" then return false, "DESERIALIZE_FAILED" end
-    if transfer.entityType == "SEASON_CALENDAR_OPERATION" then
-      if channel ~= "GUILD" then return false, "INVALID_SYNC_CHANNEL" end
-      local allowed, calendarReason = Sync._calendarTransport.allowed(message.protocol)
-      if not allowed then return false, calendarReason end
-      return Sync._calendarTransport.receive(payload, transfer, sender)
-    end
-    if transfer.entityType == "SEASON_POLICY_DRAFT" then
-      if channel ~= "OFFICER" then return false, "INVALID_SYNC_CHANNEL" end
-      if payload.seasonId ~= transfer.entityId or tonumber(payload.draftRevision) ~= tonumber(transfer.revision)
-        or payload.contentHash ~= transfer.contentHash then return false, "ENTITY_IDENTITY_MISMATCH" end
-      local roster = Dibs.SeasonalRoster
-      if not roster or not roster.ApplyPolicyDraftSyncPayload then return false, "ROSTER_UNAVAILABLE" end
-      return roster.ApplyPolicyDraftSyncPayload(payload, resolved.displayName)
-    end
-    if transfer.entityType == "SEASON_IDENTITY" then
-      local allowed, identityReason = Sync._activationTransport.peerAllowed(message, resolved)
-      if not allowed then return false, identityReason end
-      if (payload.entityId or payload.seasonId) ~= transfer.entityId
-        or tonumber(payload.revision) ~= tonumber(transfer.revision)
-        or payload.contentHash ~= transfer.contentHash then return false, "ENTITY_IDENTITY_MISMATCH" end
-      local roster = Dibs.SeasonalRoster
-      if not roster or not roster.ApplyActivationIdentitySyncPayload then return false, "ROSTER_UNAVAILABLE" end
-      return roster.ApplyActivationIdentitySyncPayload(payload, resolved.displayName)
-    end
-    if transfer.entityType == "SEASON_ACTIVATION" then
-      local allowed, activationReason = Sync._activationTransport.peerAllowed(message, resolved)
-      if not allowed then return false, activationReason end
-      local expanded, expandReason = Sync._activationTransport.expandManifest(payload)
-      if not expanded then return false, expandReason end
-      payload = expanded
-      if payload.seasonId ~= transfer.entityId or tonumber(payload.revision) ~= tonumber(transfer.revision)
-        or payload.contentHash ~= transfer.contentHash then return false, "ENTITY_IDENTITY_MISMATCH" end
-      local roster = Dibs.SeasonalRoster
-      if not roster or not roster.ApplyActivationSyncPayload then return false, "ROSTER_UNAVAILABLE" end
-      local targets, count = ensure().seasonActivationTargets or {}, 0
-      for _ in pairs(targets) do count = count + 1 end
-      if not targets[transfer.entityId] and count >= MAX_TRANSFERS then return false, "ACTIVATION_STAGE_CAPACITY" end
-      local target = targets[transfer.entityId]
-      if target and target.revision == transfer.revision and target.contentHash ~= transfer.contentHash then
-        return false, "SEASON_ACTIVATION_CONFLICT"
-      end
-      local ok, applyReason = roster.ApplyActivationSyncPayload(payload, resolved.displayName)
-      if ok or applyReason == "ACTIVATION_DEPENDENCIES_MISSING" or applyReason == "SEASON_NOT_FOUND" then
-        local remembered, rememberReason = Sync._activationTransport.rememberTarget(transfer.entityId, transfer.revision,
-          transfer.contentHash, resolved.displayName, payload)
-        if not remembered then return false, rememberReason end
-        remembered.requestAt = nil
-        Sync.RetrySeasonActivations()
-        if applyReason == "SEASON_NOT_FOUND" then return true, "ACTIVATION_STAGED" end
-      end
-      return ok, applyReason
-    end
-    return applyTransferEntity(payload, transfer, resolved, message, channel)
+    return handleTransferEnd(message, sender, channel, resolved, state, peer)
   end
   return false, "UNSUPPORTED_MESSAGE"
 end
