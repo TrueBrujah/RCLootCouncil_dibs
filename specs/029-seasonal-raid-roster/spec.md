@@ -378,6 +378,19 @@ l'écriture est refusée. Suite à cette implémentation, l'offre d'édition de
 FR-077/FR-079 est active pour les acteurs privilégiés; les contextes joueur et
 lecture seule restent sans aucune action d'écriture.
 
+**Écarts résiduels documentés (2026-12-24) :**
+- FR-078 partiel : la surface joueur en lecture seule (`SeasonCalendarView`
+  direct) ne propose pas encore la bascule Semaine/Mois — elle affiche la vue
+  mois, complète et fonctionnelle. La bascule n'existe que dans le parcours
+  contrôleur (officier). Aligner la surface lecture seule sur la bascule est du
+  travail résiduel admis; la migration vers une surface contrôleur unique est
+  la voie privilégiée mais exige le flux de projection bornée
+  (`getProjectionPage`) dans le contrôleur.
+- Les marqueurs d'inscription en vue semaine sont des annotations texte dans
+  les en-têtes de jours; la navigation directe vers l'inscription par clic sur
+  le jour marqué reste disponible en vue mois (désormais aussi dans le parcours
+  contrôleur officier, correction du transfert des marqueurs).
+
 ### Calendrier-hub type Outlook — direction approuvée (2026-12-23)
 
 Décisions utilisateur du 2026-12-23 : le calendrier visuel devient la surface
