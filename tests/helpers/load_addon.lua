@@ -81,6 +81,7 @@ local TOC_FILES = {
   "ui/DataUI.lua",
   "ui/DebugLogsUI.lua",
   "ui/SeasonCalendar.lua",
+  "ui/SeasonCalendarWeekView.lua",
   "ui/SeasonCalendarEditor.lua",
   "ui/SeasonCalendarController.lua",
   "ui/SeasonCalendarAssignments.lua",
@@ -167,7 +168,8 @@ local function makeAce3()
     table.insert(dialog.added, { name = name, displayName = displayName, parent = parent, group = group })
     return dialog.added[#dialog.added]
   end
-  local gui = { widgetTypes = {}, widgetVersions = {}, widgetPools = {} }
+  local gui = { widgetTypes = {}, widgetVersions = {}, widgetPools = {}, layouts = {} }
+  function gui:RegisterLayout(name, layoutFunc) self.layouts[name] = layoutFunc end
   function gui:GetWidgetVersion(kind) return self.widgetVersions[kind] end
   function gui:RegisterWidgetType(kind, constructor, version)
     if (self.widgetVersions[kind] or 0) < version then

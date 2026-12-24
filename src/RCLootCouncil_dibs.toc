@@ -73,6 +73,7 @@ ui/LogsUI.lua
 ui/DataUI.lua
 ui/DebugLogsUI.lua
 ui/SeasonCalendar.lua
+ui/SeasonCalendarWeekView.lua
 ui/SeasonCalendarEditor.lua
 ui/SeasonCalendarController.lua
 ui/SeasonCalendarAssignments.lua

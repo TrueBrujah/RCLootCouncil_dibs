@@ -387,6 +387,7 @@ end
 
 function Controller.Render(shell, parent, state, options)
   local ui, view, editor, calendar = Dibs.AceGUI, Dibs.SeasonCalendarView, Dibs.SeasonCalendarEditor, Dibs.RaidCalendar
+  local weekView = Dibs.SeasonCalendarWeekView
   if not ui or not view or not editor or not calendar then return nil, "dependencies-unavailable" end
   if type(state) ~= "table" or type(state.calendar) ~= "table"
     or (state.editor ~= nil and (type(state.editor) ~= "table" or type(state.editor.mode) ~= "string"))
@@ -460,6 +461,82 @@ function Controller.Render(shell, parent, state, options)
   end
   if state.message then ui.AddLabel(shell, parent, state.message, true) end
   if state.screen == "calendar" then
+    -- FR-076: Week/Month toggle. The mode is presentation state only; the
+    -- caller may persist it through onModeChange. Anchors are kept coherent:
+    -- entering the week view seeds it from the selected day, and leaving it
+    -- points the month view at the displayed week.
+    if state.calendar.mode ~= "week" and state.calendar.mode ~= "month" then
+      state.calendar.mode = weekView and "week" or "month"
+    end
+    if weekView then
+      local toggle = ui.AddInlineGroup(shell, parent)
+      local function modeButton(mode, label)
+        local button = ui.AddButton(shell, toggle, label, function()
+          if not alive() or state.calendar.mode == mode then return end
+          if mode == "week" then
+            state.calendar.weekAnchor = state.calendar.selectedDate
+          else
+            local anchor = state.calendar.weekAnchor
+            if type(anchor) == "string" and calendar.ValidateDate(anchor) then
+              local year, month = anchor:match("^(%d%d%d%d)%-(%d%d)%-")
+              state.calendar.year, state.calendar.month = tonumber(year) or state.calendar.year,
+                tonumber(month) or state.calendar.month
+              state.calendar.selectedDate = state.calendar.selectedDate or anchor
+              state.calendar.page = 1
+            end
+          end
+          state.calendar.mode = mode
+          if type(options.onModeChange) == "function" then pcall(options.onModeChange, mode) end
+          refresh()
+        end)
+        if button and button.SetDisabled then button:SetDisabled(state.calendar.mode == mode) end
+      end
+      modeButton("week", text("MODE_WEEK", "Week"))
+      modeButton("month", text("MODE_MONTH", "Month"))
+    end
+    if state.calendar.mode == "week" and weekView then
+      if type(state.calendar.weekAnchor) ~= "string" or not calendar.ValidateDate(state.calendar.weekAnchor) then
+        state.calendar.weekAnchor = state.calendar.selectedDate
+      end
+      if type(state.calendar.weekAnchor) ~= "string" then
+        state.calendar.weekAnchor = string.format("%04d-%02d-01", state.calendar.year, state.calendar.month)
+      end
+      local model, reason = weekView.Render(shell, parent, state.calendar, {
+        getProjection = function(first, last)
+          local projection, status = readProjection(options, first, last)
+          return projection or { status = status }
+        end, onRefresh = refresh,
+        registrationMarkers = options.registrationMarkers,
+        onSlotClick = type(options.onCreateEvent) ~= "function" and nil or function(dateISO, minutes)
+          if not alive() then return end
+          if state.editor then
+            state.message = text("DRAFT_EXISTS", "A session draft already exists. Return to it before starting another.")
+          elseif type(dateISO) == "string" and type(minutes) == "number"
+            and calendar.ValidateDate(dateISO) then
+            local hour = math.floor(minutes / 60)
+            state.calendar.selectedDate = dateISO
+            state.editor = editor.NewState("create", { date = dateISO,
+              time = string.format("%02d:%02d", hour, minutes - hour * 60) })
+            state.editTarget, state.screen, state.message = nil, "editor", nil
+          end
+          refresh()
+        end,
+        onEventClick = function(occurrence)
+          if not alive() or type(occurrence) ~= "table" or type(occurrence.date) ~= "string"
+            or not calendar.ValidateDate(occurrence.date) then return end
+          state.calendar.selectedDate = occurrence.date
+          state.eventPage, state.selected, state.confirmCancel = 1, nil, false
+          state.recurringPage, state.recurringSelected, state.recurringScope = 1, nil, nil
+          navigate("events")
+        end,
+      })
+      if not model then
+        ui.AddLabel(shell, parent, text("ERROR_VIEW", "Calendar could not be displayed."), true)
+        return nil, reason
+      end
+      if model.status == "ready" then addSeriesAction() end
+      return model
+    end
     local model, reason = view.Render(shell, parent, state.calendar, {
       getProjection = function(first, last)
         local projection, status = readProjection(options, first, last)

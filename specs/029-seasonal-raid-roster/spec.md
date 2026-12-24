@@ -257,6 +257,52 @@
   plus récentes à sa prochaine ouverture; les clients hors ligne récupèrent les
   révisions lors de leur prochain échange de synchronisation valide.
 
+### Calendrier visuel semaine — exigences approuvées (2026-12-23)
+
+Décisions utilisateur du 2026-12-23, référence visuelle : calendrier de type
+Reservio (grille hebdomadaire, événements en blocs positionnés).
+
+- **FR-075**: Le calendrier saisonnier MUST offrir une vue semaine en grille
+  horaire : sept colonnes de jours (semaine ISO, lundi en premier) et les heures
+  en lignes verticales. Chaque séance MUST être rendue comme un bloc positionné
+  à son heure de début, de hauteur proportionnelle à sa durée, affichant heure,
+  groupe, instance et difficulté selon l'espace disponible. Les séances
+  simultanées MUST se partager la largeur de la journée de façon déterministe;
+  aucun chevauchement ne MUST être perdu ni inventé. La navigation semaine
+  (précédente, suivante, aujourd'hui) MUST être cohérente avec la navigation
+  mensuelle existante. Les statuts de projection (missing, unavailable, stale,
+  conflicted, error) MUST être distingués exactement comme en vue mensuelle, et
+  les champs inconnus MUST rester signalés inconnus plutôt qu'inventés (FR-059,
+  FR-066 inchangés). Un bloc trop petit pour tout afficher MUST rester
+  identifiable et donner accès au détail complet.
+- **FR-076**: La surface calendrier MUST offrir une bascule Semaine/Mois. Le
+  choix MUST être mémorisé par personnage et ne modifie ni la projection ni les
+  données. La vue mensuelle (FR-059) MUST rester disponible et inchangée. Les
+  deux vues MUST consommer le même contrat de projection bornée; aucune nouvelle
+  autorité de lecture n'est créée.
+- **FR-077**: Dans les contextes où l'édition est déjà permise, cliquer un
+  créneau vide de la vue semaine MUST ouvrir l'éditeur de création existant
+  pré-rempli avec cette date et cette heure; cliquer un bloc existant MUST
+  ouvrir le parcours de détail/édition existant. L'édition elle-même MUST rester
+  dans l'éditeur par formulaire (FR-060, FR-061 inchangés) : pas de
+  glisser-déposer ni de redimensionnement dans la grille. Aucun nouveau chemin
+  d'écriture n'est créé : mêmes contrôles d'autorité, même contrat
+  ProtectedActions, mêmes confirmations et même sémantique d'attente. L'offre de
+  création MUST être absente des contextes joueur ou en lecture seule, et rester
+  soumise au blocage d'écriture actuel tant que la décision de déblocage du
+  calendrier (ROSTER_FRESHNESS_UNAVAILABLE) n'est pas tranchée.
+- **FR-078**: Le paradigme visuel MUST être cohérent partout où des dates de
+  saison sont affichées ou saisies : la surface calendrier partagée joueur et
+  officier propose la bascule Semaine/Mois; les champs de date des formulaires
+  (assistant Configure, formulaires officier de saison) MUST utiliser le
+  sélecteur visuel mensuel existant de façon homogène. La saisie d'heure et de
+  durée MAY rester en listes déroulantes, comme dans la référence. Le calendrier
+  visuel ne crée ni ne modifie aucun événement du calendrier Blizzard.
+
+Non-objectifs confirmés : pas de déplacement d'événements dans la grille, pas de
+redimensionnement de durée dans la grille, pas de synchronisation vers le
+calendrier Blizzard, aucun changement aux règles d'autorité ou d'écriture.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 9 — Calendrier de saison et responsables (Priority: P1)

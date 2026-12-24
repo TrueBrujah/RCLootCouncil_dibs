@@ -39,6 +39,9 @@ local function scene(locale)
   local parent = ui.Create(shell, "SimpleGroup", shell.window)
   parent:SetLayout("List")
   local state = assert(dibs.SeasonCalendarController.NewState(2026, 12, "2026-12-01"))
+  -- These scenarios exercise the month grid composition; pin the view mode
+  -- explicitly now that the controller defaults to the week grid (FR-076).
+  state.calendar.mode = "month"
   local source = { status = "ready", rows = { event("e1", 7) }, calls = {} }
   local options = {
     groups = { g1 = "Group one" }, instances = { i1 = "Raid one" },

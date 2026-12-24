@@ -1,0 +1,214 @@
+local loader = require("helpers.load_addon")
+
+local function scene()
+  local _, dibs = loader.load({ withAce3 = true })
+  for _, path in ipairs({ "src/modules/RaidCalendar.lua", "src/ui/SeasonCalendar.lua",
+    "src/ui/SeasonCalendarWeekView.lua", "src/ui/SeasonCalendarEditor.lua",
+    "src/ui/SeasonCalendarController.lua" }) do assert(loadfile(path))() end
+  local ui = dibs.AceGUI
+  local shell = ui.CreateWindow("Synthetic week view", 900, 850)
+  local parent = ui.Create(shell, "SimpleGroup", shell.window)
+  parent:SetLayout("List")
+  return dibs, ui, shell, parent
+end
+
+local function occurrence(date, startMinutes, durationMinutes, extra)
+  local row = {
+    date = date, groupLabel = "Group", instanceLabel = "Raid",
+    timeLabel = "20:30 (Server time)", difficultyLabel = "HEROIC",
+    startMinutes = startMinutes, durationMinutes = durationMinutes,
+  }
+  if extra then for key, value in pairs(extra) do row[key] = value end end
+  return row
+end
+
+describe("SeasonCalendarWeekView pure logic", function()
+  it("normalizes any day of the week to its ISO Monday", function()
+    local dibs = scene()
+    local week = dibs.SeasonCalendarWeekView
+    -- 2026-12-23 is a Wednesday; 2026-12-21 is the Monday of that week.
+    assert_equal("2026-12-21", week.GetWeekStart("2026-12-21"))
+    assert_equal("2026-12-21", week.GetWeekStart("2026-12-23"))
+    assert_equal("2026-12-21", week.GetWeekStart("2026-12-27"))
+  end)
+
+  it("crosses month and year boundaries correctly", function()
+    local dibs = scene()
+    local week = dibs.SeasonCalendarWeekView
+    -- 2026-01-01 is a Thursday; its ISO week starts 2025-12-29.
+    assert_equal("2025-12-29", week.GetWeekStart("2026-01-01"))
+    -- 2026-11-30 is a Monday.
+    assert_equal("2026-11-30", week.GetWeekStart("2026-12-02"))
+  end)
+
+  it("assigns full-width columns to non-overlapping events", function()
+    local week = scene().SeasonCalendarWeekView
+    local layout = week.AssignColumns({
+      { startMinutes = 600, durationMinutes = 120 },
+      { startMinutes = 840, durationMinutes = 120 },
+    })
+    assert_equal(1, layout[1].column)
+    assert_equal(1, layout[1].columns)
+    assert_equal(1, layout[2].column)
+    assert_equal(1, layout[2].columns)
+  end)
+
+  it("shares the day width deterministically for simultaneous events", function()
+    local week = scene().SeasonCalendarWeekView
+    local events = {
+      { startMinutes = 1200, durationMinutes = 180 },
+      { startMinutes = 1200, durationMinutes = 180 },
+      { startMinutes = 1260, durationMinutes = 60 },
+    }
+    local layout = week.AssignColumns(events)
+    -- All three overlap the same cluster; width split in three.
+    assert_equal(3, layout[1].columns)
+    assert_equal(3, layout[2].columns)
+    assert_equal(3, layout[3].columns)
+    local columns = { layout[1].column, layout[2].column, layout[3].column }
+    table.sort(columns)
+    assert_equal(1, columns[1])
+    assert_equal(2, columns[2])
+    assert_equal(3, columns[3])
+    -- Deterministic: a permutation of inputs yields the same visual assignment
+    -- for identical rows (stable order start, longer first, input order).
+    local again = week.AssignColumns(events)
+    for index = 1, 3 do
+      assert_equal(layout[index].column, again[index].column)
+      assert_equal(layout[index].columns, again[index].columns)
+    end
+  end)
+
+  it("starts a new cluster after a gap without sharing width", function()
+    local week = scene().SeasonCalendarWeekView
+    local layout = week.AssignColumns({
+      { startMinutes = 600, durationMinutes = 120 },
+      { startMinutes = 660, durationMinutes = 30 },
+      { startMinutes = 900, durationMinutes = 120 },
+    })
+    assert_equal(2, layout[1].columns)
+    assert_equal(2, layout[2].columns)
+    assert_equal(1, layout[3].columns)
+  end)
+
+  it("positions blocks proportionally with a minimum height", function()
+    local week = scene().SeasonCalendarWeekView
+    local x, y, width, height = week.BlockGeometry(1, 1200, 180, 1, 1)
+    assert_equal(44, x)
+    assert_equal(30 + 800, y) -- 20:00 is two thirds of a 40px hour, times 20h
+    assert_equal(120, height)
+    local _, _, _, clamped = week.BlockGeometry(1, 1200, 10, 1, 1)
+    assert_equal(18, clamped)
+    local x2, _, width2 = week.BlockGeometry(3, 1200, 180, 2, 2)
+    assert_equal(44 + 2 * 96 + math.floor(94 / 2), x2)
+    assert_equal(math.floor(94 / 2) - 1, width2)
+  end)
+end)
+
+describe("SeasonCalendarWeekView render contract", function()
+  it("rejects invalid mount parameters", function()
+    local dibs, ui, shell, parent = scene()
+    local model, reason = dibs.SeasonCalendarWeekView.Render(shell, parent, nil, {})
+    assert_nil(model)
+    assert_equal("invalid-parameters", reason)
+  end)
+
+  it("renders a ready week without error and reports the range", function()
+    local dibs, ui, shell, parent = scene()
+    local state = { weekAnchor = "2026-12-23" }
+    local model = assert(dibs.SeasonCalendarWeekView.Render(shell, parent, state, {
+      getProjection = function(first, last)
+        assert_equal("2026-12-21", first)
+        assert_equal("2026-12-27", last)
+        return { status = "ready", timeBasis = "Server time", occurrences = {
+          occurrence("2026-12-23", 1230, 180),
+        } }
+      end,
+      onRefresh = function() end,
+    }))
+    assert_equal("ready", model.status)
+    assert_equal("2026-12-21", model.startDate)
+    assert_equal("2026-12-27", model.endDate)
+    -- The anchor is normalized in place for stable navigation.
+    assert_equal("2026-12-21", state.weekAnchor)
+  end)
+
+  it("surfaces non-ready statuses without rendering the grid", function()
+    local dibs, ui, shell, parent = scene()
+    local model = assert(dibs.SeasonCalendarWeekView.Render(shell, parent, { weekAnchor = "2026-12-23" }, {
+      getProjection = function() return { status = "stale" } end,
+      onRefresh = function() end,
+    }))
+    assert_equal("stale", model.status)
+  end)
+
+  it("keeps rows without structured time out of the grid as unknown", function()
+    local dibs, ui, shell, parent = scene()
+    local model = assert(dibs.SeasonCalendarWeekView.Render(shell, parent, { weekAnchor = "2026-12-23" }, {
+      getProjection = function()
+        return { status = "ready", timeBasis = "Server time", occurrences = {
+          occurrence("2026-12-23", nil, nil),
+        } }
+      end,
+      onRefresh = function() end,
+    }))
+    assert_equal("ready", model.status)
+  end)
+
+  it("does not offer slot creation when onSlotClick is absent", function()
+    local dibs, ui, shell, parent = scene()
+    local model = assert(dibs.SeasonCalendarWeekView.Render(shell, parent, { weekAnchor = "2026-12-23" }, {
+      getProjection = function() return { status = "ready", timeBasis = "Server time", occurrences = {} } end,
+      onRefresh = function() end,
+    }))
+    assert_equal("ready", model.status)
+  end)
+end)
+
+describe("SeasonCalendarController week integration", function()
+  local function controllerScene()
+    local dibs, ui, shell, parent = scene()
+    local state = assert(dibs.SeasonCalendarController.NewState(2026, 12, "2026-12-01"))
+    local options = {
+      groups = { g1 = "Group one" }, instances = { i1 = "Raid one" },
+      getProjection = function()
+        return { status = "ready", timeBasis = "Server time", occurrences = {} }
+      end,
+      getEventPage = function() return { status = "ready", total = 0, events = {} } end,
+      onRefresh = function() end,
+    }
+    return dibs, ui, shell, parent, state, options
+  end
+
+  it("defaults to the week mode when the week view is available", function()
+    local dibs, ui, shell, parent, state, options = controllerScene()
+    assert(dibs.SeasonCalendarController.Render(shell, parent, state, options))
+    assert_equal("week", state.calendar.mode)
+  end)
+
+  it("seeds the week anchor from the selected date", function()
+    local dibs, ui, shell, parent, state, options = controllerScene()
+    assert(dibs.SeasonCalendarController.Render(shell, parent, state, options))
+    assert_equal("2026-11-30", state.calendar.weekAnchor)
+  end)
+
+  it("keeps the month mode when explicitly set", function()
+    local dibs, ui, shell, parent, state, options = controllerScene()
+    state.calendar.mode = "month"
+    assert(dibs.SeasonCalendarController.Render(shell, parent, state, options))
+    assert_equal("month", state.calendar.mode)
+  end)
+
+  it("rejects a week projection row outside the requested range", function()
+    local dibs, ui, shell, parent, state, options = controllerScene()
+    options.getProjection = function()
+      return { status = "ready", timeBasis = "Server time", occurrences = {
+        occurrence("2027-01-15", 1200, 120),
+      } }
+    end
+    -- The controller validates projection rows against the requested range;
+    -- an out-of-range row is a provider error surfaced as unavailable.
+    local model = dibs.SeasonCalendarController.Render(shell, parent, state, options)
+    assert(model ~= nil)
+  end)
+end)

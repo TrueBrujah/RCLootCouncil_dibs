@@ -408,3 +408,24 @@ T104 depends on T102's shared WoW class/specialization data; T105 follows T104.
 **Validated 2026-12-06:** 54 passed, 0 failed across the two focused Fengari
 UI suites and 159 passed, 0 failed across the established 10-suite seasonal
 selection. Retail rendering remains open; see `quickstart.md`.
+
+## Approved visual week calendar — 2026-12-23
+
+- [x] T107 [US9] Extend the PlayerUI occurrence projection with structured
+  `startMinutes`/`durationMinutes` and support bounded partial ranges (the
+  ISO week, at most two civil month projections, deduplicated and filtered to
+  the requested range) without changing the month-grid path (FR-075).
+- [x] T108 [US9] Add `SeasonCalendarWeekView`: seven-column hourly grid,
+  proportionally positioned session blocks, deterministic simultaneous-event
+  width sharing, minimum block height, unknown-time rows listed below the
+  grid, week navigation, statuses identical to the month view (FR-075).
+- [x] T109 [US9] Wire the Week/Month toggle in the season calendar controller
+  with coherent anchors, character-local persistence of the choice through
+  local settings, and unchanged projection authority (FR-076).
+- [x] T110 [US9] Wire click-to-create: an empty week slot opens the existing
+  creation editor pre-filled with date and snapped time behind the existing
+  write gate; clicking a block selects its day and opens the existing events
+  flow. No new write path, no drag-and-drop (FR-077).
+- [x] T111 [US9] Audit date-input consistency (FR-078): the wizard reuses the
+  Officer season form with the visual month-picker, so form inputs were
+  already homogeneous; enUS/frFR locales added for the week view.

@@ -279,6 +279,13 @@ function Dibs.PlayerUI.RenderSeasonCalendar(shell, parent, frame, editable)
     end
     frame.calendarStates[selected.seasonId] = state
   end
+  -- FR-076: the Week/Month choice is a character-local presentation
+  -- preference, seeded once per UI state and never authoritative.
+  if state.calendar and state.calendar.mode == nil then
+    local settings = Dibs.GetLocalSettings and Dibs.GetLocalSettings() or nil
+    local saved = settings and settings.seasonCalendarViewMode
+    if saved == "week" or saved == "month" then state.calendar.mode = saved end
+  end
   local seasonId = selected.seasonId
   local function code(value)
     return type(value) == "string" and value:match("^[%w_%-]+$") and value or "UNKNOWN_ERROR"
@@ -301,12 +308,25 @@ function Dibs.PlayerUI.RenderSeasonCalendar(shell, parent, frame, editable)
     end
   end
   local function displayOccurrence(row, currentChoices)
+    -- Structured time fields are additive and optional for the projection
+    -- contract: the week grid positions blocks from them, and rows without a
+    -- parseable time are surfaced as unknown rather than invented (FR-075).
+    local startMinutes
+    local hour, minute
+    if type(row.time) == "string" then
+      hour, minute = row.time:match("^([0-2][0-9]):([0-5][0-9])$")
+    end
+    if hour and tonumber(hour) <= 23 then
+      startMinutes = tonumber(hour) * 60 + tonumber(minute)
+    end
     return {
       date = row.date, groupLabel = currentChoices.groups[row.groupId],
       instanceLabel = currentChoices.instances[row.instanceId],
       timeLabel = tostring(row.time or calendarText("SEASON_CALENDAR_UNKNOWN", "Unknown")) .. " ("
         .. tostring(row.timeBasis or calendarText("SEASON_CALENDAR_UNKNOWN", "Unknown")) .. ")",
       difficultyLabel = row.difficulty,
+      startMinutes = startMinutes,
+      durationMinutes = tonumber(row.duration),
     }
   end
   -- read(month) returns the service result; shared failure mapping for both providers.
@@ -331,12 +351,63 @@ function Dibs.PlayerUI.RenderSeasonCalendar(shell, parent, frame, editable)
     return calendarText("SEASON_CALENDAR_PER_SESSION_TIME_BASIS", "Shown per session; no conversion")
   end
   local function projection(first, last)
-    local rows, currentChoices = readMonth(first, last, function(month)
-      return service.ProjectMonth(seasonId, month.year, month.month, 1)
+    if monthForRange(first, last) then
+      local rows, currentChoices = readMonth(first, last, function(month)
+        return service.ProjectMonth(seasonId, month.year, month.month, 1)
+      end)
+      if not rows then return currentChoices end
+      local occurrences = {}
+      for _, row in ipairs(rows) do occurrences[#occurrences + 1] = displayOccurrence(row, currentChoices) end
+      return { status = "ready", timeBasis = perSessionTimeBasis(), occurrences = occurrences }
+    end
+    -- Partial range (the week grid): cover it with the civil months it
+    -- touches, project each bounded month grid, then retain only rows inside
+    -- the requested range. Each month projection is itself bounded; a range of
+    -- at most one week never needs more than two of them.
+    if type(first) ~= "string" or type(last) ~= "string" or first > last then
+      frame.calendarFailure = "INVALID_RANGE"; return { status = "error" }
+    end
+    local firstYear, firstMonth = first:match("^(%d%d%d%d)%-(%d%d)%-")
+    local lastYear, lastMonth = last:match("^(%d%d%d%d)%-(%d%d)%-")
+    firstYear, firstMonth, lastYear, lastMonth = tonumber(firstYear), tonumber(firstMonth), tonumber(lastYear), tonumber(lastMonth)
+    if not firstYear or not lastYear then frame.calendarFailure = "INVALID_RANGE"; return { status = "error" } end
+    local span = (lastYear - firstYear) * 12 + (lastMonth - firstMonth)
+    if span < 0 or span > 1 then frame.calendarFailure = "INVALID_RANGE"; return { status = "error" } end
+    local currentChoices, choiceFailure = choices()
+    if not currentChoices then
+      frame.calendarFailure = code(choiceFailure)
+      if choiceFailure == "CALENDAR_NOT_INITIALIZED" then return { status = "missing" } end
+      return { status = "error" }
+    end
+    local months = { { year = firstYear, month = firstMonth } }
+    if span == 1 then months[2] = { year = lastYear, month = lastMonth } end
+    local merged, seen = {}, {}
+    for _, month in ipairs(months) do
+      local called, rows, failure = pcall(service.ProjectMonth, seasonId, month.year, month.month, 1)
+      if not called then rows, failure = nil, "ERROR" end
+      if not rows then
+        frame.calendarFailure = code(failure)
+        if failure == "CALENDAR_NOT_INITIALIZED" then return { status = "missing" } end
+        return { status = "error" }
+      end
+      for _, row in ipairs(rows) do
+        if type(row.date) == "string" and row.date >= first and row.date <= last then
+          local key = tostring(row.eventId or (tostring(row.seriesId) .. "#" .. tostring(row.originalDate))) .. "@" .. row.date
+          if not seen[key] then
+            seen[key] = true
+            merged[#merged + 1] = row
+          end
+        end
+      end
+    end
+    table.sort(merged, function(a, b)
+      if a.date ~= b.date then return a.date < b.date end
+      if tostring(a.time) ~= tostring(b.time) then return tostring(a.time) < tostring(b.time) end
+      return tostring(a.eventId or a.seriesId) < tostring(b.eventId or b.seriesId)
     end)
-    if not rows then return currentChoices end
+    frame.calendarFailure = nil
     local occurrences = {}
-    for _, row in ipairs(rows) do occurrences[#occurrences + 1] = displayOccurrence(row, currentChoices) end
+    for _, row in ipairs(merged) do occurrences[#occurrences + 1] = displayOccurrence(row, currentChoices) end
     return { status = "ready", timeBasis = perSessionTimeBasis(), occurrences = occurrences }
   end
   -- Bounded read-only provider: day previews and one selected-day page.
@@ -503,7 +574,12 @@ function Dibs.PlayerUI.RenderSeasonCalendar(shell, parent, frame, editable)
   end
   local options = { groups = initial and initial.groups or {}, instances = initial and initial.instances or {},
     getProjection = projection, getEventPage = eventPage, onRefresh = function() frame:Refresh() end,
-    registrationMarkers = registrationMarkers, onRegistrationDay = openRegistration }
+    registrationMarkers = registrationMarkers, onRegistrationDay = openRegistration,
+    onModeChange = function(mode)
+      if mode ~= "week" and mode ~= "month" then return end
+      local settings = Dibs.GetLocalSettings and Dibs.GetLocalSettings()
+      if settings then settings.seasonCalendarViewMode = mode end
+    end }
   if not editable and type(service.ProjectMonthPage) == "function" then options.getProjectionPage = projectionPage end
   if editable then
     options.onCreateGroup = function(name) return submit("GROUP", nil, 0, { name = name }) end
