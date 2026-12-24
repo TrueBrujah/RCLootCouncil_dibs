@@ -2520,7 +2520,7 @@ function Sync._calendarTransport.receive(payload, transfer, sender)
   if not valid then return false, reason end
   local validated, validationReason = Dibs.SeasonCalendar.ValidateReceivedOperation(payload.operation, sender)
   reason = validated and "CALENDAR_REMOTE_APPLY_UNAVAILABLE" or validationReason or "AUTHORITY_UNAVAILABLE"
-  if reason ~= "ROSTER_FRESHNESS_UNAVAILABLE" and reason ~= "CALENDAR_REMOTE_APPLY_UNAVAILABLE"
+  if reason ~= "CALENDAR_REMOTE_APPLY_UNAVAILABLE"
     and reason ~= "REVISION_CONFLICT" and reason ~= "OPERATION_ID_CONFLICT" then return false, reason end
   local persistence = Dibs.GetPersistenceStatus and Dibs.GetPersistenceStatus()
   if type(persistence) ~= "table" or persistence.readOnly ~= false then return false, "PERSISTENCE_READ_ONLY" end
@@ -2564,9 +2564,7 @@ function Sync.SendDetail(entityType, entityId, revision, contentHash, payload, t
     local valid, payloadReason = Sync._calendarTransport.validPayload(payload, entityId, revision, contentHash)
     if not valid then return false, payloadReason end
     local validated, validationReason = Dibs.SeasonCalendar.ValidateReceivedOperation(payload.operation, Dibs.GetPlayerName())
-    if not validated and validationReason ~= "ROSTER_FRESHNESS_UNAVAILABLE" then
-      return false, validationReason or "AUTHORITY_UNAVAILABLE"
-    end
+    if not validated then return false, validationReason or "AUTHORITY_UNAVAILABLE" end
   end
   local operationProposal = entityType == "LEDGER_OPERATION_PROPOSAL"
   if operationProposal then

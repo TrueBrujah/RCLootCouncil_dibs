@@ -343,6 +343,41 @@ Les trois options ont des compromis sécurité/disponibilité distincts; aucune
 n'est un correctif technique neutre. Conformément à la règle de gouvernance, ce
 choix reste à l'utilisateur avant toute implémentation.
 
+**Décision D3 actée (2026-12-23) : Option B — autorité ancrée au
+ledger/gouvernance.** L'autorité d'écriture calendrier se dérive des
+enregistrements de gouvernance répliqués (nommations d'officiers auditées),
+indépendamment de la fraîcheur du roster live. L'implémentation MUST suivre le
+même modèle de vérification que les autres écritures synchronisées existantes,
+sans créer de second chemin d'autorité. Les opérations produites par un acteur
+autorisé au moment de l'opération restent des preuves valides; la révocation
+agit sur les écritures futures, conformément au modèle de gouvernance existant.
+
+**Contrat d'implémentation D3 (2026-12-24).** Constat d'architecture : les
+officiers n'existent pas comme ensemble répliqué dans les enregistrements de
+gouvernance — la règle d'autorité des officiers y est définie par rang de
+roster courant (`CURRENT_ROSTER_RANK`), c'est-à-dire que la gouvernance
+**délègue** déjà la détermination des officiers au roster live. L'ancrage
+gouvernance strict pour les officiers exigerait une cérémonie de nomination
+répliquée nouvelle (extension du contrat de gouvernance, hors périmètre de ce
+déblocage). En conséquence, l'autorité calendrier est vérifiée comme partout
+ailleurs dans l'addon : `verifiedActor` rafraîchit le roster via
+`Identity.RefreshRoster` à chaque validation, résout l'acteur, exige
+l'unicité de l'identité dans le roster et croise `Permissions.GetGuildRole`
+(rôles gm/officer) — aucun rôle en cache n'est jamais cru, y compris pour les
+rejeux idempotents. `localWriteAvailability` ne rapporte plus que la présence
+de l'infrastructure d'autorité; chaque écriture reste vérifiée individuellement
+et échoue fermée (`AUTHORITY_UNAVAILABLE` / `GUILD_ADMIN_REQUIRED`).
+`ValidateReceivedOperation` applique la **même** chaîne à l'émetteur distant;
+les opérations validées restent des candidats de diagnostic en file
+`calendarPending` (`CALENDAR_REMOTE_APPLY_UNAVAILABLE`) — l'application
+distante automatique n'est pas implémentée et `remoteApplyAvailable` reste
+`false`. Une rétrogradation non encore reflétée dans le roster live n'est pas
+détectable localement, fenêtre acceptée identique à toutes les autres
+écritures synchronisées; dès que le roster reflète la rétrogradation,
+l'écriture est refusée. Suite à cette implémentation, l'offre d'édition de
+FR-077/FR-079 est active pour les acteurs privilégiés; les contextes joueur et
+lecture seule restent sans aucune action d'écriture.
+
 ### Calendrier-hub type Outlook — direction approuvée (2026-12-23)
 
 Décisions utilisateur du 2026-12-23 : le calendrier visuel devient la surface

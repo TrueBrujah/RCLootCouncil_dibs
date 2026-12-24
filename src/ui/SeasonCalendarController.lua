@@ -663,6 +663,8 @@ function Controller.Render(shell, parent, state, options)
         local projection, status = readProjection(options, first, last)
         return projection or { status = status }
       end, onRefresh = refresh,
+      registrationMarkers = options.registrationMarkers,
+      onRegistrationDay = options.onRegistrationDay,
       onSelectDay = function()
         state.eventPage, state.selected, state.confirmCancel = 1, nil, false
         state.recurringPage, state.recurringSelected, state.recurringScope = 1, nil, nil

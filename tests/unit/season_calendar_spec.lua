@@ -114,16 +114,21 @@ describe("Season calendar local operational subset", function()
     end
   end)
 
-  it("reports local writes unavailable regardless of the cached role", function()
-    for _, name in ipairs({ "Gm-Realm", "Officer-Realm", "Player-Realm" }) do
-      player = name
-      assert_true(_G.Dibs.Identity.RefreshRoster())
-      local available, reason = calendar.GetLocalWriteAvailability()
-      assert_false(available)
-      assert_equal("ROSTER_FRESHNESS_UNAVAILABLE", reason)
-      reject("ROSTER_FRESHNESS_UNAVAILABLE", group("g1", "op1"))
-      assert_nil(db.seasonCalendar)
-    end
+  it("grants local writes only to roster-verified privileged actors", function()
+    player = "Player-Realm"
+    assert_true(_G.Dibs.Identity.RefreshRoster())
+    local available = calendar.GetLocalWriteAvailability()
+    assert_true(available)
+    reject("GUILD_ADMIN_REQUIRED", group("g1", "op1"))
+    assert_nil(db.seasonCalendar)
+    player = "Gm-Realm"
+    assert_true(_G.Dibs.Identity.RefreshRoster())
+    apply(group("g1", "op1"))
+    player = "Officer-Realm"
+    assert_true(_G.Dibs.Identity.RefreshRoster())
+    apply(group("g2", "op2"))
+    assert_not_nil(db.seasonCalendar.seasons["season-1"].groups.g1)
+    assert_not_nil(db.seasonCalendar.seasons["season-1"].groups.g2)
   end)
 
   it("keeps all calendar entity and recurrence-scope writes fail-closed without fresh authority", function()
@@ -166,7 +171,8 @@ describe("Season calendar local operational subset", function()
       return true
     end
 
-    for _, op in ipairs(operations) do reject("ROSTER_FRESHNESS_UNAVAILABLE", op) end
+    _G.GetNumGuildMembers = nil
+    for _, op in ipairs(operations) do reject("AUTHORITY_UNAVAILABLE", op) end
     assert_true(db.seasonCalendar == store)
     assert_true(same(store, storeBefore))
     assert_true(same(db.seasonalRoster, rosterBefore))
@@ -176,18 +182,18 @@ describe("Season calendar local operational subset", function()
   it("denies writes even when roster, guild, persistence or feature availability is unknown", function()
     local op = group("g1", "op1")
     _G.GetNumGuildMembers = nil
-    reject("ROSTER_FRESHNESS_UNAVAILABLE", op)
+    reject("AUTHORITY_UNAVAILABLE", op)
     _G.GetNumGuildMembers = function() return #members end
     enabled = false
-    reject("ROSTER_FRESHNESS_UNAVAILABLE", op)
+    reject("MODULE_DISABLED", op)
     enabled, readOnly = true, true
-    reject("ROSTER_FRESHNESS_UNAVAILABLE", op)
+    reject("PERSISTENCE_READ_ONLY", op)
     readOnly, guildName = false, nil
-    reject("ROSTER_FRESHNESS_UNAVAILABLE", op)
+    reject("GUILD_UNAVAILABLE", op)
     assert_nil(db.seasonCalendar)
   end)
 
-  it("rejects stale privileged actors and replays without changing an existing calendar", function()
+  it("commits privileged writes into an existing calendar and rejects demoted actors and divergent replays", function()
     local first = group("g1", "op1")
     db.seasonCalendar = { schema = 1, guildKey = guildKey, operationCount = 1,
       seasons = { ["season-1"] = { groups = { g1 = {
@@ -195,30 +201,27 @@ describe("Season calendar local operational subset", function()
       } }, instances = {}, events = {} } },
       operations = { op1 = { actor = "gm-realm", operation = copy(first) } },
       audit = { { operationId = "op1", actor = "gm-realm", revision = 1 } } }
-    local original = db.seasonCalendar
-    local snapshot = copy(db)
-    local function same(a, b)
-      if type(a) ~= type(b) then return false end
-      if type(a) ~= "table" then return a == b end
-      for key, value in pairs(a) do if not same(value, b[key]) then return false end end
-      for key in pairs(b) do if a[key] == nil then return false end end
-      return true
-    end
-    for _, entry in ipairs({ { "Gm-Realm", "gm" }, { "Officer-Realm", "officer" } }) do
-      player = entry[1]
-      assert_true(_G.Dibs.Identity.RefreshRoster())
-      -- A demotion need not be reflected in the API's cached roster.
-      assert_equal(entry[2], _G.Dibs.Permissions.GetGuildRole(player))
-      reject("ROSTER_FRESHNESS_UNAVAILABLE", first)
-      reject("ROSTER_FRESHNESS_UNAVAILABLE", group("g2", "op2"))
-    end
-    calendar.GetLocalWriteAvailability = function() return true end
-    reject("ROSTER_FRESHNESS_UNAVAILABLE", group("g2", "op2"))
-    assert_true(db.seasonCalendar == original)
-    assert_true(same(snapshot, db))
+    -- An idempotent replay of the exact same operation neither mutates nor audits.
+    assert_true(apply(first).idempotent)
+    assert_equal(1, #db.seasonCalendar.audit)
+    -- A divergent replay of the same operation id is a conflict, not a write.
+    local divergent = copy(first)
+    divergent.data.name = "Divergent"
+    reject("OPERATION_CONFLICT", divergent)
+    assert_equal("g1", db.seasonCalendar.seasons["season-1"].groups.g1.data.name)
+    -- A currently privileged officer commits a new write.
+    player = "Officer-Realm"
+    assert_true(_G.Dibs.Identity.RefreshRoster())
+    apply(group("g2", "op2"))
+    assert_not_nil(db.seasonCalendar.seasons["season-1"].groups.g2)
+    -- Once the live roster reflects the demotion, the former officer loses the privilege.
+    members = { { "Gm-Realm", 0 }, { "Officer-Realm", 3 }, { "Player-Realm", 3 } }
+    _G.Dibs.Identity.OnRosterChanged()
+    reject("GUILD_ADMIN_REQUIRED", group("g3", "op3"))
+    assert_nil(db.seasonCalendar.seasons["season-1"].groups.g3)
   end)
 
-  it("still projects an existing calendar without enabling writes", function()
+  it("projects isolated snapshots of an existing calendar while writes stay available", function()
     local function record(id, data)
       return { id = id, guildKey = guildKey, seasonId = "season-1", revision = 1, data = data }
     end
@@ -235,23 +238,23 @@ describe("Season calendar local operational subset", function()
     assert_equal("e1", rows[1].eventId)
     rows[1].date = "2026-03-01"
     assert_equal("2026-02-28", db.seasonCalendar.seasons["season-1"].events.e1.data.date)
-    reject("ROSTER_FRESHNESS_UNAVAILABLE", event("e2", "op2"))
-    assert_nil(db.seasonCalendar.seasons["season-1"].events.e2)
+    apply(event("e2", "op2"))
+    assert_not_nil(db.seasonCalendar.seasons["season-1"].events.e2)
   end)
 
-  it("rejects all remote actors without verifiable freshness, including stale privileged roster entries", function()
+  it("validates remote operations from roster-verified privileged senders and rejects the rest", function()
     local op = group("g1", "op1")
     local result, reason = calendar.ValidateReceivedOperation(op, nil)
     assert_nil(result)
     assert_equal("AUTHORITY_UNAVAILABLE", reason)
     assert_true(_G.Dibs.Identity.RefreshRoster())
     assert_equal("gm", _G.Dibs.Permissions.GetGuildRole("Gm-Realm"))
-    -- The API still returns the former GM and officer; no server freshness proof exists.
+    -- Privileged senders validate; validation itself applies nothing.
     for _, sender in ipairs({ "Gm-Realm", "Officer-Realm" }) do
       result, reason = calendar.ValidateReceivedOperation(op, sender)
-      assert_nil(result)
-      assert_equal("ROSTER_FRESHNESS_UNAVAILABLE", reason)
+      assert_not_nil(result, reason)
     end
+    assert_nil(db.seasonCalendar)
     result, reason = calendar.ValidateReceivedOperation(op, "Player-Realm")
     assert_nil(result)
     assert_equal("GUILD_ADMIN_REQUIRED", reason)
@@ -265,10 +268,6 @@ describe("Season calendar local operational subset", function()
     result, reason = calendar.ValidateReceivedOperation(badEvent, "Gm-Realm")
     assert_nil(result)
     assert_equal("INVALID_DATA", reason)
-    assert_nil(db.seasonCalendar)
-    result, reason = calendar.ValidateReceivedOperation(op, "Gm-Realm")
-    assert_nil(result)
-    assert_equal("ROSTER_FRESHNESS_UNAVAILABLE", reason)
     assert_nil(db.seasonCalendar)
   end)
 
@@ -482,7 +481,7 @@ describe("Season calendar local operational subset", function()
   it("fails closed for duplicate roster identities even when the last entry looks privileged", function()
     members = { { "Gm-Realm", 3 }, { "Gm-Realm", 0 } }
     _G.Dibs.Identity.OnRosterChanged()
-    reject("ROSTER_FRESHNESS_UNAVAILABLE", group("g1", "op1"))
+    reject("AUTHORITY_UNAVAILABLE", group("g1", "op1"))
     assert_nil(db.seasonCalendar)
   end)
 
@@ -734,7 +733,7 @@ describe("Season calendar local operational subset", function()
     local missing, why = calendar.GetAssignments("season-2")
     assert_nil(missing)
     assert_equal("CALENDAR_NOT_INITIALIZED", why)
-    reject("ROSTER_FRESHNESS_UNAVAILABLE", group("unauthorized", "unauthorized-op"))
+    reject("GUILD_ADMIN_REQUIRED", group("unauthorized", "unauthorized-op"))
   end)
 
   it("rejects invalid assignment revision, data, scope and participant references", function()
@@ -1424,17 +1423,17 @@ describe("Season calendar with actual Dibs services", function()
     reject("PERSISTENCE_READ_ONLY", op("GROUP", "g2", 0, "g2-op", { name = "Group" }))
   end)
 
-  it("denies remote preflight even for a real officer and respects local feature disablement", function()
+  it("admits remote preflight for a real officer and respects local feature disablement", function()
     local officerOp = op("GROUP", "g1", 0, "g1-op", { name = "Group" })
     local decision, reason = calendar.ValidateReceivedOperation(officerOp, "Officer-Realm")
-    assert_nil(decision)
-    assert_equal("ROSTER_FRESHNESS_UNAVAILABLE", reason)
-    local unknown, reason = calendar.ValidateReceivedOperation(officerOp, "Player-Realm")
+    assert_not_nil(decision, reason)
+    assert_nil(dibs.GetDB().seasonCalendar)
+    local unknown, why = calendar.ValidateReceivedOperation(officerOp, "Player-Realm")
     assert_nil(unknown)
-    assert_equal("GUILD_ADMIN_REQUIRED", reason)
+    assert_equal("GUILD_ADMIN_REQUIRED", why)
     assert_true(dibs.OperationalPolicy.ChangeModules({ seasonalRoster = false }, nil, "test disable"))
     assert_false(dibs.SeasonalRoster.CheckReady())
-    reject("ROSTER_FRESHNESS_UNAVAILABLE", officerOp)
+    reject("MODULE_DISABLED", officerOp)
     assert_nil(dibs.GetDB().seasonCalendar)
   end)
 

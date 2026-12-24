@@ -102,10 +102,16 @@ describe("Local season calendar routes", function()
     assert_equal(9, frame.calendarStates.s1.calendar.month)
   end)
 
-  it("shows officers that editing is unavailable without fresh authority", function()
-    local _, db, _, find = scene(true)
+  it("offers editing with the authority boundary present and hides it when the boundary is missing", function()
+    local dibs, db, frame, find = scene(true)
+    assert_nil(find("Label", "Calendar editing is unavailable because current guild authority cannot be verified."))
+    assert_not_nil(find("Button", "Groups and instances"))
+    assert_not_nil(find("Button", "Group assignments"))
+    assert_nil(db.seasonCalendar)
+    -- Without the roster-refreshing authority boundary, editing is hidden again.
+    dibs.Identity.RefreshRoster = nil
+    frame:Refresh()
     assert_not_nil(find("Label", "Calendar editing is unavailable because current guild authority cannot be verified."))
-    assert_not_nil(find("Label", "Local data only; synchronization unavailable."))
     assert_nil(find("Button", "Groups and instances"))
     assert_nil(find("Button", "Group assignments"))
     assert_nil(db.seasonCalendar)
@@ -272,12 +278,14 @@ describe("Local season calendar routes", function()
     assert_equal(1, #assert(dibs.SeasonCalendar.GetAssignments("s1")))
   end)
 
-  it("retains unresolved local outcomes while editing is unavailable", function()
-    local dibs, _, frame, find = scene(true)
+  it("retains unresolved local outcomes across calendar instances and blocks navigation while pending", function()
+    local dibs, _, frame, find, click = scene(true)
     local state = frame.calendarStates.s1
     state.pending = { kind = "group" }
     frame:Refresh()
-    assert_nil(find("Button", "Group assignments"))
+    -- The assignments entry renders but stays inert while an outcome is pending.
+    assert_not_nil(find("Button", "Group assignments"))
+    click("Group assignments")
     assert_false(frame.calendarAssignmentsMode == true)
     local shell = dibs.AceGUI.CreateWindow("Reopened", 900, 850)
     local parent = dibs.AceGUI.Create(shell, "SimpleGroup", shell.window)
@@ -296,6 +304,7 @@ describe("Local season calendar routes", function()
     local groupId, instanceId = next(state.groups), next(state.instances)
     click("Calendar"); click("Create weekly series")
     set("Dropdown", "Group", groupId); set("Dropdown", "Instance", instanceId); click("Next")
+    set("EditBox", "Start date (YYYY-MM-DD)", "2026-09-01")
     set("Dropdown", "Weekday", 2)
     set("EditBox", "Start time (HH:MM)", "20:30")
     set("EditBox", "Time basis (for example server time)", "Server")
@@ -314,7 +323,7 @@ describe("Local season calendar routes", function()
   end)
 
   writeDependentIt("edits one recurrence with its real series and exception revisions", function()
-    local dibs, db, _, find, click, set = scene(true)
+    local dibs, db, frame, find, click, set = scene(true)
     click("Groups and instances")
     set("EditBox", "Group name", "Group"); click("Create group")
     set("EditBox", "Instance name", "Raid"); click("Create instance")
@@ -327,6 +336,8 @@ describe("Local season calendar routes", function()
     })
     assert_true(result.ok)
     local seriesId = next(season.series)
+    frame.calendarStates.s1.calendar.selectedDate = "2026-09-01"
+    frame:Refresh()
     click("Recurring sessions")
     set("Dropdown", "Select a recurring session", 1)
     set("Dropdown", "Change scope", "occurrence")
@@ -394,11 +405,9 @@ describe("Local season calendar routes", function()
     dibs.DeveloperSandbox.IsActive = function() return false end
     result = dibs.ProtectedActions.Execute("season.calendar.write", "SomeoneElse-Realm", payload)
     assert_false(result.ok); assert_equal("GUILD_ADMIN_REQUIRED", result.reasonCode)
-    result = dibs.ProtectedActions.Execute("season.calendar.write", nil, payload)
-    assert_false(result.ok); assert_equal("ROSTER_FRESHNESS_UNAVAILABLE", result.reasonCode)
     dibs.Identity.RefreshRoster = function() return false end
     result = dibs.ProtectedActions.Execute("season.calendar.write", nil, payload)
-    assert_false(result.ok); assert_equal("ROSTER_FRESHNESS_UNAVAILABLE", result.reasonCode)
+    assert_false(result.ok); assert_equal("AUTHORITY_UNAVAILABLE", result.reasonCode)
     assert_nil(db.seasonCalendar)
   end)
 
@@ -413,15 +422,21 @@ describe("Local season calendar routes", function()
     assert_equal("GUILD_ADMIN_REQUIRED", result.reasonCode)
   end)
 
-  it("shows service failures instead of an empty calendar and blocks bootstrap", function()
+  it("shows service failures instead of an empty calendar and writes stay blocked", function()
     local dibs, db, frame, find = scene(true)
-    dibs.SeasonCalendar.GetChoices = function() return nil, "CALENDAR_SCHEMA_UNSUPPORTED" end
+    db.seasonCalendar = { schema = 999, guildKey = dibs.GetGuildKey(), seasons = {},
+      operations = {}, audit = {}, operationCount = 0 }
     frame:Refresh()
     assert_not_nil(find("Label", "Calendar could not be displayed."))
     assert_not_nil(find("Label", "Calendar status: CALENDAR_SCHEMA_UNSUPPORTED"))
     assert_nil(find("Label", "No sessions in this calendar range."))
-    assert_nil(find("Button", "Groups and instances"))
-    assert_nil(db.seasonCalendar)
+    -- The write boundary itself stays closed for a corrupted store.
+    local result = dibs.ProtectedActions.Execute("season.calendar.write", nil, {
+      seasonId = "s1", entityType = "GROUP", expectedRevision = 0, data = { name = "Group" } })
+    assert_false(result.ok)
+    assert_equal("CALENDAR_SCHEMA_UNSUPPORTED", result.reasonCode)
+    assert_equal(999, db.seasonCalendar.schema)
+    assert_nil(db.seasonCalendar.seasons.s1)
   end)
 
   writeDependentIt("passes real event identity and revisions for edits and cancellations", function()
@@ -438,6 +453,9 @@ describe("Local season calendar routes", function()
     assert_true(result.ok, tostring(result.diagnostic))
     local eventId = next(state.events)
     click("Calendar")
+    frame.calendarStates.s1.calendar.selectedDate = "2026-09-01"
+    frame.calendarStates.s1.calendar.mode = "month"
+    frame:Refresh()
     click("Punctual sessions")
     local selector = assert(find("Dropdown", "Select a session"))
     assert_equal("20:00 — Group — Raid", selector.list[eventId])
@@ -585,7 +603,7 @@ describe("Local season calendar routes", function()
 
     it("opens registration directly from either marked day without calendar data or writes", function()
       for _, officer in ipairs({ false, true }) do
-        local dibs, db, frame, _, click, _, parent = scene(officer)
+        local dibs, db, frame, find, click, _, parent = scene(officer)
         useSeasons(dibs, { { seasonId = "s2", name = "Two", registrationStartAt = noon(10),
           registrationEndAt = noon(20), lifecycle = { registrationStatus = "OPEN" } } })
         dibs.PlayerUI.GetNavigation = function() return { { value = "seasonal-roster" } } end
@@ -593,6 +611,14 @@ describe("Local season calendar routes", function()
         function frame.SelectTab(route) opened = route end
         function frame:ActivateRoute(route) opened = route end
         withRealDate(function() frame:Refresh() end)
+        -- The marked-day buttons are a month-grid affordance; the two boundaries
+        -- fall in different weeks, so present September in the month mode.
+        local calendarState = frame.calendarStates.s2 and frame.calendarStates.s2.calendar
+        if calendarState then
+          calendarState.mode = "month"
+          calendarState.year, calendarState.month = 2026, 9
+          withRealDate(function() frame:Refresh() end)
+        end
         local before = #dibs.Ledger.GetAllTransactions()
         for _, fragment in ipairs({ "Reg. opens", "Reg. closes" }) do
           local caption

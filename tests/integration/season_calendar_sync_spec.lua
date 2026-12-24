@@ -50,6 +50,13 @@ local function prepare(player)
   assert_true(dibs.OperationalPolicy.AdoptInitial(nil,
     { allowPublicPreDibs = true, preDibModes = {} }, "calendar transport test"))
   assert_true(dibs.OperationalPolicy.ChangeModules({ seasonalRoster = true }, nil, "enable roster"))
+  -- D3: received-operation validation now reaches season scoping, so the
+  -- replicated season must exist as it would after a real roster sync.
+  local db = dibs.GetDB()
+  db.seasonalRoster = db.seasonalRoster or {}
+  db.seasonalRoster.seasons = db.seasonalRoster.seasons or {}
+  db.seasonalRoster.seasons["season-1"] = { currentRevision = 1,
+    revisions = { ["1"] = { lifecycleState = "ACTIVE" } } }
   return loadClient(player or PLAYER, dibs.DeepCopy(_G.RCLootCouncil_dibsDB))
 end
 
@@ -101,7 +108,7 @@ end
 local function assertBlocked(dibs, body, id, expected, sender)
   local ok, reason = transfer(dibs, body, id, sender)
   assert_false(ok)
-  assert_equal(expected or "ROSTER_FRESHNESS_UNAVAILABLE", reason)
+  assert_equal(expected or "CALENDAR_REMOTE_APPLY_UNAVAILABLE", reason)
 end
 
 describe("Season calendar bounded non-authoritative transport", function()
@@ -140,7 +147,7 @@ describe("Season calendar bounded non-authoritative transport", function()
       local accepted, why = dibs.Sync.OnAddonMessage(frame.prefix, encode(message), frame.channel, GM)
       if index == #dibs.calendarSent then
         assert_false(accepted)
-        assert_equal("ROSTER_FRESHNESS_UNAVAILABLE", why)
+        assert_equal("CALENDAR_REMOTE_APPLY_UNAVAILABLE", why)
       else
         assert_true(accepted, tostring(why))
       end
@@ -225,7 +232,7 @@ describe("Season calendar bounded non-authoritative transport", function()
     assert_nil(dibs.GetDB().seasonCalendar)
   end)
 
-  it("keeps a buffered operation blocked when the roster is invalidated before completion", function()
+  it("revalidates a buffered operation at completion instead of trusting buffered roster state", function()
     local dibs = prepare()
     local body = payload(dibs)
     local ok, _, raw = start(dibs, body, "roster-invalidated")
@@ -239,7 +246,7 @@ describe("Season calendar bounded non-authoritative transport", function()
 
     local accepted, reason = finish(dibs, body, "roster-invalidated")
     assert_false(accepted)
-    assert_equal("ROSTER_FRESHNESS_UNAVAILABLE", reason)
+    assert_equal("CALENDAR_REMOTE_APPLY_UNAVAILABLE", reason)
     assert_nil(dibs.GetDB().seasonCalendar)
     local pending = dibs.Sync.GetSeasonCalendarTransportStatus().pending
     assert_equal(1, #pending)
@@ -248,13 +255,14 @@ describe("Season calendar bounded non-authoritative transport", function()
 
   it("retains divergent operation IDs and same-revision branches without replacing data", function()
     local dibs = prepare()
-    dibs.GetDB().seasonCalendar = { sentinel = "preserved" }
+    dibs.GetDB().seasonCalendar = { schema = 1, guildKey = dibs.GetGuildKey(), operationCount = 0,
+      seasons = {}, operations = {}, audit = {}, sentinel = "preserved" }
     local before = encode({ calendar = dibs.GetDB().seasonCalendar, ledger = dibs.GetDB().ledger,
       roster = dibs.GetDB().seasonalRoster, seasons = dibs.GetDB().seasons })
     assertBlocked(dibs, payload(dibs, "same-id", 0, "One"), "one")
     assertBlocked(dibs, payload(dibs, "same-id", 0, "Two"), "two")
     assertBlocked(dibs, payload(dibs, "another-id", 0, "Three"), "three")
-    assertBlocked(dibs, payload(dibs, "future-id", 7, "Future"), "future")
+    assertBlocked(dibs, payload(dibs, "future-id", 7, "Future"), "future", "REVISION_CONFLICT")
     local state = dibs.Sync.GetSeasonCalendarTransportStatus()
     assert_equal(4, #state.pending)
     for index = 1, 3 do assert_equal("CONFLICT", state.pending[index].status) end

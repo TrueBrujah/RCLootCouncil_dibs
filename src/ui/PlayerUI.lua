@@ -201,9 +201,16 @@ function Dibs.PlayerUI.RenderSeasonCalendar(shell, parent, frame, editable)
   local officerRoute = editable == true
   ui.AddHeading(shell, parent, calendarText("SEASON_CALENDAR_TITLE", "Season calendar"))
   if editable then
-    ui.AddLabel(shell, parent, calendarText("SEASON_CALENDAR_WRITE_UNAVAILABLE",
-      "Calendar editing is unavailable because current guild authority cannot be verified."), true)
-    editable = false
+    -- D3: editing is offered when the write path's authority infrastructure is
+    -- available. Individual writes still fail closed at the ProtectedActions
+    -- boundary for actors without verified authority.
+    local writeAvailable = service and type(service.GetLocalWriteAvailability) == "function"
+      and service.GetLocalWriteAvailability()
+    if not writeAvailable then
+      ui.AddLabel(shell, parent, calendarText("SEASON_CALENDAR_WRITE_UNAVAILABLE",
+        "Calendar editing is unavailable because current guild authority cannot be verified."), true)
+      editable = false
+    end
   end
   local function localWarning()
     ui.AddLabel(shell, parent, calendarText("SEASON_CALENDAR_CONTROLLER_LOCAL_ONLY",

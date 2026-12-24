@@ -33,10 +33,12 @@ The active database is a guild bucket returned by `Dibs.GetDB()`. The guild key 
   for rules, Core criteria and optional timing. It is a collaboration surface
   only; published season revisions remain the sole authority.
 - **Season calendar:** season-scoped groups, instances, punctual events, weekly
-  series and bounded per-occurrence exceptions. Writes are currently fail-closed
-  (`ROSTER_FRESHNESS_UNAVAILABLE`) until the guild-roster freshness question in
-  feature 029 is decided; restore/import treat calendar and roster as one
-  consistency unit.
+  series and bounded per-occurrence exceptions. Writes are verified per operation
+  through the roster-refreshing identity boundary cross-checked with permissions
+  (decision D3, feature 029); received remote operations validate through the
+  same chain and remain staged as diagnostic candidates — automatic remote
+  application is not implemented. Restore/import treat calendar and roster as
+  one consistency unit.
 
 ## Lifecycle states
 

@@ -1,7 +1,11 @@
 --[[
-Local seasonal calendar subset. Local writes and remote application fail closed:
-roster freshness cannot currently be verified. Delegation and automatic migration
-are not implemented.
+Local seasonal calendar subset. D3 (decided: governance-anchored operational
+authority): local writes are verified through the roster-refreshing Identity
+boundary cross-checked with Permissions — the same operational authority model
+as every other synchronized write path. Remote operations are validated through
+the exact same chain and staged as diagnostic candidates by the replication
+layer; automatic remote application is not implemented. Delegation and automatic
+migration are not implemented.
 
 SERIES updates replace the whole series at its expected revision.
 SERIES_FUTURE splits an existing series at data.cutDate into data.successorId
@@ -475,8 +479,20 @@ local function validate(operation, sender)
     retainedExceptions = retained, splitOldData = splitOldData }
 end
 
+-- D3 (2026-12-23, governance-anchored authority): writes are available when
+-- the authority infrastructure exists. Every operation is still verified
+-- individually by validate()/verifiedActor through the roster-refreshing
+-- Identity boundary cross-checked with Permissions, the same operational
+-- authority model as every other synchronized write path; no second
+-- authority path is created. Authority unavailability fails closed.
 local function localWriteAvailability()
-  return false, "ROSTER_FRESHNESS_UNAVAILABLE"
+  local identity, permissions = Dibs.Identity, Dibs.Permissions
+  if type(identity) ~= "table" or type(identity.RefreshRoster) ~= "function"
+    or type(identity.ResolveRosterMember) ~= "function" or type(identity.GetRosterSnapshot) ~= "function"
+    or type(permissions) ~= "table" or type(permissions.GetGuildRole) ~= "function" then
+    return false, "AUTHORITY_UNAVAILABLE"
+  end
+  return true
 end
 
 -- Availability is independent of cached roles; false means no local operation can commit.
@@ -484,16 +500,20 @@ function Calendar.GetLocalWriteAvailability()
   return localWriteAvailability()
 end
 
--- No transport sender can be accepted until current roster freshness is proven.
+-- D3: a received operation is validated through the exact same chain as a
+-- local one — structural validation, guild/season scoping, revision and
+-- idempotent-replay checks, and the roster-refreshing verification that the
+-- transport sender is a current gm or officer. Nothing is applied here;
+-- validation is read-only evidence for the replication layer.
 function Calendar.ValidateReceivedOperation(operation, transportSender)
   if not validText(transportSender, 96) then return nil, "AUTHORITY_UNAVAILABLE" end
+  local available, unavailableReason = localWriteAvailability()
+  if not available then return nil, unavailableReason end
   local valid, reason = validateInput(operation)
   if not valid then return nil, reason end
-  -- Cached administrative eligibility only filters diagnostic candidates; it
-  -- cannot establish freshness or authorize remote application or delegation.
-  local actor, eligibilityReason = verifiedActor(transportSender)
-  if not actor then return nil, eligibilityReason end
-  return nil, "ROSTER_FRESHNESS_UNAVAILABLE"
+  local result, validateReason = validate(operation, transportSender)
+  if not result then return nil, validateReason end
+  return { actor = result.actor, revision = result.revision, replay = result.replay == true }
 end
 
 -- Do not trust a cached role, including for idempotent replays.
