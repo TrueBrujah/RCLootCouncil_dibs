@@ -423,6 +423,116 @@ au-delà des raids.
 Non-objectifs confirmés : pas de glisser-déposer, pas de redimensionnement dans
 la grille, aucune écriture vers le calendrier Blizzard.
 
+### Vision affinée au test en jeu — popup partout, RSVP joueur (2026-12-24)
+
+Retour utilisateur du test client du 2026-12-24 (build `53ea1fb`) :
+
+1. **Le paradigme popup est total.** Naviguer vers une autre page (la gestion de
+   saison de la route Seasons, les écrans-listes) est rejeté : « ça doit ouvrir
+   un autre popup de configuration et de gestion comme dans Outlook calendar
+   pour les meeting et event ». Toute la gestion — séances de raid, événements
+   de guilde, fenêtres d'inscription, configuration de la saison elle-même —
+   MUST se faire dans des popups au-dessus de la surface calendrier. Cette
+   direction répond de fait à la question D1 dans son esprit : il n'y a qu'une
+   seule surface de travail quotidienne, le calendrier-hub; la page Seasons
+   séparée est vouée à être absorbée. La création de saison dans l'assistant
+   (étape Configure) MUST elle aussi ressembler à la surface de travail
+   quotidienne plutôt qu'à un formulaire déconnecté.
+2. **RSVP joueur (nouvelle entité métier à spécifier).** Pour les joueurs, le
+   même calendrier avec gestion en popup, mais pour **répondre aux convocations**
+   : confirmer sa présence au raid, déclarer une absence avec raison, ou se
+   déclarer incertain (tentative) avec raison. Les réponses sont par séance (ou
+   série), visibles des officiers; leurs règles de synchronisation, de
+   permissions, de migration et leur rapport éventuel avec les règles
+   d'attribution MUST être spécifiés avant toute implémentation (entité de
+   réponse de présence, distincte de l'inscription à la saison).
+3. **Abstraction groupe/instance incomprise.** Le retour test : « la création
+   des GROUP je comprends, c'est l'instance que je comprends pas ». Rappel du
+   modèle actuel : le groupe est l'équipe qui participe (qui), l'instance est
+   le raid lui-même (où/quoi). Pour une guilde à une seule équipe, ce niveau
+   d'abstraction est perçu comme un obstacle. La simplification du modèle de
+   présentation (raid unique avec groupe implicite, groupes multiples en mode
+   avancé) est une question métier ouverte — elle ne change pas le modèle de
+   données synchronisé, seulement sa présentation.
+4. **Rappels de raid (candidat feature future, hors périmètre 029).**
+   Notification 15 minutes avant le raid avec options snooze ou fermer —
+   souhait utilisateur explicite « nice to have », à traiter dans une feature
+   dédiée (notifications/announces), pas dans ce périmètre.
+
+Ces points étendent FR-079/FR-080 et le périmètre de la révision FR-081; ils ne
+créent aucun chemin d'écriture ni d'autorité nouveau. Les questions métier
+ouvertes sont regroupées en fin de document (D5: présentation groupe/instance;
+D6: périmètre et sémantique exacte du RSVP — raisons obligatoires ou non,
+visibilité, lien avec l'inscription à la saison et les règles d'attribution;
+D7: absorption complète ou coexistence transitoire de la page Seasons).
+
+**Décisions utilisateur du 2026-12-24 (D5/D6/D7 + sémantique RSVP) — actées :**
+
+- **RSVP lié à l'inscription saison.** L'inscription à la saison implique une
+  présence par défaut aux séances. Le RSVP ne déclare que les exceptions :
+  absence ou incertitude (tentative), chacune avec raison obligatoire. La
+  confirmation explicite de présence reste possible et distingue la présence
+  confirmée de la présence implicite par défaut. Les réponses n'ont aucun effet
+  sur les Dibs ni sur les règles d'attribution dans ce périmètre.
+- **Raisons obligatoires** pour absence et incertain.
+- **Présentation raid simple + avancé.** Le parcours courant présente un seul
+  choix de raid (nom de l'instance) avec groupe implicite; la gestion de
+  groupes multiples devient un mode avancé. Le modèle de données synchronisé
+  (entités groupe/instance) ne change pas — seule la présentation est
+  simplifiée.
+- **Absorption complète de la page Seasons.** La page Seasons séparée disparaît
+  de la navigation; toute la gestion de saison vit dans les popups de la
+  surface calendrier. Cette décision lève D1 dans son principe : il n'existe
+  qu'une seule surface de travail quotidienne, le calendrier-hub; l'assistant
+  de première installation y conduit et l'embarque visuellement.
+
+**FR-082 (RSVP joueur, à spécifier en détail avant implémentation)** : entité de
+réponse de présence par joueur et par séance (ou portée de série), distincte de
+l'inscription à la saison; états présent-implicite, présent-confirmé, absent,
+incertain; raison obligatoire pour absence/incertain; visibilité officier des
+réponses; autorité d'écriture du joueur sur ses propres réponses — première
+classe d'écriture non privilégiée du calendrier, dont les règles de validation,
+de synchronisation et de migration MUST être spécifiées avec la même rigueur
+que les écritures privilégiées. Aucune rétroécriture sur les séances : le RSVP
+ne modifie ni la séance ni l'inscription saisonnière.
+
+**FR-083 (présentation simplifiée raid)** : le formulaire de création/édition de
+séance MUST pouvoir être parcouru sans exposer la gestion de groupes : choix du
+raid par nom, groupe par défaut implicite de la saison, bascule explicite vers
+le mode avancé multi-groupes. La migration de présentation ne renomme ni ne
+supprime aucune entité existante.
+
+Contrat d'implémentation FR-083 (2026-12-24) :
+
+- L'étape 1 de l'éditeur présente le choix du raid (l'entité instance, libellée
+  « Raid » dans toutes les chaînes visibles) avec création inline : saisir un
+  nom de raid dans l'éditeur crée l'entité par le chemin d'écriture existant,
+  sans quitter le parcours; la création est une opération visible et
+  individuellement réconciliée (sémantique d'attente `callService` du
+  contrôleur), jamais une écriture cachée ni composite. Le raid créé est
+  sélectionné automatiquement lorsque son nom est unique.
+- Le choix du groupe est masqué lorsque la saison n'a qu'un seul groupe — il
+  est alors présélectionné. Sans aucun groupe, la création inline de l'équipe
+  est proposée dans l'éditeur (libellée « équipe de raid »); avec plusieurs
+  groupes, le choix reste visible car il ne peut pas être inféré. La gestion
+  multi-groupes demeure accessible par l'écran de préparation, qui fait office
+  de mode avancé dans ce périmètre.
+- La création de séances et de séries est une opération d'amorçage initial au
+  même titre que la création de groupes/instances : elle est permise lorsque le
+  magasin calendrier de la saison est encore absent (statut « missing »), car
+  il n'existe alors aucune donnée avec laquelle entrer en conflit. Les portes
+  d'édition et d'annulation, qui exigent une preuve de révision, sont
+  inchangées.
+
+**FR-084 (absorption Seasons dans le calendrier-hub)** : la gestion de saison
+(configuration, cycle de vie, roster, inscription, règles) MUST être présentée
+en popups au-dessus du calendrier; la route Seasons est retirée de la
+navigation officier. La migration est progressive à l'intérieur du périmètre —
+chaque panneau déplacé conserve ses parcours d'écriture et contrôles existants
+sans créer de chemin d'autorité nouveau. L'assistant de première installation
+MUST présenter la création de saison dans la même surface visuelle que le
+travail quotidien.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 9 — Calendrier de saison et responsables (Priority: P1)

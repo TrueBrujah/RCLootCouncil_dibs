@@ -395,7 +395,7 @@ function View.Render(shell, parent, state, options)
   end
   ui.AddTable(shell, parent, {
     { title = text("GROUP", "Group"), width = 140 },
-    { title = text("INSTANCE", "Instance"), width = 180 },
+    { title = text("INSTANCE", "Raid"), width = 180 },
     { title = text("TIME", "Time"), width = 100 },
     { title = text("DIFFICULTY", "Difficulty"), width = 100 },
   }, model.rows, 180, nil, { fluidColumns = true, disableContextMenu = true,

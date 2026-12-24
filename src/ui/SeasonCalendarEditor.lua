@@ -74,7 +74,7 @@ local function validate(state, options, step)
       return text("ERROR_GROUP", "Choose a group.")
     end
     if not validChoice(options.instances, draft.instanceId) then
-      return text("ERROR_INSTANCE", "Choose an instance.")
+      return text("ERROR_INSTANCE", "Choose a raid.")
     end
   else
     if state.mode == "create-series" or state.mode == "edit-recurring-future"
@@ -222,21 +222,66 @@ function Editor.Render(shell, parent, state, options)
     or (state.mode == "create" and text("CREATE", "Create a session") or text("EDIT", "Edit a session"))))
   if state.message then ui.AddLabel(shell, parent, state.message, true) end
   if state.step == 1 then
-    ui.AddHeader(shell, parent, text("STEP_1", "Step 1 of 3: Choose the group and instance"))
+    ui.AddHeader(shell, parent, text("STEP_1", "Step 1 of 3: Choose the raid"))
     ui.AddLabel(shell, parent, text("STEP_1_HELP", "Choose who will attend and where the session takes place."), true)
-    if not next(options.groups) then
-      ui.AddLabel(shell, parent, text("NO_GROUPS", "No groups are available."), true)
-    end
-    if not next(options.instances) then
-      ui.AddLabel(shell, parent, text("NO_INSTANCES", "No instances are available."), true)
-    end
     if isOccurrence then
-      ui.AddLabel(shell, parent, text("RECURRING_INHERITED", "Group and instance are inherited from the series."), true)
+      ui.AddLabel(shell, parent, text("RECURRING_INHERITED", "Group and raid are inherited from the series."), true)
       ui.AddLabel(shell, parent, text("GROUP", "Group") .. ": " .. tostring(options.groups[draft.groupId] or text("UNKNOWN", "Unknown")), true)
-      ui.AddLabel(shell, parent, text("INSTANCE", "Instance") .. ": " .. tostring(options.instances[draft.instanceId] or text("UNKNOWN", "Unknown")), true)
+      ui.AddLabel(shell, parent, text("INSTANCE", "Raid") .. ": " .. tostring(options.instances[draft.instanceId] or text("UNKNOWN", "Unknown")), true)
     else
-      selectField("groupId", text("GROUP", "Group"), options.groups)
-      selectField("instanceId", text("INSTANCE", "Instance"), options.instances)
+      if type(state.pendingSelection) == "table" then
+        local choices = state.pendingSelection.field == "groupId" and options.groups or options.instances
+        local matches = {}
+        for id, label in pairs(choices) do
+          if label == state.pendingSelection.name then matches[#matches + 1] = id end
+        end
+        if #matches == 1 then
+          draft[state.pendingSelection.field] = matches[1]
+          state.pendingSelection = nil
+        elseif #matches > 1 then state.pendingSelection = nil end
+      end
+      if options.hideGroup ~= true then
+        selectField("groupId", text("GROUP", "Group"), options.groups)
+      end
+      if not next(options.instances) then
+        ui.AddLabel(shell, parent, text("NO_INSTANCES", "No raids are available yet. Create one below."), true)
+      end
+      selectField("instanceId", text("INSTANCE", "Raid"), options.instances)
+      local function inlineCreation(fieldName, nameLabel, buttonLabel, stateField)
+        if type(options.onCreateChoice) ~= "function" then return end
+        if fieldName == "groupId" and next(options.groups) then return end
+        local row = ui.AddInlineGroup(shell, parent)
+        local initializing = true
+        local control = ui.AddEditBox(shell, row, nameLabel, function(value)
+          if not initializing then
+            if not alive() then return end
+            state[stateField] = value
+          end
+        end, 200)
+        if control and control.DisableButton then control:DisableButton(true) end
+        if control and control.SetText then control:SetText(tostring(state[stateField] or "")) end
+        initializing = false
+        ui.AddButton(shell, row, buttonLabel, function()
+          if not alive() then return end
+          local name = state[stateField]
+          if type(name) ~= "string" or not name:match("%S") or #name > 80 then
+            state.message = text("ERROR_NAME", "Enter a name of 1 to 80 characters.")
+            refresh(options)
+            return
+          end
+          local accepted, message = options.onCreateChoice(fieldName == "groupId" and "group" or "instance", name)
+          if accepted == true then
+            state[stateField] = nil
+            state.pendingSelection = { field = fieldName, name = name }
+            state.message = message or text("CREATED", "Created locally.")
+          else
+            state.message = message or text("ERROR_SERVICE", "The action failed. Review the error and try again.")
+          end
+          refresh(options)
+        end)
+      end
+      inlineCreation("instanceId", text("INSTANCE_NAME", "Raid name"), text("CREATE_INSTANCE", "Create raid"), "newInstanceName")
+      inlineCreation("groupId", text("GROUP_NAME", "Group name"), text("CREATE_GROUP", "Create group"), "newGroupName")
     end
   elseif state.step == 2 then
     ui.AddHeader(shell, parent, text("STEP_2", "Step 2 of 3: Set the schedule"))
@@ -262,10 +307,11 @@ function Editor.Render(shell, parent, state, options)
   else
     ui.AddHeader(shell, parent, text("STEP_3", "Step 3 of 3: Review and save"))
     ui.AddLabel(shell, parent, text("STEP_3_HELP", "Nothing is saved until you select Save."), true)
-    local summary = {
-      { text("GROUP", "Group"), options.groups[draft.groupId] },
-      { text("INSTANCE", "Instance"), options.instances[draft.instanceId] },
-    }
+    local summary = {}
+    if options.hideGroup ~= true then
+      summary[#summary + 1] = { text("GROUP", "Group"), options.groups[draft.groupId] }
+    end
+    summary[#summary + 1] = { text("INSTANCE", "Raid"), options.instances[draft.instanceId] }
     if isSeries then
       summary[#summary + 1] = { text("SERIES_FREQUENCY", "Frequency"), text("SERIES_WEEKLY", "Weekly") }
       summary[#summary + 1] = { text("SERIES_START", "Start date (YYYY-MM-DD)"), draft.startDate }

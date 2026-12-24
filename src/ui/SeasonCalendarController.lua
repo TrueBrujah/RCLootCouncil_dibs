@@ -544,7 +544,7 @@ function Controller.Render(shell, parent, state, options)
           or text("DRAFT_EXISTS", "A session draft already exists. Return to it before starting another.")
       else
         local status = projectionStatus(state, options)
-        if status ~= "ready" then state.message = statusMessage(status)
+        if status ~= "ready" and status ~= "missing" then state.message = statusMessage(status)
         elseif type(options.onCreateSeries) ~= "function" then state.message = statusMessage("unavailable")
         else
           state.editor = editor.NewSeriesState({ startDate = state.calendar.selectedDate })
@@ -655,7 +655,7 @@ function Controller.Render(shell, parent, state, options)
         ui.AddLabel(shell, parent, text("ERROR_VIEW", "Calendar could not be displayed."), true)
         return nil, reason
       end
-      if model.status == "ready" then addSeriesAction() end
+      if model.status == "ready" or model.status == "missing" then addSeriesAction() end
       return model
     end
     local model, reason = view.Render(shell, parent, state.calendar, {
@@ -682,7 +682,7 @@ function Controller.Render(shell, parent, state, options)
       ui.AddLabel(shell, parent, text("ERROR_VIEW", "Calendar could not be displayed."), true)
       return nil, reason
     end
-    if model.status == "ready" then addSeriesAction() end
+    if model.status == "ready" or model.status == "missing" then addSeriesAction() end
     return model
   end
   if state.screen == "setup" then
@@ -714,7 +714,7 @@ function Controller.Render(shell, parent, state, options)
     form(text("CREATE_GROUP", "Create group"), text("GROUP_NAME", "Group name"), "groupName", "onCreateGroup")
     form(text("CREATE_INSTANCE", "Create instance"), text("INSTANCE_NAME", "Instance name"), "instanceName", "onCreateInstance")
     if type(options.onCreateGroup) ~= "function" and type(options.onCreateInstance) ~= "function" then
-      ui.AddLabel(shell, parent, text("SETUP_UNAVAILABLE", "Group and instance creation is unavailable."), true)
+      ui.AddLabel(shell, parent, text("SETUP_UNAVAILABLE", "Group and raid creation is unavailable."), true)
     end
     return { screen = state.screen }
   end
@@ -773,8 +773,25 @@ function Controller.Render(shell, parent, state, options)
         end)
       end
     end
+    local groupCount, singleGroupId = 0, nil
+    for id in pairs(options.groups or {}) do groupCount = groupCount + 1; singleGroupId = id end
+    if groupCount == 1 and activeEditor.draft
+      and type(options.groups[singleGroupId]) == "string"
+      and type(options.groups[activeEditor.draft.groupId]) ~= "string" then
+      activeEditor.draft.groupId = singleGroupId
+    end
     local editorOptions = {
       groups = options.groups, instances = options.instances, onRefresh = refresh,
+      hideGroup = groupCount == 1,
+      onCreateChoice = function(kind, name)
+        if state.screen ~= "editor" or state.editor ~= activeEditor then
+          return false, statusMessage("unavailable")
+        end
+        local callback = kind == "group" and options.onCreateGroup or options.onCreateInstance
+        if type(callback) ~= "function" then return false, statusMessage("unavailable") end
+        local success, message = callService(state, callback, kind, name)
+        return success, message
+      end,
       isActive = function() return alive() and state.screen == "editor" and state.editor == activeEditor end,
       onBack = function() navigate(returnScreen) end,
       onSave = function(event)
@@ -807,7 +824,7 @@ function Controller.Render(shell, parent, state, options)
             exceptionState = current.exceptionState, data = data })
         elseif isSeries then
           local status = projectionStatus(state, options)
-          if status ~= "ready" then state.message = statusMessage(status); return false, "UNAVAILABLE" end
+          if status ~= "ready" and status ~= "missing" then state.message = statusMessage(status); return false, "UNAVAILABLE" end
           if type(options.onCreateSeries) ~= "function" then return false, "UNAVAILABLE" end
           state.message = nil
           accepted, code = options.onCreateSeries(event)
@@ -823,9 +840,11 @@ function Controller.Render(shell, parent, state, options)
           accepted, code = options.onEditEvent(current.id, current.revision, event)
         else
           local status = projectionStatus(state, options)
-          if status ~= "ready" then state.message = statusMessage(status); return false, "UNAVAILABLE" end
-          local page, problem = readPage(state, options)
-          if not page then state.message = statusMessage(problem); return false, "UNAVAILABLE" end
+          if status ~= "ready" and status ~= "missing" then state.message = statusMessage(status); return false, "UNAVAILABLE" end
+          if status ~= "missing" then
+            local page, problem = readPage(state, options)
+            if not page then state.message = statusMessage(problem); return false, "UNAVAILABLE" end
+          end
           if type(options.onCreateEvent) ~= "function" then return false, "UNAVAILABLE" end
           state.message = nil
           accepted, code = options.onCreateEvent(event)
@@ -973,12 +992,8 @@ function Controller.Render(shell, parent, state, options)
   end
   ui.AddLabel(shell, parent, text("SELECTED_DAY", "Selected day:") .. " " .. state.calendar.selectedDate, true)
   addSeriesAction()
-  local page, errorStatus = readPage(state, options)
-  if not page then
-    ui.AddLabel(shell, parent, statusMessage(errorStatus), true)
-    return { screen = state.screen, status = errorStatus }
-  end
-  if type(options.onCreateEvent) == "function" then
+  local function addCreateAction()
+    if type(options.onCreateEvent) ~= "function" then return end
     ui.AddButton(shell, parent, text("NEW_EVENT", "Create session"), function()
       if not alive() then return end
       if state.editor then
@@ -992,6 +1007,16 @@ function Controller.Render(shell, parent, state, options)
       refresh()
     end)
   end
+  local page, errorStatus = readPage(state, options)
+  if not page then
+    -- Creation is an initial-bootstrap path: it stays available when the season
+    -- store is still missing, like group/instance creation, because nothing
+    -- exists to conflict with. Other unreadable states offer no creation.
+    if errorStatus == "missing" then addCreateAction() end
+    ui.AddLabel(shell, parent, statusMessage(errorStatus), true)
+    return { screen = state.screen, status = errorStatus }
+  end
+  addCreateAction()
   if page.total == 0 then
     state.selected = nil
     ui.AddLabel(shell, parent, text("NO_EVENTS", "No punctual sessions on this day."), true)
