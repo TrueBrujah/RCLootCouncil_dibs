@@ -391,6 +391,8 @@ function View.Render(shell, parent, state, options)
     local event = pageRows[index]
     model.rows[#model.rows + 1] = { event.groupLabel, event.instanceLabel, event.timeLabel, event.difficultyLabel,
       date = event.date, startMinutes = event.startMinutes, durationMinutes = event.durationMinutes,
+      groupLabel = event.groupLabel, instanceLabel = event.instanceLabel,
+      timeLabel = event.timeLabel, difficultyLabel = event.difficultyLabel,
       eventId = event.eventId, seriesId = event.seriesId, originalDate = event.originalDate }
   end
   ui.AddTable(shell, parent, {

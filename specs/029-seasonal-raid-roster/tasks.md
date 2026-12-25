@@ -488,17 +488,22 @@ balayage des candidats différés. Projection de lecture
   réception — réponses (rédacteur unique) et séances/séries/groupes/instances;
   branches concurrentes en conflit visible, jamais last-write-wins; tests de
   partition, rejeu, duplication, réordonnancement
-- [ ] T116 Popup joueur : répondre depuis le clic sur bloc (présence confirmée /
-  absence + raison / incertain + raison) dans la surface calendrier lecture
-  et édition. Notes de conception (2026-12-24) : la section RSVP vit dans le
-  popup de séance FR-079 partagé; résolution de l'inscription du joueur local
-  par ownerCharacterKey (clé canonique minuscule); écriture via la route
-  protégée season.calendar.respond avec CAS expectedRevision; raison saisie
-  inline obligatoire pour ABSENT/TENTATIVE; surface joueur lecture seule et
-  surface officier partagent le même popup
-- [ ] T117 Projection officier : comptes et listes par état, non-répondants
-  inscrits approuvés; surface dans le popup de configuration de séance
-- [ ] T118 Projection joueur : sa propre réponse visible sur le bloc/popup
+- [x] T116 Popup joueur : module partagé `src/ui/SeasonCalendarRSVP.lua` —
+  popup autonome avec son propre cycle de rendu (revalidation à chaque
+  interaction, jamais d'évidence inventée); résolution de l'inscription par
+  ownerCharacterKey; écriture via la route protégée season.calendar.respond
+  avec CAS; raison inline obligatoire pour ABSENT/TENTATIVE (borne 200);
+  câblage du clic occurrence dans la surface joueur lecture seule (vue mois)
+  et bouton RSVP dans le popup de configuration officier. Couverture
+  `tests/integration/season_calendar_rsvp_spec.lua` : 12 scénarios dont le
+  parcours complet clic-en-table → popup → écriture CAS réelle
+- [x] T117 Projection officier : comptes par état + sans-réponse inscrits
+  approuvés, liste nominative des absences/incertitudes avec raisons; rendue
+  dans le popup RSVP et en lecture seule dans le popup officier; jamais
+  visible pour les joueurs non privilégiés (GetOfficerEnrollments fail-closed)
+- [x] T118 Projection joueur : réponse courante affichée dans le popup avec
+  raison; présence implicite explicitement libellée quand aucune réponse;
+  révision avec précondition CAS correcte
 - [ ] Validation client WoW réel du parcours complet multi-clients si possible
 
 ### FR-084 — absorption Seasons dans le calendrier-hub

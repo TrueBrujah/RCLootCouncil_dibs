@@ -83,6 +83,7 @@ local TOC_FILES = {
   "ui/SeasonCalendar.lua",
   "ui/SeasonCalendarWeekView.lua",
   "ui/SeasonCalendarEditor.lua",
+  "ui/SeasonCalendarRSVP.lua",
   "ui/SeasonCalendarController.lua",
   "ui/SeasonCalendarAssignments.lua",
   "ui/SeasonalRosterUI.lua",

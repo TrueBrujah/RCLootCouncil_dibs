@@ -502,6 +502,23 @@ local function openSessionPopup(state, options, occurrence, alive, refresh, navi
     confirmLabel = ui.AddLabel(popupShell, parent, "", true)
   end
 
+  -- FR-082: attendance is visible in the same popup — the read-only summary
+  -- for officers, and the interactive RSVP popup for the officer's own
+  -- owner-bound response (no privileged RSVP authority exists).
+  local rsvp = Dibs.SeasonCalendarRSVP
+  if rsvp and type(rsvp.RenderOfficerSummary) == "function" and type(options.seasonId) == "string" then
+    local reference = rsvp.OccurrenceRef and rsvp.OccurrenceRef(occurrence)
+    if reference then
+      rsvp.RenderOfficerSummary(popupShell, parent, { seasonId = options.seasonId, reference = reference })
+      if type(rsvp.OpenPopup) == "function" then
+        local rsvpText = Dibs.L and Dibs.L.SEASON_CALENDAR_RSVP_OPEN_RSVP or "Attendance (RSVP)"
+        ui.AddButton(popupShell, parent, rsvpText, function()
+          rsvp.OpenPopup(occurrence, { seasonId = options.seasonId })
+        end, 260)
+      end
+    end
+  end
+
   ui.AddButton(popupShell, parent, text("POPUP_CLOSE", "Close"), close, 160)
   if host.Show then host:Show() end
 end

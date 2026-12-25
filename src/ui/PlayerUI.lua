@@ -585,7 +585,7 @@ function Dibs.PlayerUI.RenderSeasonCalendar(shell, parent, frame, editable)
       frame:Refresh()
     end)
   end
-  local options = { groups = initial and initial.groups or {}, instances = initial and initial.instances or {},
+  local options = { seasonId = seasonId, groups = initial and initial.groups or {}, instances = initial and initial.instances or {},
     getProjection = projection, getEventPage = eventPage, onRefresh = function() frame:Refresh() end,
     registrationMarkers = registrationMarkers, onRegistrationDay = openRegistration,
     onModeChange = function(mode)
@@ -594,6 +594,17 @@ function Dibs.PlayerUI.RenderSeasonCalendar(shell, parent, frame, editable)
       if settings then settings.seasonCalendarViewMode = mode end
     end }
   if not editable and type(service.ProjectMonthPage) == "function" then options.getProjectionPage = projectionPage end
+  if not editable then
+    -- FR-082: the player surface is read-only for calendar entities, but
+    -- clicking an occurrence opens the attendance popup; responses are
+    -- owner-bound writes through the dedicated protected action.
+    local rsvp = Dibs.SeasonCalendarRSVP
+    if rsvp and type(rsvp.OpenPopup) == "function" then
+      options.onEventClick = function(occurrence)
+        rsvp.OpenPopup(occurrence, { seasonId = seasonId })
+      end
+    end
+  end
   if editable then
     options.onCreateGroup = function(name) return submit("GROUP", nil, 0, { name = name }) end
     options.onCreateInstance = function(name) return submit("INSTANCE", nil, 0, { name = name }) end
