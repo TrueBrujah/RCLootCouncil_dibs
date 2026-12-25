@@ -663,6 +663,22 @@ Toute combinaison invalide (titre sur une séance raid, instance sur un
 événement de guilde, `kind` inconnu) est rejetée en validation structurelle,
 locale comme distante — aucune entité hybride n'existe.
 
+Contrat d'implémentation complétant la révision (2026-12-24) :
+
+- **Le `kind` est immutable à l'édition.** Une séance raid ne devient pas un
+  événement de guilde ni inversement : les exceptions de séries portent un
+  miroir du `kind` (afin que la validation structurelle, sans contexte, puisse
+  discriminer le contrat horaire), et la reclassification invaliderait ces
+  preuves. Reclasser signifie annuler et recréer, ce qui préserve l'audit.
+  Le miroir d'occurrence est revérifié contre la série à chaque commit; les
+  occurrences annulées ne portent aucune forme horaire et donc aucun miroir.
+- **La résolution des références raid est conditionnelle, jamais affaiblie** :
+  groupe/instance ne sont résolus qu'aux entités RAID, puisqu'ils sont
+  structurellement interdits — et donc inexistants — sur les entités GUILD.
+- **La projection transporte `kind`, `title` et `description`** dans les
+  lignes; les occurrences déplacées fusionnent les champs de présentation de
+  leur série, le titre ne vivant que sur la série.
+
 **Autorité.** La création, l'édition et l'annulation d'événements de guilde
 empruntent le chemin privilégié existant des séances de raid — officiers
 vérifiés au roster rafraîchi, sans aucune prérogative nouvelle ni nouvelle

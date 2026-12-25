@@ -554,8 +554,18 @@ Phases proposées :
   conditionnelle jamais affaiblie, même chemin privilégié, réponses FR-082
   réutilisées sans présence implicite pour GUILD, restriction v1 du lien
   propriétaire aux inscrits documentée, compatibilité de version honnête
-- [ ] Implémentation : validation conditionnelle + présentation éditeur
-  (choix du type) + projection calendaire distincte + résumé officier adapté
+- [x] Couche service implémentée (2026-12-24) : validation conditionnelle
+  structurelle et contextuelle, immutabilité du kind, miroir d'occurrence,
+  résolution de références raid conditionnelle, projection kind/titre/
+  description avec fusion du titre série sur occurrences déplacées —
+  6 scénarios de couverture, 73/73 unitaire vert, zéro régression
+- [ ] Présentation éditeur : choix du type séance raid / événement de guilde
+  en première discrimination + formulaire titre/description pour GUILD
+- [ ] Projection calendaire distincte en surface (libellé titre au lieu du
+  couple équipe/raid, pas de difficulté) — attention : displayOccurrence dans
+  PlayerUI exige aujourd'hui des libellés groupe/instance non nil, à adapter
+  AVANT toute création d'événement de guilde accessible en UI
+- [ ] Résumé officier adapté : pas de compte « sans réponse » pour GUILD
 
 ### Alignement assistant Configure
 

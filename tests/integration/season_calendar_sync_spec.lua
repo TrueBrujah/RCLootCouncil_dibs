@@ -392,6 +392,29 @@ describe("Season calendar bounded non-authoritative transport", function()
     assert_equal(0, #dibs.Sync.GetSeasonCalendarTransportStatus().pending)
   end)
 
+  it("applies a received guild event through the same merge chain and rejects guild/raid hybrids", function()
+    local dibs = prepare()
+    -- FR-081: guild events are ordinary privileged entities for transport —
+    -- the same validation, CAS and merge machinery applies unchanged.
+    local body = payload(dibs, "guild-event-op", 0)
+    body.operation.entityType = "EVENT"
+    body.operation.entityId = "ge1"
+    body.operation.data = { kind = "GUILD", title = "Social night", date = "2026-03-05",
+      time = "20:30", timeBasis = "server", duration = 120 }
+    assertApplied(dibs, body, "guild-event")
+    local season = dibs.GetDB().seasonCalendar.seasons["season-1"]
+    assert_equal("GUILD", season.events.ge1.data.kind)
+    assert_equal("Social night", season.events.ge1.data.title)
+    -- A hybrid shape fails validation remotely exactly as locally.
+    local hybrid = payload(dibs, "hybrid-op", 0)
+    hybrid.operation.entityType = "EVENT"
+    hybrid.operation.entityId = "ge2"
+    hybrid.operation.data = { kind = "GUILD", title = "Hybrid", groupId = "g1",
+      date = "2026-03-05", time = "20:30", timeBasis = "server", duration = 120 }
+    assertBlocked(dibs, hybrid, "hybrid", "INVALID_DATA", GM)
+    assert_nil(season.events.ge2)
+  end)
+
   it("rejects future payload schemas, inconsistent revisions and corrupt content", function()
     local dibs = prepare()
     local body = payload(dibs)

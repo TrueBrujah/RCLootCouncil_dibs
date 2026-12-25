@@ -38,13 +38,15 @@ local allowedFields = {
   GROUP = { name = true },
   INSTANCE = { name = true },
   EVENT = { groupId = true, instanceId = true, date = true, time = true,
-    timeBasis = true, duration = true, difficulty = true },
+    timeBasis = true, duration = true, difficulty = true, kind = true,
+    title = true, description = true },
   EVENT_CANCEL = {},
   SERIES = { groupId = true, instanceId = true, startDate = true, endDate = true,
-    weekday = true, time = true, timeBasis = true, duration = true, difficulty = true },
+    weekday = true, time = true, timeBasis = true, duration = true, difficulty = true,
+    kind = true, title = true, description = true },
   SERIES_FUTURE = { cutDate = true, successorId = true, successor = true },
   OCCURRENCE = { seriesId = true, seriesRevision = true, originalDate = true, cancelled = true,
-    date = true, time = true, timeBasis = true, duration = true, difficulty = true },
+    date = true, time = true, timeBasis = true, duration = true, difficulty = true, kind = true },
   ASSIGNMENT = { groupId = true, enrollmentId = true, active = true },
   RESPONSE = { enrollmentId = true, eventId = true, seriesId = true, originalDate = true,
     state = true, reason = true },
@@ -86,6 +88,52 @@ local function validSchedule(data)
   return hour ~= nil and tonumber(hour) <= 23 and validText(data.timeBasis, 80)
     and integer(data.duration, 1, 1440)
     and (data.difficulty == "NORMAL" or data.difficulty == "HEROIC" or data.difficulty == "MYTHIC")
+end
+
+-- FR-081: guild events share the EVENT/SERIES entities with a kind
+-- discriminator. Validation is conditional, never weakened: RAID (the default
+-- when kind is absent, which is exactly what pre-FR-081 data carries) keeps
+-- the raid contract whole, GUILD requires a bounded title, allows a bounded
+-- description and forbids every raid-only field outright.
+local function validTimetable(data)
+  local hour = type(data.time) == "string" and data.time:match("^([0-2][0-9]):[0-5][0-9]$")
+  return hour ~= nil and tonumber(hour) <= 23 and validText(data.timeBasis, 80)
+    and integer(data.duration, 1, 1440)
+end
+
+local function eventKind(data)
+  return data.kind == nil and "RAID" or data.kind
+end
+
+-- Event/series shape for the given discriminator. References (groupId,
+-- instanceId) are validated structurally here and resolved contextually at
+-- commit; the raid contract is unchanged for kind RAID.
+local function validKindShape(data)
+  local kind = eventKind(data)
+  if kind == "RAID" then
+    if data.title ~= nil or data.description ~= nil then return false end
+    return validId(data.groupId) and validId(data.instanceId) and validSchedule(data)
+  end
+  if kind ~= "GUILD" then return false end
+  if data.groupId ~= nil or data.instanceId ~= nil or data.difficulty ~= nil then return false end
+  if not validText(data.title, 120) then return false end
+  if data.description ~= nil and not validText(data.description, 2000) then return false end
+  return validTimetable(data)
+end
+
+-- Occurrence overrides never carry titles or descriptions: those live on the
+-- series. The kind mirrors the series kind so structural validation can
+-- discriminate without context; commit cross-checks the mirror exactly.
+local function validOccurrenceShape(data)
+  if data.cancelled then
+    return data.date == nil and data.time == nil and data.timeBasis == nil
+      and data.duration == nil and data.difficulty == nil and data.kind == nil
+  end
+  local kind = eventKind(data)
+  if kind == "RAID" then return validSchedule(data) end
+  if kind ~= "GUILD" then return false end
+  if data.difficulty ~= nil then return false end
+  return validTimetable(data)
 end
 
 -- Deterministic response identity: the same responder writing about the same
@@ -175,16 +223,10 @@ local function validateInput(operation)
         or not integer(data.seriesRevision, 1, MAX_REVISION) or type(data.cancelled) ~= "boolean" then
         return nil, "INVALID_DATA"
       end
-      if data.cancelled then
-        if data.date ~= nil or data.time ~= nil or data.timeBasis ~= nil
-          or data.duration ~= nil or data.difficulty ~= nil then return nil, "INVALID_DATA" end
-      elseif civil.ValidateDate(data.date) ~= true or not validSchedule(data) then
-        return nil, "INVALID_DATA"
-      end
+      if not data.cancelled and civil.ValidateDate(data.date) ~= true then return nil, "INVALID_DATA" end
+      if not validOccurrenceShape(data) then return nil, "INVALID_DATA" end
     else
-      if not validId(data.groupId) or not validId(data.instanceId) or not validSchedule(data) then
-        return nil, "INVALID_DATA"
-      end
+      if not validKindShape(data) then return nil, "INVALID_DATA" end
       if kind == "EVENT" then
         if civil.ValidateDate(data.date) ~= true then return nil, "INVALID_DATA" end
       elseif civil.ValidateDate(data.startDate) ~= true
@@ -429,6 +471,11 @@ local function validate(operation, sender)
       return nil, "CALENDAR_SCHEMA_UNSUPPORTED"
     end
     if current and current.cancelled then return nil, "EVENT_CANCELLED" end
+    -- FR-081: kind is immutable on edit. Exceptions of a series mirror it and
+    -- punctual events keep one coherent shape; reclassifying means cancelling
+    -- and recreating, which preserves honest audit evidence.
+    if operation.entityType == "EVENT" and current
+      and eventKind(current.data) ~= eventKind(data) then return nil, "INVALID_DATA" end
     if operation.entityType == "EVENT_CANCEL" then
       if not current then return nil, "REFERENCE_NOT_FOUND" end
       local validCurrent = validateInput({ guildKey = context.guildKey, seasonId = operation.seasonId,
@@ -452,6 +499,7 @@ local function validate(operation, sender)
       return nil, "OCCURRENCE_NOT_FOUND"
     end
     local replacement, cutDate = data, nil
+    if eventKind(data) ~= eventKind(current.data) then return nil, "INVALID_DATA" end
     if operation.entityType == "SERIES_FUTURE" then
       cutDate = data.cutDate
       if not seriesContains(current.data, cutDate) then return nil, "OCCURRENCE_NOT_FOUND" end
@@ -484,14 +532,25 @@ local function validate(operation, sender)
     local validRule = validateInput({ guildKey = context.guildKey, seasonId = operation.seasonId,
       operationId = "reference", entityType = "SERIES", entityId = data.seriesId,
       expectedRevision = 0, data = rule })
-    local group = savedSeason.groups[rule.groupId]
-    local instance = savedSeason.instances[rule.instanceId]
-    if not validRule or type(civil.GetWeekday) ~= "function" or not validPartition(rule, series)
-      or type(group) ~= "table" or group.guildKey ~= context.guildKey
-      or group.seasonId ~= operation.seasonId or group.id ~= rule.groupId
-      or type(instance) ~= "table" or instance.guildKey ~= context.guildKey
-      or instance.seasonId ~= operation.seasonId or instance.id ~= rule.instanceId then
+    -- FR-081: the occurrence kind mirror must match the series exactly;
+    -- raid reference resolution applies only to raid series.
+    -- Cancelled occurrences carry no schedule shape at all, so there is
+    -- nothing to mirror; the kind cross-check applies to shaped exceptions.
+    if validRule and not data.cancelled and eventKind(rule) ~= eventKind(data) then
+      return nil, "INVALID_DATA"
+    end
+    if not validRule or type(civil.GetWeekday) ~= "function" or not validPartition(rule, series) then
       return nil, "CALENDAR_SCHEMA_UNSUPPORTED"
+    end
+    if eventKind(rule) == "RAID" then
+      local group = savedSeason.groups[rule.groupId]
+      local instance = savedSeason.instances[rule.instanceId]
+      if type(group) ~= "table" or group.guildKey ~= context.guildKey
+        or group.seasonId ~= operation.seasonId or group.id ~= rule.groupId
+        or type(instance) ~= "table" or instance.guildKey ~= context.guildKey
+        or instance.seasonId ~= operation.seasonId or instance.id ~= rule.instanceId then
+        return nil, "CALENDAR_SCHEMA_UNSUPPORTED"
+      end
     end
     if data.originalDate < rule.startDate or (rule.endDate and data.originalDate > rule.endDate)
       or civil.GetWeekday(data.originalDate) ~= rule.weekday then return nil, "OCCURRENCE_NOT_FOUND" end
@@ -505,18 +564,23 @@ local function validate(operation, sender)
     or operation.entityType == "ASSIGNMENT" then
     local references = operation.entityType == "SERIES_FUTURE" and data.successor
       or operation.entityType == "EVENT_CANCEL" and current.data or data
-    local group = savedSeason and savedSeason.groups[references.groupId]
-    local instance = operation.entityType ~= "ASSIGNMENT" and savedSeason and savedSeason.instances[references.instanceId]
-    if not group or (operation.entityType ~= "ASSIGNMENT" and not instance) then return nil, "REFERENCE_NOT_FOUND" end
-    if type(group) ~= "table" or group.guildKey ~= context.guildKey
-      or group.seasonId ~= operation.seasonId or group.id ~= references.groupId
-      or not integer(group.revision, 1, MAX_REVISION) or type(group.data) ~= "table" then
-      return nil, "CALENDAR_SCHEMA_UNSUPPORTED"
-    end
-    if operation.entityType ~= "ASSIGNMENT" and (type(instance) ~= "table" or instance.guildKey ~= context.guildKey
-      or instance.seasonId ~= operation.seasonId or instance.id ~= references.instanceId
-      or not integer(instance.revision, 1, MAX_REVISION) or type(instance.data) ~= "table") then
-      return nil, "CALENDAR_SCHEMA_UNSUPPORTED"
+    -- FR-081: guild events carry no raid references at all — resolution is
+    -- skipped for them rather than weakened, since the fields are forbidden
+    -- structurally and cannot exist to resolve.
+    if operation.entityType == "ASSIGNMENT" or eventKind(references) == "RAID" then
+      local group = savedSeason and savedSeason.groups[references.groupId]
+      local instance = operation.entityType ~= "ASSIGNMENT" and savedSeason and savedSeason.instances[references.instanceId]
+      if not group or (operation.entityType ~= "ASSIGNMENT" and not instance) then return nil, "REFERENCE_NOT_FOUND" end
+      if type(group) ~= "table" or group.guildKey ~= context.guildKey
+        or group.seasonId ~= operation.seasonId or group.id ~= references.groupId
+        or not integer(group.revision, 1, MAX_REVISION) or type(group.data) ~= "table" then
+        return nil, "CALENDAR_SCHEMA_UNSUPPORTED"
+      end
+      if operation.entityType ~= "ASSIGNMENT" and (type(instance) ~= "table" or instance.guildKey ~= context.guildKey
+        or instance.seasonId ~= operation.seasonId or instance.id ~= references.instanceId
+        or not integer(instance.revision, 1, MAX_REVISION) or type(instance.data) ~= "table") then
+        return nil, "CALENDAR_SCHEMA_UNSUPPORTED"
+      end
     end
   end
   if operation.entityType == "ASSIGNMENT" then
@@ -981,24 +1045,27 @@ local function walkMonth(context, seasonId, year, month, weekStartsOn, includeEv
     count = count + 1
     if count > MAX_OPERATIONS then return nil, "PROJECTION_LIMIT" end
     local data = type(record) == "table" and record.data
-    local group = type(data) == "table" and season.groups[data.groupId]
-    local instance = type(data) == "table" and season.instances[data.instanceId]
-    local hour = type(data) == "table" and type(data.time) == "string"
-      and data.time:match("^([0-2][0-9]):[0-5][0-9]$")
     if not validId(id) or type(record) ~= "table" or record.id ~= id
       or record.guildKey ~= context.guildKey or record.seasonId ~= seasonId
       or not integer(record.revision, 1, MAX_REVISION)
-      or record.exceptions ~= nil or not fieldsOnly(data, allowedFields.SERIES)
-      or not validId(data.groupId) or not validId(data.instanceId)
-      or type(group) ~= "table" or group.guildKey ~= context.guildKey or group.seasonId ~= seasonId or group.id ~= data.groupId
-      or type(instance) ~= "table" or instance.guildKey ~= context.guildKey or instance.seasonId ~= seasonId or instance.id ~= data.instanceId
-      or civil.ValidateDate(data.startDate) ~= true
-      or (data.endDate ~= nil and (civil.ValidateDate(data.endDate) ~= true or data.endDate < data.startDate))
-      or not validPartition(data, record)
-      or not integer(data.weekday, 1, 7) or not hour or tonumber(hour) > 23
-      or not validText(data.timeBasis, 80) or not integer(data.duration, 1, 1440)
-      or (data.difficulty ~= "NORMAL" and data.difficulty ~= "HEROIC" and data.difficulty ~= "MYTHIC") then
+      or record.exceptions ~= nil or type(data) ~= "table" then
       return nil, "CALENDAR_SCHEMA_UNSUPPORTED"
+    end
+    -- FR-081: structural validation is the shared kind-aware chain; raid
+    -- references resolve only for raid series, exactly as at commit.
+    local validSeries = validateInput({ guildKey = context.guildKey, seasonId = seasonId,
+      operationId = "projection", entityType = "SERIES", entityId = id,
+      expectedRevision = 0, data = data })
+    if not validSeries or not validPartition(data, record) then
+      return nil, "CALENDAR_SCHEMA_UNSUPPORTED"
+    end
+    if eventKind(data) == "RAID" then
+      local group = season.groups[data.groupId]
+      local instance = season.instances[data.instanceId]
+      if type(group) ~= "table" or group.guildKey ~= context.guildKey or group.seasonId ~= seasonId or group.id ~= data.groupId
+        or type(instance) ~= "table" or instance.guildKey ~= context.guildKey or instance.seasonId ~= seasonId or instance.id ~= data.instanceId then
+        return nil, "CALENDAR_SCHEMA_UNSUPPORTED"
+      end
     end
     local first = data.startDate > grid[1].date and data.startDate or grid[1].date
     local last = data.endDate and data.endDate < grid[42].date and data.endDate or grid[42].date
@@ -1036,7 +1103,16 @@ local function walkMonth(context, seasonId, year, month, weekStartsOn, includeEv
     if not data.cancelled and data.date >= grid[1].date and data.date <= grid[42].date then
       if rows >= MAX_MONTH_ROWS then return nil, "PROJECTION_LIMIT" end
       rows = rows + 1
-      emit(nil, nil, data.seriesId, data.originalDate, data.date, rule.groupId, rule.instanceId, data)
+      -- FR-081: titles live on the series, never on exceptions; moved guild
+      -- occurrences merge the rule's presentation fields so display rows stay
+      -- honest without re-resolving the series at render time.
+      local source = data
+      if type(rule.title) == "string" then
+        source = {}
+        for key, value in pairs(data) do source[key] = value end
+        source.title, source.description = rule.title, rule.description
+      end
+      emit(nil, nil, data.seriesId, data.originalDate, data.date, rule.groupId, rule.instanceId, source)
     end
   end
   if not includeEvents then return grid end
@@ -1060,12 +1136,14 @@ local function walkMonth(context, seasonId, year, month, weekStartsOn, includeEv
       operationId = "projection", entityType = "EVENT", entityId = id,
       expectedRevision = 0, data = data })
     if not valid then return nil, "CALENDAR_SCHEMA_UNSUPPORTED" end
-    local group, instance = season.groups[data.groupId], season.instances[data.instanceId]
-    if type(group) ~= "table" or group.guildKey ~= context.guildKey
-      or group.seasonId ~= seasonId or group.id ~= data.groupId
-      or type(instance) ~= "table" or instance.guildKey ~= context.guildKey
-      or instance.seasonId ~= seasonId or instance.id ~= data.instanceId then
-      return nil, "CALENDAR_SCHEMA_UNSUPPORTED"
+    if eventKind(data) == "RAID" then
+      local group, instance = season.groups[data.groupId], season.instances[data.instanceId]
+      if type(group) ~= "table" or group.guildKey ~= context.guildKey
+        or group.seasonId ~= seasonId or group.id ~= data.groupId
+        or type(instance) ~= "table" or instance.guildKey ~= context.guildKey
+        or instance.seasonId ~= seasonId or instance.id ~= data.instanceId then
+        return nil, "CALENDAR_SCHEMA_UNSUPPORTED"
+      end
     end
     if not record.cancelled and data.date >= grid[1].date and data.date <= grid[42].date then
       if rows >= MAX_MONTH_ROWS then return nil, "PROJECTION_LIMIT" end
@@ -1081,7 +1159,8 @@ local function monthRow(context, seasonId, eventId, revision, seriesId, original
   return { guildKey = context.guildKey, seasonId = seasonId, eventId = eventId, revision = revision,
     seriesId = seriesId, originalDate = originalDate, date = date, groupId = groupId,
     instanceId = instanceId, time = source.time, timeBasis = source.timeBasis,
-    duration = source.duration, difficulty = source.difficulty }
+    duration = source.duration, difficulty = source.difficulty,
+    kind = source.kind, title = source.title, description = source.description }
 end
 
 -- Total order of ProjectMonth rows: date, entity ID, punctual first, original date.

@@ -1631,6 +1631,152 @@ describe("Season calendar local operational subset", function()
       assert_equal("INVALID_INPUT", invalidReason)
     end)
   end)
+  describe("guild events (FR-081)", function()
+    local function guildEvent(id, opId, extra)
+      local data = { kind = "GUILD", title = "Social night", date = "2026-03-05",
+        time = "20:30", timeBasis = "server", duration = 120 }
+      if extra then for key, value in pairs(extra) do data[key] = value end end
+      return operation("EVENT", id, 0, opId, data)
+    end
+    local function guildSeries(id, opId, extra)
+      local data = { kind = "GUILD", title = "Weekly social", startDate = "2026-03-01",
+        weekday = 7, time = "21:00", timeBasis = "server", duration = 90 }
+      if extra then for key, value in pairs(extra) do data[key] = value end end
+      return operation("SERIES", id, 0, opId, data)
+    end
+
+    writeDependentIt("creates guild events and series without any raid references", function()
+      fixtureReferences()
+      apply(guildEvent("ge1", "ge1-op"))
+      apply(guildSeries("gs1", "gs1-op"))
+      local season = db.seasonCalendar.seasons["season-1"]
+      assert_equal("GUILD", season.events.ge1.data.kind)
+      assert_equal("Social night", season.events.ge1.data.title)
+      assert_nil(season.events.ge1.data.groupId)
+      assert_equal("GUILD", season.series.gs1.data.kind)
+      -- Raid entities in the same season are unaffected.
+      apply(operation("EVENT", "e1", 0, "e1-op", { groupId = "g1", instanceId = "i1",
+        date = "2026-03-02", time = "20:30", timeBasis = "server", duration = 180, difficulty = "HEROIC" }))
+      assert_equal("HEROIC", season.events.e1.data.difficulty)
+    end)
+
+    writeDependentIt("rejects invalid guild shapes and raid/guild hybrids", function()
+      fixtureReferences()
+      -- Guild event without a title (constructed explicitly: pairs() never
+      -- iterates nil values, so a merge helper cannot express absence).
+      local noTitle = guildEvent("ge1", "ge1-op")
+      noTitle.data.title = nil
+      reject("INVALID_DATA", noTitle)
+      -- Guild event carrying raid references.
+      reject("INVALID_DATA", guildEvent("ge1", "ge1-op", { groupId = "g1" }))
+      reject("INVALID_DATA", guildEvent("ge1", "ge1-op", { instanceId = "i1" }))
+      reject("INVALID_DATA", guildEvent("ge1", "ge1-op", { difficulty = "NORMAL" }))
+      -- Unknown kind.
+      reject("INVALID_DATA", guildEvent("ge1", "ge1-op", { kind = "OTHER" }))
+      -- Raid event carrying a title.
+      reject("INVALID_DATA", operation("EVENT", "e1", 0, "e1-op", { groupId = "g1",
+        instanceId = "i1", date = "2026-03-02", time = "20:30", timeBasis = "server",
+        duration = 180, difficulty = "HEROIC", title = "Hybrid" }))
+      -- Oversized or blank titles, control characters in description.
+      reject("INVALID_DATA", guildEvent("ge1", "ge1-op", { title = string.rep("x", 121) }))
+      reject("INVALID_DATA", guildEvent("ge1", "ge1-op", { title = "   " }))
+      reject("INVALID_DATA", guildEvent("ge1", "ge1-op", { description = "line\nbreak" }))
+      -- Nothing was written.
+      assert_nil(next(db.seasonCalendar.seasons["season-1"].events))
+    end)
+
+    writeDependentIt("keeps kind immutable on event and series edits", function()
+      fixtureReferences()
+      apply(guildEvent("ge1", "ge1-op"))
+      local edit = guildEvent("ge1", "ge1-edit")
+      edit.expectedRevision = 1
+      edit.data = { groupId = "g1", instanceId = "i1", date = "2026-03-05",
+        time = "20:30", timeBasis = "server", duration = 120, difficulty = "NORMAL" }
+      reject("INVALID_DATA", edit)
+      apply(guildSeries("gs1", "gs1-op"))
+      local seriesEdit = operation("SERIES", "gs1", 1, "gs1-edit", {
+        groupId = "g1", instanceId = "i1", startDate = "2026-03-01", weekday = 7,
+        time = "21:00", timeBasis = "server", duration = 90, difficulty = "NORMAL" })
+      reject("INVALID_DATA", seriesEdit)
+    end)
+
+    writeDependentIt("validates the occurrence kind mirror against the series", function()
+      fixtureSeries()
+apply(guildSeries("gs1", "gs1-op"))
+      -- Guild occurrence mirroring GUILD: accepted, no difficulty.
+      apply(operation("OCCURRENCE", "gs1#2026-03-01", 0, "occ-1", {
+        seriesId = "gs1", seriesRevision = 1, originalDate = "2026-03-01", cancelled = false,
+        kind = "GUILD", date = "2026-03-02", time = "21:30", timeBasis = "server", duration = 60 }))
+      -- Guild occurrence carrying difficulty: rejected.
+      reject("INVALID_DATA", operation("OCCURRENCE", "gs1#2026-03-08", 0, "occ-2", {
+        seriesId = "gs1", seriesRevision = 1, originalDate = "2026-03-08", cancelled = false,
+        kind = "GUILD", date = "2026-03-09", time = "21:30", timeBasis = "server", duration = 60,
+        difficulty = "NORMAL" }))
+      -- Mirror mismatch: RAID-shaped occurrence on a GUILD series.
+      reject("INVALID_DATA", operation("OCCURRENCE", "gs1#2026-03-15", 0, "occ-3", {
+        seriesId = "gs1", seriesRevision = 1, originalDate = "2026-03-15", cancelled = false,
+        date = "2026-03-16", time = "21:30", timeBasis = "server", duration = 60, difficulty = "NORMAL" }))
+      -- Mirror mismatch: GUILD occurrence on a RAID series.
+      reject("INVALID_DATA", operation("OCCURRENCE", "s1#2026-03-01", 0, "occ-4", {
+        seriesId = "s1", seriesRevision = 1, originalDate = "2026-03-01", cancelled = false,
+        kind = "GUILD", date = "2026-03-02", time = "21:30", timeBasis = "server", duration = 60 }))
+      -- Cancelled occurrences carry no kind mirror at all.
+      reject("INVALID_DATA", operation("OCCURRENCE", "gs1#2026-03-22", 0, "occ-5", {
+        seriesId = "gs1", seriesRevision = 1, originalDate = "2026-03-22", cancelled = true,
+        kind = "GUILD" }))
+      apply(operation("OCCURRENCE", "gs1#2026-03-22", 0, "occ-6", {
+        seriesId = "gs1", seriesRevision = 1, originalDate = "2026-03-22", cancelled = true }))
+    end)
+
+    writeDependentIt("projects guild rows with kind and title, moved occurrences included", function()
+      fixtureSeries()
+      apply(guildEvent("ge1", "ge1-op", { description = "Bring your alts" }))
+      apply(guildSeries("gs1", "gs1-op"))
+      apply(operation("OCCURRENCE", "gs1#2026-03-01", 0, "occ-1", {
+        seriesId = "gs1", seriesRevision = 1, originalDate = "2026-03-01", cancelled = false,
+        kind = "GUILD", date = "2026-03-02", time = "21:30", timeBasis = "server", duration = 60 }))
+      local rows = assert(calendar.ProjectMonth("season-1", 2026, 3))
+      local eventRow, movedRow, plainRow
+      for _, row in ipairs(rows) do
+        if row.eventId == "ge1" then eventRow = row end
+        if row.seriesId == "gs1" and row.originalDate == "2026-03-01" then movedRow = row end
+        if row.seriesId == "gs1" and row.originalDate == "2026-03-08" then plainRow = row end
+      end
+      assert_not_nil(eventRow)
+      assert_equal("GUILD", eventRow.kind)
+      assert_equal("Social night", eventRow.title)
+      assert_equal("Bring your alts", eventRow.description)
+      assert_nil(eventRow.difficulty)
+      assert_not_nil(movedRow)
+      assert_equal("Weekly social", movedRow.title)
+      assert_equal("21:30", movedRow.time)
+      assert_not_nil(plainRow)
+      assert_equal("Weekly social", plainRow.title)
+      -- Raid rows keep their raid shape.
+      local raidRow
+      for _, row in ipairs(rows) do if row.seriesId == "s1" then raidRow = row break end end
+      assert_not_nil(raidRow)
+      assert_nil(raidRow.kind)
+      assert_equal("HEROIC", raidRow.difficulty)
+    end)
+
+    writeDependentIt("accepts attendance responses on guild occurrences unchanged", function()
+      fixtureReferences()
+      apply(guildEvent("ge1", "ge1-op"))
+      db.seasonalRoster.seasons["season-1"].enrollments.p1 = {
+        enrollmentId = "p1", seasonId = "season-1", status = "APPROVED",
+        ownerCharacterKey = "player-realm", character = "player-realm" }
+      player = "Player-Realm"
+      assert_true(_G.Dibs.Identity.RefreshRoster())
+      apply(operation("RESPONSE", "p1:at:event:ge1", 0, "resp-1", {
+        enrollmentId = "p1", eventId = "ge1", state = "CONFIRMED" }))
+      player = "Gm-Realm"
+      assert_true(_G.Dibs.Identity.RefreshRoster())
+      local saved = db.seasonCalendar.seasons["season-1"].responses["p1:at:event:ge1"]
+      assert_not_nil(saved)
+      assert_equal("CONFIRMED", saved.data.state)
+    end)
+  end)
 end)
 
 describe("Season calendar with actual Dibs services", function()
@@ -1752,4 +1898,6 @@ describe("Season calendar with actual Dibs services", function()
     reject("ASSIGNMENT_ID_CONFLICT", changedIdentity)
   end)
 
+
 end)
+
