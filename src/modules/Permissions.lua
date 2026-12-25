@@ -57,6 +57,7 @@ local ADMIN_ACTIONS = {
   ["installation.mode.set"] = true,
   ["season.create"] = true,
   ["season.calendar.write"] = true,
+  ["season.calendar.respond"] = true,
   ["season.draft.edit"] = true,
   ["season.registration.manage"] = true,
   ["season.enrollment.review"] = true,
@@ -335,6 +336,21 @@ function Dibs.Permissions.Evaluate(actionId, actor)
   end
   local actorId = Dibs.Permissions.CanonicalPlayerId(actor)
   local isLocal = isCurrentActor(actor, actorId)
+
+  -- FR-082: attendance responses are the first non-privileged protected
+  -- action. Any in-guild local actor may submit their own response; the
+  -- enrollment owner binding itself is enforced by the calendar service on
+  -- every write, so no privilege escalation is possible at this layer.
+  if actionId == "season.calendar.respond" then
+    if isLocal and type(IsInGuild) == "function" and IsInGuild() then
+      return { allowed = true, authority = "guild", availability = "local", actionId = actionId,
+        actorId = actorId, role = Dibs.Permissions.GetRole(), reasonCode = "GUILD_MEMBER",
+        diagnostic = text("AUTHORITY_GUILD_MEMBER", "Authorized as a guild member.") }
+    end
+    return { allowed = false, authority = "guild", availability = "local", actionId = actionId,
+      actorId = actorId, reasonCode = "GUILD_MEMBER_REQUIRED",
+      diagnostic = text("AUTHORITY_GUILD_MEMBER_REQUIRED", "Only a guild member may respond for themselves.") }
+  end
 
   if ADMIN_ACTIONS[actionId] then
     if isLocal and Dibs.Permissions.IsGM() then

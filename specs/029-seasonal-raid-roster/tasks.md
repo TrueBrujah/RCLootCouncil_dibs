@@ -449,3 +449,74 @@ selection. Retail rendering remains open; see `quickstart.md`.
 - [ ] Validation en client WoW réel du popup (non couvrable par les tests Lua)
 - [ ] FR-080/FR-081 : en attente des décisions D1/D3 et d'une révision de spec
   dédiée pour le modèle d'événements de guilde
+
+## Programme calendrier-hub — FR-082/FR-083/FR-084 + alignements (2026-12-24)
+
+Décisions utilisateur consignées dans spec.md (vision affinée du test en jeu) :
+RSVP lié à l'inscription saison, raisons obligatoires, présentation raid simple,
+absorption complète de la page Seasons. Push autorisé; PR #27 vers dev à jour.
+
+### FR-083 — présentation raid simplifiée : TERMINÉ (commit d3dfb79)
+
+- [x] Renommage de présentation Instance → Raid (enUS/frFR + fallbacks)
+- [x] Groupe unique masqué et présélectionné; multi-groupes visible
+- [x] Création inline de raid et de première équipe dans l'éditeur (opérations
+  visibles individuellement réconciliées, auto-sélection si nom unique)
+- [x] Bootstrap initial : création séances/séries permise sur magasin absent
+- [x] Tests end-to-end + suite complète 2636/0 + compilation zéro avertissement
+
+### FR-082 — RSVP joueur (spec détaillée consignée 2026-12-24, commit 5b5fbb8)
+
+État d'avancement (2026-12-24) : T112-T115 livrés avec la fusion distante
+complète — entité réponse + validation propriétaire non privilégiée, action
+protégée `season.calendar.respond` (première action de guilde non privilégiée),
+application distante partageant le commit validé local, diffusion directe à
+commit, digest anti-entropie heartbeat avec rattrapage par DETAIL_FETCH,
+balayage des candidats différés. Projection de lecture
+`GetOccurrenceResponses` pour T116-T118.
+
+- [x] T112 Entité AttendanceResponse dans SeasonCalendar : stockage par saison,
+  identité déterministe `(seasonId, occurrenceRef, enrollmentId)`, états
+  CONFIRMED/ABSENT/TENTATIVE, raison bornée obligatoire pour ABSENT/TENTATIVE,
+  chaîne de révisions CAS, rejeu idempotent
+- [x] T113 Validation d'autorité non privilégiée liée au propriétaire : acteur
+  résolu unique au roster rafraîchi, inscription APPROVED liée, écriture de sa
+  seule réponse, revérification à chaque écriture y compris rejeux; écritures
+  privilégiées inchangées
+- [x] T114 Chemin d'écriture local ProtectedActions pour les réponses
+- [x] T115 Fusion distante : application réelle des opérations validées à
+  réception — réponses (rédacteur unique) et séances/séries/groupes/instances;
+  branches concurrentes en conflit visible, jamais last-write-wins; tests de
+  partition, rejeu, duplication, réordonnancement
+- [ ] T116 Popup joueur : répondre depuis le clic sur bloc (présence confirmée /
+  absence + raison / incertain + raison) dans la surface calendrier lecture
+  et édition. Notes de conception (2026-12-24) : la section RSVP vit dans le
+  popup de séance FR-079 partagé; résolution de l'inscription du joueur local
+  par ownerCharacterKey (clé canonique minuscule); écriture via la route
+  protégée season.calendar.respond avec CAS expectedRevision; raison saisie
+  inline obligatoire pour ABSENT/TENTATIVE; surface joueur lecture seule et
+  surface officier partagent le même popup
+- [ ] T117 Projection officier : comptes et listes par état, non-répondants
+  inscrits approuvés; surface dans le popup de configuration de séance
+- [ ] T118 Projection joueur : sa propre réponse visible sur le bloc/popup
+- [ ] Validation client WoW réel du parcours complet multi-clients si possible
+
+### FR-084 — absorption Seasons dans le calendrier-hub
+
+- [ ] Inventaire des panneaux Seasons (cycle de vie, configuration, roster,
+  inscription, règles) et de leurs parcours d'écriture
+- [ ] Migration progressive en popups au-dessus du calendrier, sans nouveau
+  chemin d'autorité; retrait de la route Seasons de la navigation officier
+
+### FR-081 — événements de guilde non-raid
+
+- [ ] Révision de spec dédiée (entité, sync, permissions, migrations) avant
+  toute implémentation
+
+### Alignement assistant Configure
+
+- [ ] Création de saison dans la surface visuelle de travail quotidienne
+
+### Validation continue
+
+- [ ] Retour test client D3/FR-083 du mainteneur (build d3dfb79 déployé)

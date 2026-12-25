@@ -40,7 +40,8 @@ local officerTransfers = {}
 local TRUSTED_RELAY_ENTITIES = { GOVERNANCE = true, OPERATIONAL_POLICY = true, SEASON_CATALOG = true, LEGACY_BASELINE = true }
 Sync._activationTransport = {}
 Sync._activationTransport.digestEntities = { GOVERNANCE = true, OPERATIONAL_POLICY = true, SEASON_CATALOG = true,
-  SEASONAL_ROSTER = true, SEASON_ACTIVATION = true, AUTHORITY = true, LEDGER_CATALOG = true, PREDIB_INDEX = true }
+  SEASONAL_ROSTER = true, SEASON_ACTIVATION = true, AUTHORITY = true, LEDGER_CATALOG = true, PREDIB_INDEX = true,
+  SEASON_CALENDAR_OPERATION = true }
 local TERMINAL = { cancelled = true, invalidated = true, fulfilled = true }
 local awardReservationGenerations = {}
 local boundMap
@@ -1970,6 +1971,32 @@ function Sync.BuildSeasonalEnrollmentDigest(seasonId, enrollmentId)
     revision = revision, contentHash = contentHash, protocolState = Sync.GetProtocolState() }
 end
 
+-- FR-082/T116: a committed calendar operation is broadcast live on the guild
+-- channel; offline peers reconcile through the periodic digest below.
+function Sync.BroadcastSeasonCalendarOperation(operationId)
+  local calendar = Dibs.SeasonCalendar
+  local operation = calendar and calendar.GetStoredOperation and calendar.GetStoredOperation(operationId)
+  if type(operation) ~= "table" then return false, "OPERATION_NOT_FOUND" end
+  local payload = { schema = 1, operation = operation }
+  local revision = operation.expectedRevision + 1
+  return Sync.SendDetail("SEASON_CALENDAR_OPERATION", operationId, revision, hash(payload), payload)
+end
+
+-- One batched digest advertises the full local operation index. Receivers
+-- diff it against their own store and fetch only the operations they miss.
+function Sync.BuildSeasonCalendarDigest()
+  local calendar = Dibs.SeasonCalendar
+  if not calendar or type(calendar.GetOperationDigests) ~= "function" then return nil end
+  local enabled = Dibs.FeatureRegistry and Dibs.FeatureRegistry.RequireEnabled
+    and Dibs.FeatureRegistry.RequireEnabled("seasonalRoster", { silent = true })
+  if enabled ~= true then return nil end
+  local index = calendar.GetOperationDigests()
+  if type(index) ~= "table" or #index < 1 or #index > MAX_INDEX then return nil end
+  return { type = "DIGEST", entityType = "SEASON_CALENDAR_OPERATION", entityId = "operations",
+    revision = #index, contentHash = hash(index), index = copy(index),
+    protocolState = Sync.GetProtocolState() }
+end
+
 function Sync.BroadcastSeasonalRosterDigest(seasonId)
   local digest, reason = Sync.BuildSeasonalRosterDigest(seasonId)
   if not digest then return false, reason end
@@ -2512,27 +2539,60 @@ function Sync._calendarTransport.validPayload(payload, entityId, revision, conte
   return true
 end
 
--- These are unaccepted diagnostic candidates, never a replication head or a
--- retry queue. In particular, do not call ApplyLocalOperation for remote data.
+-- Retryable deferral reasons: cross-operation ordering is not guaranteed on
+-- catch-up, so an operation can reference a not-yet-applied operation or a
+-- not-yet-replicated enrollment. These candidates stay queued and are swept
+-- after every successful application; true divergent branches remain visible
+-- as conflicts and are never silently overwritten.
+local CALENDAR_RETRYABLE = { REVISION_CONFLICT = true, OPERATION_ID_CONFLICT = true,
+  OPERATION_CONFLICT = true, AUTHORITY_UNAVAILABLE = true,
+  REFERENCE_NOT_FOUND = true, OCCURRENCE_NOT_FOUND = true, ENROLLMENT_NOT_FOUND = true }
+
+local function sweepCalendarPending(state)
+  local pending = state.calendarPending
+  if type(pending) ~= "table" or #pending < 1 then return end
+  local progressed = true
+  while progressed do
+    progressed = false
+    for index = #pending, 1, -1 do
+      local candidate = pending[index]
+      local operation = type(candidate) == "table" and type(candidate.payload) == "table"
+        and candidate.payload.operation
+      local applied = operation and Dibs.SeasonCalendar.ApplyRemoteOperation(operation, candidate.sender)
+      if applied then
+        table.remove(pending, index)
+        progressed = true
+      end
+    end
+  end
+  if #pending < 1 then clearSyncBehindReasons("CALENDAR_PENDING_CONFLICT") end
+end
+
 function Sync._calendarTransport.receive(payload, transfer, sender)
   local valid, reason = Sync._calendarTransport.validPayload(payload, transfer.entityId,
     transfer.revision, transfer.contentHash)
   if not valid then return false, reason end
-  local validated, validationReason = Dibs.SeasonCalendar.ValidateReceivedOperation(payload.operation, sender)
-  reason = validated and "CALENDAR_REMOTE_APPLY_UNAVAILABLE" or validationReason or "AUTHORITY_UNAVAILABLE"
-  if reason ~= "CALENDAR_REMOTE_APPLY_UNAVAILABLE"
-    and reason ~= "REVISION_CONFLICT" and reason ~= "OPERATION_ID_CONFLICT" then return false, reason end
   local persistence = Dibs.GetPersistenceStatus and Dibs.GetPersistenceStatus()
   if type(persistence) ~= "table" or persistence.readOnly ~= false then return false, "PERSISTENCE_READ_ONLY" end
   local state, operation = ensure(), payload.operation
   state.calendarPending = state.calendarPending or {}
+  for _, candidate in ipairs(state.calendarPending) do
+    if candidate.senderMemberKey == transfer.sender and candidate.contentHash == transfer.contentHash
+      and serialize(candidate.payload) == serialize(payload) then
+      return false, "CALENDAR_OPERATION_DUPLICATE_PENDING"
+    end
+  end
+  local applied, applyReason = Dibs.SeasonCalendar.ApplyRemoteOperation(operation, sender)
+  if applied then
+    sweepCalendarPending(state)
+    if applied.idempotent then return true, "IDEMPOTENT_MESSAGE_REPLAY" end
+    return true, "CALENDAR_OPERATION_APPLIED"
+  end
+  reason = applyReason or "AUTHORITY_UNAVAILABLE"
+  if not CALENDAR_RETRYABLE[reason] then return false, reason end
   local conflicts = {}
   for _, candidate in ipairs(state.calendarPending) do
     local prior = candidate.payload.operation
-    if candidate.senderMemberKey == transfer.sender and candidate.contentHash == transfer.contentHash
-      and serialize(candidate.payload) == serialize(payload) then
-      return false, reason
-    end
     if prior.operationId == operation.operationId
       or (prior.seasonId == operation.seasonId and prior.entityType == operation.entityType
         and prior.entityId == operation.entityId and prior.expectedRevision == operation.expectedRevision) then
@@ -2551,7 +2611,7 @@ function Sync._calendarTransport.receive(payload, transfer, sender)
 end
 
 function Sync.GetSeasonCalendarTransportStatus()
-  return { remoteApplyAvailable = false, pending = copy(ensure().calendarPending or {}),
+  return { remoteApplyAvailable = true, pending = copy(ensure().calendarPending or {}),
     capacity = MAX_CALENDAR_PENDING }
 end
 
@@ -2559,8 +2619,12 @@ function Sync.SendDetail(entityType, entityId, revision, contentHash, payload, t
   if entityType == "SEASON_CALENDAR_OPERATION" then
     local resolved = target and member(target)
     local peer = resolved and ensure().peers[resolved.memberKey]
-    local allowed, reason = Sync._calendarTransport.allowed(peer and peer.protocol)
-    if not allowed then return false, reason end
+    if target then
+      local allowed, reason = Sync._calendarTransport.allowed(peer and peer.protocol)
+      if not allowed then return false, reason end
+    elseif not repairContextAllowed() then
+      return false, "SYNC_UNAVAILABLE"
+    end
     local valid, payloadReason = Sync._calendarTransport.validPayload(payload, entityId, revision, contentHash)
     if not valid then return false, payloadReason end
     local validated, validationReason = Dibs.SeasonCalendar.ValidateReceivedOperation(payload.operation, Dibs.GetPlayerName())
@@ -3889,6 +3953,46 @@ local function handleSeasonalRosterDigest(message, sender, channel, resolved, st
   return true, "SEASONAL_ROSTER_CURRENT"
 end
 
+local function handleSeasonCalendarDigest(message, sender, channel, resolved, state, peer)
+  if type(message.index) ~= "table" or #message.index < 1 or #message.index > MAX_INDEX
+    or type(message.contentHash) ~= "string" or not message.protocol
+    or not message.protocol.capabilities or message.protocol.capabilities.calendarTransport ~= true then
+    return false, "INVALID_CALENDAR_DIGEST"
+  end
+  local enabled = Dibs.FeatureRegistry and Dibs.FeatureRegistry.RequireEnabled
+    and Dibs.FeatureRegistry.RequireEnabled("seasonalRoster", { silent = true })
+  if enabled ~= true then return false, "MODULE_DISABLED" end
+  local seen, missing = {}, {}
+  for _, operationId in ipairs(message.index) do
+    if type(operationId) ~= "string" or #operationId < 1 or #operationId > 96 or seen[operationId] then
+      return false, "INVALID_CALENDAR_DIGEST"
+    end
+    seen[operationId] = true
+  end
+  if hash(message.index) ~= message.contentHash then return false, "INVALID_CALENDAR_DIGEST" end
+  local calendar = Dibs.SeasonCalendar
+  if not calendar or type(calendar.GetStoredOperation) ~= "function" then return false, "CALENDAR_UNAVAILABLE" end
+  for _, operationId in ipairs(message.index) do
+    if not calendar.GetStoredOperation(operationId) then missing[#missing + 1] = operationId end
+  end
+  if #missing < 1 then return true, "SEASON_CALENDAR_CURRENT" end
+  Sync.MarkSyncBehind("SEASON_CALENDAR_OPERATIONS_MISSING")
+  local batches, sent = {}, nil
+  for first = 1, #missing, 32 do
+    local batch = {}
+    for index = first, math.min(#missing, first + 31) do
+      batch[#batch + 1] = { entityType = "SEASON_CALENDAR_OPERATION", entityId = missing[index], revision = 0 }
+    end
+    batches[#batches + 1] = batch
+  end
+  for _, batch in ipairs(batches) do
+    local requested = sendDetailFetch(batch, resolved.displayName)
+    sent = sent or requested
+  end
+  if not sent then return false, "CALENDAR_DETAIL_FETCH_FAILED" end
+  return true, "SEASON_CALENDAR_DETAIL_REQUESTED"
+end
+
 local function handleAuthorityDigest(message, sender, channel, resolved, state, peer)
   if not isAdmin(resolved.displayName) or type(message.contentHash) ~= "string" then return false, "INVALID_AUTHORITY_DIGEST" end
   local localSignal = Dibs.Governance and Dibs.Governance.BuildAuthoritySignal and Dibs.Governance.BuildAuthoritySignal()
@@ -4025,6 +4129,14 @@ local function handleDetailFetch(message, sender, channel, resolved, state, peer
         and (message.protocol and message.protocol.capabilities or {}).seasonalActivationManifest == true then
         Sync.SendDetail("SEASON_ACTIVATION", requested.entityId, payload.revision,
           payload.contentHash, payload, resolved.displayName)
+      end
+    elseif requested.entityType == "SEASON_CALENDAR_OPERATION" and Dibs.SeasonCalendar then
+      local calendar = Dibs.SeasonCalendar
+      local operation = calendar.GetStoredOperation and calendar.GetStoredOperation(requested.entityId)
+      if type(operation) == "table" then
+        local payload = { schema = 1, operation = operation }
+        Sync.SendDetail("SEASON_CALENDAR_OPERATION", requested.entityId,
+          operation.expectedRevision + 1, hash(payload), payload, resolved.displayName)
       end
     elseif requested.entityType == "SEASONAL_ROSTER" and Dibs.SeasonalRoster then
       local role = localRole()
@@ -4417,6 +4529,10 @@ function Sync.Receive(message, sender, channel)
     return handleSeasonActivationDigest(message, sender, channel, resolved, state, peer)
   end
 
+  if message.type == "DIGEST" and message.entityType == "SEASON_CALENDAR_OPERATION" then
+    return handleSeasonCalendarDigest(message, sender, channel, resolved, state, peer)
+  end
+
   if message.type == "DIGEST" and message.entityType == "SEASONAL_ROSTER" then
     return handleSeasonalRosterDigest(message, sender, channel, resolved, state, peer)
   end
@@ -4554,6 +4670,8 @@ function Sync.OnLifecycle(reason)
         end
       end
     end
+    local calendarDigest = Sync.BuildSeasonCalendarDigest()
+    if calendarDigest then Sync.Send(calendarDigest, "GUILD") end
     local authority = Sync.BuildAuthorityDigest()
     if authority then Sync.Send(authority, "GUILD") end
     local localMember = localSnapshot()

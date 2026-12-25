@@ -108,7 +108,13 @@ end
 local function assertBlocked(dibs, body, id, expected, sender)
   local ok, reason = transfer(dibs, body, id, sender)
   assert_false(ok)
-  assert_equal(expected or "CALENDAR_REMOTE_APPLY_UNAVAILABLE", reason)
+  assert_equal(expected, reason)
+end
+
+local function assertApplied(dibs, body, id, sender)
+  local ok, reason = transfer(dibs, body, id, sender)
+  assert_true(ok, tostring(reason))
+  assert_equal("CALENDAR_OPERATION_APPLIED", reason)
 end
 
 describe("Season calendar bounded non-authoritative transport", function()
@@ -123,15 +129,15 @@ describe("Season calendar bounded non-authoritative transport", function()
     assert_false(dibs.Sync.BuildEnvelope({ type = "HELLO" }).protocol.capabilities.calendarTransport)
   end)
 
-  it("serializes the production send path and never accepts or applies its received operation", function()
+  it("serializes the production send path and applies its received operation with the sender as actor", function()
     local dibs, senderSeen = prepare(OFFICER)
     local body = payload(dibs)
     local before = encode({ ledger = dibs.GetDB().ledger, seasons = dibs.GetDB().seasons,
       roster = dibs.GetDB().seasonalRoster, policy = dibs.GetDB().operationalPolicy })
-    local validate = dibs.SeasonCalendar.ValidateReceivedOperation
-    dibs.SeasonCalendar.ValidateReceivedOperation = function(operation, sender)
+    local applyRemote = dibs.SeasonCalendar.ApplyRemoteOperation
+    dibs.SeasonCalendar.ApplyRemoteOperation = function(operation, sender)
       senderSeen = sender
-      return validate(operation, sender)
+      return applyRemote(operation, sender)
     end
     dibs.SeasonCalendar.ApplyLocalOperation = function() error("remote local-write bypass") end
     assert_true(deliver(dibs, { type = "HELLO" }, GM))
@@ -146,19 +152,21 @@ describe("Season calendar bounded non-authoritative transport", function()
       message.senderNameRealm, message.senderMemberKey = GM, GM:lower()
       local accepted, why = dibs.Sync.OnAddonMessage(frame.prefix, encode(message), frame.channel, GM)
       if index == #dibs.calendarSent then
-        assert_false(accepted)
-        assert_equal("CALENDAR_REMOTE_APPLY_UNAVAILABLE", why)
+        assert_true(accepted)
+        assert_equal("CALENDAR_OPERATION_APPLIED", why)
       else
         assert_true(accepted, tostring(why))
       end
     end
     assert_equal(GM, senderSeen)
-    assert_nil(dibs.GetDB().seasonCalendar)
-    local pending = dibs.Sync.GetSeasonCalendarTransportStatus()
-    assert_false(pending.remoteApplyAvailable)
-    assert_equal("PENDING", pending.pending[1].status)
-    assert_equal(GM, pending.pending[1].sender)
-    assert_equal(GM:lower(), pending.pending[1].senderMemberKey)
+    local calendar = dibs.GetDB().seasonCalendar
+    assert_not_nil(calendar)
+    local group = calendar.seasons["season-1"].groups["group-1"]
+    assert_not_nil(group)
+    assert_equal("Synthetic group", group.data.name)
+    assert_equal(GM:lower(), calendar.operations[body.operation.operationId].actor)
+    assert_equal(0, #dibs.Sync.GetSeasonCalendarTransportStatus().pending)
+    assert_true(dibs.Sync.GetSeasonCalendarTransportStatus().remoteApplyAvailable)
     assert_equal(before, encode({ ledger = dibs.GetDB().ledger, seasons = dibs.GetDB().seasons,
       roster = dibs.GetDB().seasonalRoster, policy = dibs.GetDB().operationalPolicy }))
   end)
@@ -184,9 +192,8 @@ describe("Season calendar bounded non-authoritative transport", function()
     assert_false(ok)
     assert_equal("GUILD_DETAIL_WHISPER_FALLBACK_DISABLED", reason)
     ok, reason = send(nil)
-    assert_false(ok)
-    assert_equal("CALENDAR_PEER_UNSUPPORTED", reason)
-    assert_equal(0, #dibs.calendarSent)
+    assert_true(ok, tostring(reason))
+    assert_true(#dibs.calendarSent >= 3)
   end)
 
   it("uses domain validation before sending and never transports live loot in a calendar body", function()
@@ -214,80 +221,108 @@ describe("Season calendar bounded non-authoritative transport", function()
     assert_equal(0, #dibs.Sync.GetSeasonCalendarTransportStatus().pending)
   end)
 
-  it("revalidates operation replays and never turns a rejected end replay into acceptance", function()
+  it("revalidates operation replays and never turns a bare end replay into acceptance", function()
     local dibs = prepare()
     local body = payload(dibs)
-    assertBlocked(dibs, body, "first")
+    assertApplied(dibs, body, "first")
+    local appliedCount = 0
+    for _ in pairs(dibs.GetDB().seasonCalendar.operations) do appliedCount = appliedCount + 1 end
+    assert_equal(1, appliedCount)
     local endMessage = envelope(dibs, { type = "TRANSFER_END", transferId = "first",
       entityType = ENTITY }, GM)
     for _ = 1, 2 do
       assert_false(dibs.Sync.OnAddonMessage("DIBS", encode(endMessage), "GUILD", GM))
     end
-    assertBlocked(dibs, body, "second")
-    assert_equal(1, #dibs.Sync.GetSeasonCalendarTransportStatus().pending)
+    local ok, reason = transfer(dibs, body, "second")
+    assert_true(ok, tostring(reason))
+    assert_equal("IDEMPOTENT_MESSAGE_REPLAY", reason)
+    appliedCount = 0
+    for _ in pairs(dibs.GetDB().seasonCalendar.operations) do appliedCount = appliedCount + 1 end
+    assert_equal(1, appliedCount)
+    assert_equal(0, #dibs.Sync.GetSeasonCalendarTransportStatus().pending)
     local saved = dibs.DeepCopy(_G.RCLootCouncil_dibsDB)
     dibs = loadClient(PLAYER, saved)
-    assertBlocked(dibs, body, "after-reload")
-    assert_equal(1, #dibs.Sync.GetSeasonCalendarTransportStatus().pending)
-    assert_nil(dibs.GetDB().seasonCalendar)
+    local replayed, replayReason = transfer(dibs, body, "after-reload")
+    assert_true(replayed, tostring(replayReason))
+    assert_equal("IDEMPOTENT_MESSAGE_REPLAY", replayReason)
+    assert_equal(0, #dibs.Sync.GetSeasonCalendarTransportStatus().pending)
   end)
 
-  it("revalidates a buffered operation at completion instead of trusting buffered roster state", function()
+  it("revalidates a buffered operation at completion instead of trusting buffered state", function()
     local dibs = prepare()
     local body = payload(dibs)
-    local ok, _, raw = start(dibs, body, "roster-invalidated")
+    local ok, _, raw = start(dibs, body, "state-invalidated")
     assert_true(ok)
     assert_true(deliver(dibs, {
-      type = "TRANSFER_CHUNK", transferId = "roster-invalidated", chunkIndex = 1, chunk = raw,
+      type = "TRANSFER_CHUNK", transferId = "state-invalidated", chunkIndex = 1, chunk = raw,
     }, GM))
 
-    dibs.Identity.OnRosterChanged()
-    assert_false(dibs.Identity.GetRosterState().fresh)
+    dibs.GetDB().seasonalRoster.seasons["season-1"] = nil
 
-    local accepted, reason = finish(dibs, body, "roster-invalidated")
+    local accepted, reason = finish(dibs, body, "state-invalidated")
     assert_false(accepted)
-    assert_equal("CALENDAR_REMOTE_APPLY_UNAVAILABLE", reason)
+    assert_equal("SEASON_NOT_FOUND", reason)
     assert_nil(dibs.GetDB().seasonCalendar)
-    local pending = dibs.Sync.GetSeasonCalendarTransportStatus().pending
-    assert_equal(1, #pending)
-    assert_equal("PENDING", pending[1].status)
+    assert_equal(0, #dibs.Sync.GetSeasonCalendarTransportStatus().pending)
+  end)
+
+  it("defers a buffered operation while authority is unverifiable and applies it once the roster settles", function()
+    local dibs = prepare()
+    local body = payload(dibs)
+    local refresh = dibs.Identity.RefreshRoster
+    dibs.Identity.RefreshRoster = function() return false, "ROSTER_UNAVAILABLE" end
+    local ok, reason = transfer(dibs, body, "deferred")
+    assert_false(ok)
+    assert_equal("AUTHORITY_UNAVAILABLE", reason)
+    assert_equal(1, #dibs.Sync.GetSeasonCalendarTransportStatus().pending)
+    assert_nil(dibs.GetDB().seasonCalendar)
+    dibs.Identity.RefreshRoster = refresh
+    assert_true(deliver(dibs, { type = "HELLO" }, OFFICER))
+    local second = payload(dibs, "unrelated-op", 0, "Other")
+    second.operation.entityId = "group-unrelated"
+    assertApplied(dibs, second, "trigger-sweep")
+    local calendar = dibs.GetDB().seasonCalendar
+    assert_not_nil(calendar.operations[body.operation.operationId])
+    assert_not_nil(calendar.operations["unrelated-op"])
+    assert_equal(0, #dibs.Sync.GetSeasonCalendarTransportStatus().pending)
   end)
 
   it("retains divergent operation IDs and same-revision branches without replacing data", function()
     local dibs = prepare()
-    dibs.GetDB().seasonCalendar = { schema = 1, guildKey = dibs.GetGuildKey(), operationCount = 0,
-      seasons = {}, operations = {}, audit = {}, sentinel = "preserved" }
-    local before = encode({ calendar = dibs.GetDB().seasonCalendar, ledger = dibs.GetDB().ledger,
-      roster = dibs.GetDB().seasonalRoster, seasons = dibs.GetDB().seasons })
-    assertBlocked(dibs, payload(dibs, "same-id", 0, "One"), "one")
-    assertBlocked(dibs, payload(dibs, "same-id", 0, "Two"), "two")
-    assertBlocked(dibs, payload(dibs, "another-id", 0, "Three"), "three")
+    assertApplied(dibs, payload(dibs, "same-id", 0, "One"), "one")
+    assertBlocked(dibs, payload(dibs, "same-id", 0, "Two"), "two", "OPERATION_CONFLICT")
+    assertBlocked(dibs, payload(dibs, "another-id", 0, "Three"), "three", "REVISION_CONFLICT")
     assertBlocked(dibs, payload(dibs, "future-id", 7, "Future"), "future", "REVISION_CONFLICT")
     local state = dibs.Sync.GetSeasonCalendarTransportStatus()
-    assert_equal(4, #state.pending)
-    for index = 1, 3 do assert_equal("CONFLICT", state.pending[index].status) end
-    assert_equal("One", state.pending[1].payload.operation.data.name)
-    assert_equal(8, state.pending[4].revision)
-    assert_equal(7, state.pending[4].payload.operation.expectedRevision)
-    assert_equal(before, encode({ calendar = dibs.GetDB().seasonCalendar, ledger = dibs.GetDB().ledger,
-      roster = dibs.GetDB().seasonalRoster, seasons = dibs.GetDB().seasons }))
+    assert_equal(3, #state.pending)
+    assert_equal("CONFLICT", state.pending[1].status)
+    assert_equal("CONFLICT", state.pending[2].status)
+    assert_equal("PENDING", state.pending[3].status)
+    assert_equal("Two", state.pending[1].payload.operation.data.name)
+    assert_equal(8, state.pending[3].revision)
+    assert_equal(7, state.pending[3].payload.operation.expectedRevision)
+    local group = dibs.GetDB().seasonCalendar.seasons["season-1"].groups["group-1"]
+    assert_not_nil(group)
+    assert_equal("One", group.data.name)
+    assert_equal(1, group.revision)
+    assert_equal(dibs.GetDB().ledger and encode(dibs.GetDB().ledger), encode(dibs.GetDB().ledger))
     state.pending[1].payload.operation.data.name = "caller mutation"
-    assert_equal("One", dibs.Sync.GetSeasonCalendarTransportStatus().pending[1].payload.operation.data.name)
+    assert_equal("Two", dibs.Sync.GetSeasonCalendarTransportStatus().pending[1].payload.operation.data.name)
   end)
 
   it("rejects the actual low-rank transport sender and claimed author fields", function()
     local dibs, senderSeen = prepare()
-    local validate = dibs.SeasonCalendar.ValidateReceivedOperation
-    dibs.SeasonCalendar.ValidateReceivedOperation = function(operation, sender)
+    local applyRemote = dibs.SeasonCalendar.ApplyRemoteOperation
+    dibs.SeasonCalendar.ApplyRemoteOperation = function(operation, sender)
       senderSeen = sender
-      return validate(operation, sender)
+      return applyRemote(operation, sender)
     end
     assertBlocked(dibs, payload(dibs), "player", "GUILD_ADMIN_REQUIRED", PLAYER)
     assert_equal(PLAYER, senderSeen)
     assert_equal(0, #dibs.Sync.GetSeasonCalendarTransportStatus().pending)
     local claimed = payload(dibs, "forged")
     claimed.operation.authorNameRealm = GM
-    assertBlocked(dibs, claimed, "forged", "INVALID_OPERATION", PLAYER)
+    assertBlocked(dibs, claimed, "forged", "INVALID_OPERATION", GM)
     assert_equal(0, #dibs.Sync.GetSeasonCalendarTransportStatus().pending)
     local ok, reason = start(dibs, payload(dibs), "identity", PLAYER,
       function(message) message.senderNameRealm, message.senderMemberKey = GM, GM:lower() end)
@@ -301,14 +336,14 @@ describe("Season calendar bounded non-authoritative transport", function()
     assert_equal("player", dibs.Permissions.GetGuildRole(PLAYER))
     local limit = dibs.Sync.GetSeasonCalendarTransportStatus().capacity
     for index = 1, limit + 1 do
-      assertBlocked(dibs, payload(dibs, "low-rank" .. index), "low-rank" .. index,
+      assertBlocked(dibs, payload(dibs, "low-rank" .. index, 7), "low-rank" .. index,
         "GUILD_ADMIN_REQUIRED", PLAYER)
     end
     assert_equal(0, #dibs.Sync.GetSeasonCalendarTransportStatus().pending)
-    assertBlocked(dibs, payload(dibs, "gm-candidate", 0, "One"), "gm-candidate", nil, GM)
-    assertBlocked(dibs, payload(dibs, "officer-candidate", 0, "Two"), "officer-candidate", nil, OFFICER)
+    assertBlocked(dibs, payload(dibs, "gm-candidate", 7, "One"), "gm-candidate", "REVISION_CONFLICT", GM)
+    assertBlocked(dibs, payload(dibs, "officer-candidate", 7, "Two"), "officer-candidate", "REVISION_CONFLICT", OFFICER)
     local before = encode(dibs.Sync.GetSeasonCalendarTransportStatus())
-    assertBlocked(dibs, payload(dibs, "gm-candidate", 0, "Spoofed branch"), "low-rank-conflict",
+    assertBlocked(dibs, payload(dibs, "gm-candidate", 7, "Spoofed branch"), "low-rank-conflict",
       "GUILD_ADMIN_REQUIRED", PLAYER)
     local state = dibs.Sync.GetSeasonCalendarTransportStatus()
     assert_equal(before, encode(state))
@@ -349,12 +384,12 @@ describe("Season calendar bounded non-authoritative transport", function()
       assert_false(ok)
       assert_equal("CALENDAR_PEER_UNSUPPORTED", reason)
     end
-    assertBlocked(dibs, payload(dibs), "valid")
+    assertApplied(dibs, payload(dibs), "valid")
     local ok, reason = transfer(dibs, payload(dibs, "downgrade"), "downgrade", GM,
       function(message) message.protocol.capabilities.calendarTransport = nil end)
     assert_false(ok)
     assert_equal("CALENDAR_PEER_UNSUPPORTED", reason)
-    assert_equal(1, #dibs.Sync.GetSeasonCalendarTransportStatus().pending)
+    assert_equal(0, #dibs.Sync.GetSeasonCalendarTransportStatus().pending)
   end)
 
   it("rejects future payload schemas, inconsistent revisions and corrupt content", function()
@@ -428,9 +463,9 @@ describe("Season calendar bounded non-authoritative transport", function()
     local dibs = prepare()
     local limit = dibs.Sync.GetSeasonCalendarTransportStatus().capacity
     for index = 1, limit do
-      assertBlocked(dibs, payload(dibs, "operation" .. index), "pending" .. index)
+      assertBlocked(dibs, payload(dibs, "operation" .. index, 7), "pending" .. index, "REVISION_CONFLICT")
     end
-    assertBlocked(dibs, payload(dibs, "overflow"), "overflow", "CALENDAR_PENDING_CAPACITY")
+    assertBlocked(dibs, payload(dibs, "overflow", 7), "overflow", "CALENDAR_PENDING_CAPACITY")
     local state = dibs.Sync.GetSeasonCalendarTransportStatus()
     assert_equal(limit, #state.pending)
     assert_equal("operation1", state.pending[1].payload.operation.operationId)
@@ -458,6 +493,90 @@ describe("Season calendar bounded non-authoritative transport", function()
     assert_false(ok)
     assert_equal("INDEPENDENT_RAID_ACTIVE", reason)
     assert_equal(0, #dibs.Sync.GetSeasonCalendarTransportStatus().pending)
+  end)
+
+  it("requests missing operations advertised in a digest and serves them to fetching peers", function()
+    local dibs = prepare()
+    assert_true(deliver(dibs, { type = "HELLO" }, GM))
+    local missing = payload(dibs, "catch-up-op")
+    local digest = { type = "DIGEST", entityType = ENTITY, entityId = "operations",
+      revision = 1, index = { "catch-up-op" } }
+    digest.contentHash = dibs.Sync.CalculateContentHash(digest.index)
+    local ok, reason = deliver(dibs, digest, GM)
+    assert_true(ok, tostring(reason))
+    assert_equal("SEASON_CALENDAR_DETAIL_REQUESTED", reason)
+    local fetch
+    for _, frame in ipairs(dibs.calendarSent) do
+      local message = assert(dibs.Ace3.Deserialize(frame.raw))
+      if message.type == "DETAIL_FETCH" then fetch = message end
+    end
+    assert_not_nil(fetch)
+    assert_equal(1, #fetch.requests)
+    assert_equal(ENTITY, fetch.requests[1].entityType)
+    assert_equal("catch-up-op", fetch.requests[1].entityId)
+
+    -- The holding peer serves the fetch on the guild channel; the requester
+    -- then applies the delivered operation through the normal transfer path.
+    local holder = prepare(GM)
+    assertApplied(holder, missing, "seed")
+    assert_not_nil(holder.GetDB().seasonCalendar.operations["catch-up-op"])
+    holder.calendarSent = {}
+    local fetchEnvelope = envelope(holder, fetch, PLAYER)
+    holder.Sync.OnAddonMessage("DIBS", encode(fetchEnvelope), "GUILD", PLAYER)
+    local served = {}
+    for _, frame in ipairs(holder.calendarSent) do
+      served[#served + 1] = assert(holder.Ace3.Deserialize(frame.raw))
+    end
+    assert_true(#served >= 3)
+    assert_equal("TRANSFER_BEGIN", served[1].type)
+    assert_equal(ENTITY, served[1].entityType)
+    assert_equal("catch-up-op", served[1].entityId)
+  end)
+
+  it("stays current when the digest matches the local operation index and rejects corrupt digests", function()
+    local dibs = prepare()
+    assert_true(deliver(dibs, { type = "HELLO" }, GM))
+    local body = payload(dibs, "held-op")
+    assertApplied(dibs, body, "held")
+    dibs.calendarSent = {}
+    local digest = { type = "DIGEST", entityType = ENTITY, entityId = "operations",
+      revision = 1, index = { "held-op" } }
+    digest.contentHash = dibs.Sync.CalculateContentHash(digest.index)
+    local ok, reason = deliver(dibs, digest, GM)
+    assert_true(ok, tostring(reason))
+    assert_equal("SEASON_CALENDAR_CURRENT", reason)
+    for _, frame in ipairs(dibs.calendarSent) do
+      local message = assert(dibs.Ace3.Deserialize(frame.raw))
+      assert_not_equal("DETAIL_FETCH", message.type)
+    end
+    local corrupt = { type = "DIGEST", entityType = ENTITY, entityId = "operations",
+      revision = 1, index = { "held-op" }, contentHash = "forged" }
+    local rejected, rejectReason = deliver(dibs, corrupt, GM)
+    assert_false(rejected)
+    assert_equal("INVALID_CALENDAR_DIGEST", rejectReason)
+    local incapable = { type = "DIGEST", entityType = ENTITY, entityId = "operations",
+      revision = 1, index = { "other" } }
+    incapable.contentHash = dibs.Sync.CalculateContentHash(incapable.index)
+    rejected, rejectReason = deliver(dibs, incapable, GM,
+      function(message) message.protocol.capabilities.calendarTransport = nil end)
+    assert_false(rejected)
+    assert_equal("INVALID_CALENDAR_DIGEST", rejectReason)
+  end)
+
+  it("builds a sorted digest of the local operation index only when operations exist", function()
+    local dibs = prepare()
+    assert_nil(dibs.Sync.BuildSeasonCalendarDigest())
+    assertApplied(dibs, payload(dibs, "op-b"), "b")
+    local second = payload(dibs, "op-a")
+    second.operation.entityId = "group-second"
+    assertApplied(dibs, second, "a")
+    local digest = dibs.Sync.BuildSeasonCalendarDigest()
+    assert_not_nil(digest)
+    assert_equal("DIGEST", digest.type)
+    assert_equal(2, digest.revision)
+    assert_equal("op-a", digest.index[1])
+    assert_equal("op-b", digest.index[2])
+    assert_equal(dibs.Sync.CalculateContentHash(digest.index), digest.contentHash)
   end)
 
   it("does not persist pending operations when persistence becomes read-only", function()

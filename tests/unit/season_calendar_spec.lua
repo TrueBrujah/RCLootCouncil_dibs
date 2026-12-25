@@ -1385,6 +1385,252 @@ describe("Season calendar local operational subset", function()
     assert_equal("s2", march[3].seriesId)
     assert_equal("s3", march[5].seriesId)
   end)
+  describe("attendance responses (FR-082)", function()
+    local function enroll(id, owner, status)
+      db.seasonalRoster.seasons["season-1"].enrollments[id] = {
+        enrollmentId = id, seasonId = "season-1", status = status or "APPROVED",
+        ownerCharacterKey = owner, character = owner }
+    end
+    local function responseOp(id, opId, revision, data)
+      local key = data.eventId and ("event:" .. data.eventId)
+        or ("series:" .. data.seriesId .. ":" .. data.originalDate)
+      return operation("RESPONSE", data.enrollmentId .. ":at:" .. key, revision, opId, data)
+    end
+    local function asPlayer(body)
+      player = "Player-Realm"
+      assert_true(_G.Dibs.Identity.RefreshRoster())
+      body()
+      player = "Gm-Realm"
+      assert_true(_G.Dibs.Identity.RefreshRoster())
+    end
+    local function copyValue(value)
+      if type(value) ~= "table" then return value end
+      local result = {}
+      for key, item in pairs(value) do result[key] = copyValue(item) end
+      return result
+    end
+    local function responseFixtureRecord(id, data)
+      return { guildKey = "realm:guild", seasonId = "season-1", id = id,
+        revision = 1, data = copyValue(data) }
+    end
+    local function fixtureSeasonStore()
+      db.seasonCalendar = { schema = 1, guildKey = "realm:guild", seasons = {
+        ["season-1"] = { groups = { g1 = responseFixtureRecord("g1", { name = "g1" }) },
+          instances = { i1 = responseFixtureRecord("i1", { name = "Raid" }) }, events = {} },
+      }, operations = {}, audit = {}, operationCount = 0 }
+    end
+    local function setupEvent()
+      fixtureSeasonStore()
+      db.seasonCalendar.seasons["season-1"].events.e1 = responseFixtureRecord("e1", {
+        groupId = "g1", instanceId = "i1", date = "2026-03-01", time = "20:30",
+        timeBasis = "server", duration = 180, difficulty = "HEROIC" })
+    end
+    local function fixtureWeeklySeries()
+      fixtureSeasonStore()
+      db.seasonCalendar.seasons["season-1"].series = { s1 = responseFixtureRecord("s1", {
+        groupId = "g1", instanceId = "i1", startDate = "2026-03-01", weekday = 7,
+        time = "20:30", timeBasis = "server", duration = 180, difficulty = "HEROIC" }) }
+    end
+    local function fixtureCancelledException(id, data)
+      local season = db.seasonCalendar.seasons["season-1"]
+      season.occurrences = season.occurrences or {}
+      season.occurrences[id] = responseFixtureRecord(id, data)
+    end
+
+    writeDependentIt("lets a non-privileged enrolled player write only their own response", function()
+      setupEvent()
+      enroll("p1", "player-realm")
+      enroll("p2", "gm-realm")
+      asPlayer(function()
+        apply(responseOp("r1", "resp-1", 0, { enrollmentId = "p1", eventId = "e1", state = "CONFIRMED" }))
+        local saved = db.seasonCalendar.seasons["season-1"].responses["p1:at:event:e1"]
+        assert_not_nil(saved)
+        assert_equal(1, saved.revision)
+        assert_equal("CONFIRMED", saved.data.state)
+        assert_nil(saved.data.reason)
+        reject("OWNER_MISMATCH", responseOp("r2", "resp-2", 0,
+          { enrollmentId = "p2", eventId = "e1", state = "CONFIRMED" }))
+      end)
+    end)
+
+    writeDependentIt("requires a bounded reason exactly for absence and tentative", function()
+      setupEvent()
+      enroll("p1", "player-realm")
+      asPlayer(function()
+        reject("INVALID_DATA", responseOp("r1", "resp-1", 0,
+          { enrollmentId = "p1", eventId = "e1", state = "ABSENT" }))
+        reject("INVALID_DATA", responseOp("r2", "resp-2", 0,
+          { enrollmentId = "p1", eventId = "e1", state = "CONFIRMED", reason = "not allowed" }))
+        apply(responseOp("r3", "resp-3", 0,
+          { enrollmentId = "p1", eventId = "e1", state = "ABSENT", reason = "Work shift" }))
+        apply(responseOp("r4", "resp-4", 1,
+          { enrollmentId = "p1", eventId = "e1", state = "TENTATIVE", reason = "Maybe late" }))
+        local saved = db.seasonCalendar.seasons["season-1"].responses["p1:at:event:e1"]
+        assert_equal(2, saved.revision)
+        assert_equal("TENTATIVE", saved.data.state)
+        assert_equal("Maybe late", saved.data.reason)
+      end)
+    end)
+
+    writeDependentIt("rejects stale revisions and replays the same operation idempotently", function()
+      setupEvent()
+      enroll("p1", "player-realm")
+      asPlayer(function()
+        apply(responseOp("r1", "resp-1", 0, { enrollmentId = "p1", eventId = "e1", state = "CONFIRMED" }))
+        reject("REVISION_CONFLICT", responseOp("r2", "resp-2", 0,
+          { enrollmentId = "p1", eventId = "e1", state = "ABSENT", reason = "x" }))
+        local replay = responseOp("r1", "resp-1", 0,
+          { enrollmentId = "p1", eventId = "e1", state = "CONFIRMED" })
+        local result = apply(replay)
+        assert_true(result.idempotent)
+        local count = 0
+        for _ in pairs(db.seasonCalendar.operations) do count = count + 1 end
+        assert_equal(1, count)
+      end)
+    end)
+
+    writeDependentIt("fails closed for unapproved, unknown or foreign enrollments and missing references", function()
+      setupEvent()
+      enroll("pending", "player-realm", "PENDING_REVIEW")
+      asPlayer(function()
+        reject("ENROLLMENT_NOT_APPROVED", responseOp("r1", "resp-1", 0,
+          { enrollmentId = "pending", eventId = "e1", state = "CONFIRMED" }))
+        reject("ENROLLMENT_NOT_FOUND", responseOp("r2", "resp-2", 0,
+          { enrollmentId = "ghost", eventId = "e1", state = "CONFIRMED" }))
+      end)
+      enroll("p1", "player-realm")
+      asPlayer(function()
+        reject("REFERENCE_NOT_FOUND", responseOp("r3", "resp-3", 0,
+          { enrollmentId = "p1", eventId = "missing", state = "CONFIRMED" }))
+      end)
+      db.seasonCalendar.seasons["season-1"].events.e1.cancelled = true
+      asPlayer(function()
+        reject("EVENT_CANCELLED", responseOp("r4", "resp-4", 0,
+          { enrollmentId = "p1", eventId = "e1", state = "CONFIRMED" }))
+      end)
+    end)
+
+    writeDependentIt("validates series occurrence references including cancelled exceptions", function()
+      fixtureWeeklySeries()
+      enroll("p1", "player-realm")
+      asPlayer(function()
+        apply(responseOp("r1", "resp-1", 0,
+          { enrollmentId = "p1", seriesId = "s1", originalDate = "2026-03-01", state = "CONFIRMED" }))
+        reject("OCCURRENCE_NOT_FOUND", responseOp("r2", "resp-2", 0,
+          { enrollmentId = "p1", seriesId = "s1", originalDate = "2026-03-02", state = "CONFIRMED" }))
+      end)
+      fixtureCancelledException("s1#2026-03-08", {
+        seriesId = "s1", seriesRevision = 1, originalDate = "2026-03-08", cancelled = true })
+      asPlayer(function()
+        reject("EVENT_CANCELLED", responseOp("r3", "resp-3", 0,
+          { enrollmentId = "p1", seriesId = "s1", originalDate = "2026-03-08", state = "CONFIRMED" }))
+      end)
+    end)
+
+    writeDependentIt("keeps privileged writes privileged while responses stay owner-bound", function()
+      setupEvent()
+      enroll("p1", "player-realm")
+      asPlayer(function()
+        reject("GUILD_ADMIN_REQUIRED", group("g9", "group-9"))
+        apply(responseOp("r1", "resp-1", 0, { enrollmentId = "p1", eventId = "e1", state = "CONFIRMED" }))
+      end)
+      apply(group("g9", "group-9"))
+      assert_not_nil(db.seasonCalendar.seasons["season-1"].groups.g9)
+    end)
+
+    writeDependentIt("applies validated remote operations with the remote sender as actor", function()
+      setupEvent()
+      enroll("p1", "player-realm")
+      local remote = responseOp("r1", "resp-remote-1", 0,
+        { enrollmentId = "p1", eventId = "e1", state = "CONFIRMED" })
+      local applied, reason = Dibs.SeasonCalendar.ApplyRemoteOperation(remote, "Player-Realm")
+      assert_not_nil(applied, reason)
+      assert_false(applied.idempotent)
+      local savedOp = db.seasonCalendar.operations["resp-remote-1"]
+      assert_not_nil(savedOp)
+      assert_equal("player-realm", savedOp.actor)
+      local saved = db.seasonCalendar.seasons["season-1"].responses["p1:at:event:e1"]
+      assert_not_nil(saved)
+      assert_equal("CONFIRMED", saved.data.state)
+    end)
+
+    writeDependentIt("replays a remote operation idempotently and rejects forged senders", function()
+      setupEvent()
+      enroll("p1", "player-realm")
+      local remote = responseOp("r1", "resp-remote-1", 0,
+        { enrollmentId = "p1", eventId = "e1", state = "CONFIRMED" })
+      assert_not_nil(Dibs.SeasonCalendar.ApplyRemoteOperation(remote, "Player-Realm"))
+      local replay = Dibs.SeasonCalendar.ApplyRemoteOperation(remote, "Player-Realm")
+      assert_not_nil(replay)
+      assert_true(replay.idempotent)
+      local count = 0
+      for _ in pairs(db.seasonCalendar.operations) do count = count + 1 end
+      assert_equal(1, count)
+      local foreign = responseOp("r2", "resp-remote-2", 1,
+        { enrollmentId = "p1", eventId = "e1", state = "ABSENT", reason = "x" })
+      local rejected, rejectReason = Dibs.SeasonCalendar.ApplyRemoteOperation(foreign, "Officer-Realm")
+      assert_nil(rejected)
+      assert_equal("OWNER_MISMATCH", rejectReason)
+    end)
+
+    writeDependentIt("applies remote privileged writes and surfaces divergent revisions without overwrite", function()
+      fixtureSeasonStore()
+      local created = group("g-remote", "remote-group")
+      local applied, reason = Dibs.SeasonCalendar.ApplyRemoteOperation(created, "Officer-Realm")
+      assert_not_nil(applied, reason)
+      local savedOp = db.seasonCalendar.operations["remote-group"]
+      assert_not_nil(savedOp)
+      assert_equal("officer-realm", savedOp.actor)
+      local divergent = operation("GROUP", "g-remote", 0, "group-divergent", { name = "other" })
+      local rejected, rejectReason = Dibs.SeasonCalendar.ApplyRemoteOperation(divergent, "Officer-Realm")
+      assert_nil(rejected)
+      assert_equal("REVISION_CONFLICT", rejectReason)
+      assert_equal("g-remote", db.seasonCalendar.seasons["season-1"].groups["g-remote"].data.name)
+    end)
+
+    writeDependentIt("converges out-of-order delivery once the missing revision arrives", function()
+      fixtureSeasonStore()
+      local first = group("g-seq", "first")
+      local second = operation("GROUP", "g-seq", 1, "group-second", { name = "second" })
+      local early, earlyReason = Dibs.SeasonCalendar.ApplyRemoteOperation(second, "Officer-Realm")
+      assert_nil(early)
+      assert_equal("REVISION_CONFLICT", earlyReason)
+      assert_not_nil(Dibs.SeasonCalendar.ApplyRemoteOperation(first, "Officer-Realm"))
+      local late, lateReason = Dibs.SeasonCalendar.ApplyRemoteOperation(second, "Officer-Realm")
+      assert_not_nil(late, lateReason)
+      assert_equal(2, db.seasonCalendar.seasons["season-1"].groups["g-seq"].revision)
+      assert_equal("second", db.seasonCalendar.seasons["season-1"].groups["g-seq"].data.name)
+    end)
+
+    writeDependentIt("projects occurrence responses with the write-targeting evidence", function()
+      setupEvent()
+      enroll("p1", "player-realm")
+      enroll("p2", "gm-realm")
+      local first = responseOp("r1", "resp-1", 0, { enrollmentId = "p1", eventId = "e1", state = "CONFIRMED" })
+      assert_not_nil(Dibs.SeasonCalendar.ApplyRemoteOperation(first, "Player-Realm"))
+      local second = responseOp("r2", "resp-2", 0,
+        { enrollmentId = "p2", eventId = "e1", state = "ABSENT", reason = "Raid overlap" })
+      assert_not_nil(Dibs.SeasonCalendar.ApplyRemoteOperation(second, "Gm-Realm"))
+      local rows, reason = Dibs.SeasonCalendar.GetOccurrenceResponses("season-1", { eventId = "e1" })
+      assert_not_nil(rows, reason)
+      assert_equal(2, #rows)
+      assert_equal("p1", rows[1].enrollmentId)
+      assert_equal("CONFIRMED", rows[1].state)
+      assert_nil(rows[1].reason)
+      assert_equal(1, rows[1].revision)
+      assert_equal("p1:at:event:e1", rows[1].id)
+      assert_equal("p2", rows[2].enrollmentId)
+      assert_equal("Raid overlap", rows[2].reason)
+      local empty = Dibs.SeasonCalendar.GetOccurrenceResponses("season-1",
+        { seriesId = "s1", originalDate = "2026-03-01" })
+      assert_not_nil(empty)
+      assert_equal(0, #empty)
+      local invalid, invalidReason = Dibs.SeasonCalendar.GetOccurrenceResponses("season-1",
+        { seriesId = "s1", originalDate = "not-a-date" })
+      assert_nil(invalid)
+      assert_equal("INVALID_INPUT", invalidReason)
+    end)
+  end)
 end)
 
 describe("Season calendar with actual Dibs services", function()
@@ -1505,4 +1751,5 @@ describe("Season calendar with actual Dibs services", function()
       { groupId = "g1", enrollmentId = "other", active = true })
     reject("ASSIGNMENT_ID_CONFLICT", changedIdentity)
   end)
+
 end)

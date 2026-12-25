@@ -23,6 +23,7 @@ end
 local VALID_ACTIONS = {
   ["season.create"] = true,
   ["season.calendar.write"] = true,
+  ["season.calendar.respond"] = true,
   ["season.set"] = true,
   ["season.rename"] = true,
   ["season.archive"] = true,
@@ -932,6 +933,35 @@ function Dibs.ProtectedActions.Execute(actionId, actor, payload)
     local operation = { guildKey = Dibs.GetGuildKey(), seasonId = command.seasonId,
       operationId = Dibs.NewId("calendar-op"), entityType = kind, entityId = entityId,
       expectedRevision = command.expectedRevision, data = data, exceptionGuard = command.exceptionGuard }
+    local value, reason = Dibs.SeasonCalendar.ApplyLocalOperation(operation)
+    if not value then
+      return buildResult(false, nil, { reasonCode = reason or "CALENDAR_ERROR" },
+        reason or text("SEASON_CALENDAR_ACTION_FAILED", "Calendar action failed."))
+    end
+    return buildResult(true, value, decision)
+  end
+  if actionId == "season.calendar.respond" then
+    if type(command) ~= "table" or command.entityType ~= "RESPONSE" then
+      return buildResult(false, nil, { reasonCode = "INVALID_OPERATION" },
+        text("SEASON_CALENDAR_INVALID_OPERATION", "Invalid calendar operation."))
+    end
+    if type(InCombatLockdown) ~= "function" or InCombatLockdown() then
+      return buildResult(false, nil, { reasonCode = "COMBAT_OR_UNAVAILABLE" },
+        text("SEASON_CALENDAR_COMBAT_UNAVAILABLE", "Calendar writes are unavailable in combat."))
+    end
+    if not Dibs.SeasonCalendar or type(Dibs.SeasonCalendar.ApplyLocalOperation) ~= "function"
+      or type(Dibs.GetGuildKey) ~= "function" or type(Dibs.NewId) ~= "function" then
+      return buildResult(false, nil, { reasonCode = "CALENDAR_UNAVAILABLE" },
+        text("SEASON_CALENDAR_UNAVAILABLE", "Calendar unavailable."))
+    end
+    if type(command.entityId) ~= "string" or type(command.data) ~= "table"
+      or type(command.expectedRevision) ~= "number" then
+      return buildResult(false, nil, { reasonCode = "INVALID_OPERATION" },
+        text("SEASON_CALENDAR_INVALID_OPERATION", "Invalid calendar operation."))
+    end
+    local operation = { guildKey = Dibs.GetGuildKey(), seasonId = command.seasonId,
+      operationId = Dibs.NewId("calendar-op"), entityType = "RESPONSE", entityId = command.entityId,
+      expectedRevision = command.expectedRevision, data = command.data }
     local value, reason = Dibs.SeasonCalendar.ApplyLocalOperation(operation)
     if not value then
       return buildResult(false, nil, { reasonCode = reason or "CALENDAR_ERROR" },

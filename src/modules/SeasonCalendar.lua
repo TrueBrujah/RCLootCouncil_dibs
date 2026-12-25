@@ -32,7 +32,8 @@ local MAX_OPERATIONS = 10000
 -- also hold one moved occurrence and one event per operation, independently.
 local MAX_MONTH_ROWS = MAX_OPERATIONS * (6 + 1 + 1)
 local types = { GROUP = "groups", INSTANCE = "instances", EVENT = "events", EVENT_CANCEL = "events",
-  SERIES = "series", SERIES_FUTURE = "series", OCCURRENCE = "occurrences", ASSIGNMENT = "assignments" }
+  SERIES = "series", SERIES_FUTURE = "series", OCCURRENCE = "occurrences", ASSIGNMENT = "assignments",
+  RESPONSE = "responses" }
 local allowedFields = {
   GROUP = { name = true },
   INSTANCE = { name = true },
@@ -45,6 +46,8 @@ local allowedFields = {
   OCCURRENCE = { seriesId = true, seriesRevision = true, originalDate = true, cancelled = true,
     date = true, time = true, timeBasis = true, duration = true, difficulty = true },
   ASSIGNMENT = { groupId = true, enrollmentId = true, active = true },
+  RESPONSE = { enrollmentId = true, eventId = true, seriesId = true, originalDate = true,
+    state = true, reason = true },
 }
 local operationFields = { guildKey = true, seasonId = true, operationId = true,
   entityType = true, entityId = true, expectedRevision = true, data = true, exceptionGuard = true }
@@ -85,6 +88,21 @@ local function validSchedule(data)
     and (data.difficulty == "NORMAL" or data.difficulty == "HEROIC" or data.difficulty == "MYTHIC")
 end
 
+-- Deterministic response identity: the same responder writing about the same
+-- logical occurrence derives the same entity key on every client, so replays
+-- and convergence never depend on a locally generated identifier.
+local function responseOccurrenceKey(data)
+  if type(data) ~= "table" then return nil end
+  if data.seriesId == nil and data.originalDate == nil and validId(data.eventId) then
+    return "event:" .. data.eventId
+  end
+  if data.eventId == nil and validId(data.seriesId)
+    and type(data.originalDate) == "string" and #data.originalDate == 10 then
+    return "series:" .. data.seriesId .. ":" .. data.originalDate
+  end
+  return nil
+end
+
 local function validateInput(operation)
   if not fieldsOnly(operation, operationFields) or not validText(operation.guildKey, 256)
     or not validId(operation.seasonId) or not validId(operation.operationId)
@@ -110,12 +128,31 @@ local function validateInput(operation)
     if not validId(data.seriesId) or type(data.originalDate) ~= "string"
       or #data.originalDate ~= 10
       or operation.entityId ~= data.seriesId .. "#" .. data.originalDate then return nil, "INVALID_OPERATION" end
+  elseif kind == "RESPONSE" then
+    local occurrenceKey = responseOccurrenceKey(data)
+    if not validId(data.enrollmentId) or not occurrenceKey
+      or operation.entityId ~= data.enrollmentId .. ":at:" .. occurrenceKey
+      or #operation.entityId > 256 or not operation.entityId:match("^[%w_%.%-:]+$") then
+      return nil, "INVALID_OPERATION"
+    end
   elseif not validId(operation.entityId) then return nil, "INVALID_OPERATION" end
   if kind == "GROUP" or kind == "INSTANCE" then
     if not validText(data.name, 80) then return nil, "INVALID_DATA" end
   elseif kind == "ASSIGNMENT" then
     if not validId(data.groupId) or not validId(data.enrollmentId)
       or type(data.active) ~= "boolean" then return nil, "INVALID_DATA" end
+  elseif kind == "RESPONSE" then
+    if data.state ~= "CONFIRMED" and data.state ~= "ABSENT" and data.state ~= "TENTATIVE" then
+      return nil, "INVALID_DATA"
+    end
+    if data.state == "CONFIRMED" then
+      if data.reason ~= nil then return nil, "INVALID_DATA" end
+    elseif not validText(data.reason, 200) then return nil, "INVALID_DATA" end
+    if data.seriesId ~= nil then
+      local civil = Dibs.RaidCalendar
+      if not civil or type(civil.ValidateDate) ~= "function" then return nil, "CALENDAR_UNAVAILABLE" end
+      if civil.ValidateDate(data.originalDate) ~= true then return nil, "INVALID_DATA" end
+    end
   elseif kind == "EVENT_CANCEL" then
     -- The prior event is retained as a revisioned tombstone.
   elseif kind == "SERIES_FUTURE" then
@@ -285,12 +322,11 @@ local function ready()
   return { db = db, guildKey = guildKey, store = store }
 end
 
-local function verifiedActor(name)
-  local identity, permissions = Dibs.Identity, Dibs.Permissions
+local function resolvedRosterMember(name)
+  local identity = Dibs.Identity
   if type(name) ~= "string" or name == "" or not identity
     or type(identity.ResolveRosterMember) ~= "function"
-    or type(identity.RefreshRoster) ~= "function"
-    or not permissions or type(permissions.GetGuildRole) ~= "function" then
+    or type(identity.RefreshRoster) ~= "function" then
     return nil, "AUTHORITY_UNAVAILABLE"
   end
   local refreshOk, fresh = pcall(identity.RefreshRoster)
@@ -307,6 +343,16 @@ local function verifiedActor(name)
     if candidate.memberKey == member.memberKey then matches = matches + 1 end
   end
   if matches ~= 1 then return nil, "AUTHORITY_UNAVAILABLE" end
+  return member
+end
+
+local function verifiedActor(name)
+  local permissions = Dibs.Permissions
+  if not permissions or type(permissions.GetGuildRole) ~= "function" then
+    return nil, "AUTHORITY_UNAVAILABLE"
+  end
+  local member, reason = resolvedRosterMember(name)
+  if not member then return nil, reason end
   local roleOk, role = pcall(permissions.GetGuildRole, member.displayName)
   if not roleOk then return nil, "AUTHORITY_UNAVAILABLE" end
   if role ~= "gm" and role ~= "officer" then return nil, "GUILD_ADMIN_REQUIRED" end
@@ -314,11 +360,26 @@ local function verifiedActor(name)
   return member.memberKey
 end
 
+-- FR-082: attendance responses are written by their owner, a non-privileged
+-- seasonal participant. The roster-refreshing resolution is identical to the
+-- privileged chain; only the privilege check differs. The enrollment owner
+-- binding itself is verified inside validate against current data on every
+-- write, including idempotent replays.
+local function verifiedRespondent(name)
+  local member, reason = resolvedRosterMember(name)
+  if not member then return nil, reason end
+  return member.memberKey
+end
+
 local function validate(operation, sender)
   local context, reason = ready()
   if not context then return nil, reason end
   local actor
-  actor, reason = verifiedActor(sender)
+  if operation.entityType == "RESPONSE" then
+    actor, reason = verifiedRespondent(sender)
+  else
+    actor, reason = verifiedActor(sender)
+  end
   if not actor then return nil, reason end
   local valid, inputReason = validateInput(operation)
   if not valid then return nil, inputReason end
@@ -343,7 +404,8 @@ local function validate(operation, sender)
     or type(savedSeason.events) ~= "table"
     or (savedSeason.series ~= nil and type(savedSeason.series) ~= "table")
     or (savedSeason.occurrences ~= nil and type(savedSeason.occurrences) ~= "table")
-    or (savedSeason.assignments ~= nil and type(savedSeason.assignments) ~= "table")) then
+    or (savedSeason.assignments ~= nil and type(savedSeason.assignments) ~= "table")
+    or (savedSeason.responses ~= nil and type(savedSeason.responses) ~= "table")) then
     return nil, "CALENDAR_SCHEMA_UNSUPPORTED"
   end
   local prior = store and store.operations[operation.operationId]
@@ -468,6 +530,33 @@ local function validate(operation, sender)
       end
     end
   end
+  if operation.entityType == "RESPONSE" then
+    local enrollment = type(season.enrollments) == "table" and season.enrollments[data.enrollmentId]
+    if type(enrollment) ~= "table" or enrollment.enrollmentId ~= data.enrollmentId
+      or enrollment.seasonId ~= operation.seasonId then return nil, "ENROLLMENT_NOT_FOUND" end
+    if enrollment.status ~= "APPROVED" then return nil, "ENROLLMENT_NOT_APPROVED" end
+    if enrollment.ownerCharacterKey ~= actor then return nil, "OWNER_MISMATCH" end
+    if data.eventId ~= nil then
+      local event = savedSeason and savedSeason.events and savedSeason.events[data.eventId]
+      if type(event) ~= "table" or event.guildKey ~= context.guildKey
+        or event.seasonId ~= operation.seasonId or event.id ~= data.eventId
+        or not integer(event.revision, 1, MAX_REVISION) then return nil, "REFERENCE_NOT_FOUND" end
+      if event.cancelled then return nil, "EVENT_CANCELLED" end
+    else
+      local series = savedSeason and savedSeason.series and savedSeason.series[data.seriesId]
+      if type(series) ~= "table" or series.guildKey ~= context.guildKey
+        or series.seasonId ~= operation.seasonId or series.id ~= data.seriesId
+        or not integer(series.revision, 1, MAX_REVISION) or type(series.data) ~= "table" then
+        return nil, "REFERENCE_NOT_FOUND"
+      end
+      local civil, rule = Dibs.RaidCalendar, series.data
+      if not civil or type(civil.GetWeekday) ~= "function" then return nil, "CALENDAR_UNAVAILABLE" end
+      if data.originalDate < rule.startDate or (rule.endDate and data.originalDate > rule.endDate)
+        or civil.GetWeekday(data.originalDate) ~= rule.weekday then return nil, "OCCURRENCE_NOT_FOUND" end
+      local exception = savedSeason.occurrences and savedSeason.occurrences[data.seriesId .. "#" .. data.originalDate]
+      if exception and exception.data and exception.data.cancelled then return nil, "EVENT_CANCELLED" end
+    end
+  end
   if not current or operation.entityType == "SERIES_FUTURE" then
     local count = 0
     for _ in pairs(collection or {}) do
@@ -516,14 +605,11 @@ function Calendar.ValidateReceivedOperation(operation, transportSender)
   return { actor = result.actor, revision = result.revision, replay = result.replay == true }
 end
 
--- Do not trust a cached role, including for idempotent replays.
-function Calendar.ApplyLocalOperation(operation)
-  local available, unavailableReason = localWriteAvailability()
-  if not available then return nil, unavailableReason end
-  local name = Dibs.GetPlayerName and Dibs.GetPlayerName()
-  local result, reason = validate(operation, name)
-  if not result then return nil, reason end
-  if result.replay then return { revision = result.revision, idempotent = true } end
+-- Shared commit tail for local and validated remote operations. The result of
+-- validate() carries the verified actor, the CAS-checked revision and the
+-- guarded precomputed mutations; this tail re-verifies the structural guards
+-- against live state before mutating, so it is safe for both origins.
+local function commitValidatedOperation(operation, result)
   if type(Dibs.GetTimestamp) ~= "function" then return nil, "TIME_UNAVAILABLE" end
   local ok, timestamp = pcall(Dibs.GetTimestamp)
   if not ok or not integer(timestamp, 0, 9007199254740991) then return nil, "TIME_UNAVAILABLE" end
@@ -611,6 +697,114 @@ function Calendar.ApplyLocalOperation(operation)
   store.audit[#store.audit + 1] = auditEntry
   context.db.seasonCalendar = store
   return { revision = result.revision, idempotent = false }
+end
+
+-- Do not trust a cached role, including for idempotent replays.
+function Calendar.ApplyLocalOperation(operation)
+  local available, unavailableReason = localWriteAvailability()
+  if not available then return nil, unavailableReason end
+  local name = Dibs.GetPlayerName and Dibs.GetPlayerName()
+  local result, reason = validate(operation, name)
+  if not result then return nil, reason end
+  if result.replay then return { revision = result.revision, idempotent = true } end
+  local committed, commitReason = commitValidatedOperation(operation, result)
+  if not committed then return nil, commitReason end
+  if Dibs.SyncV2 and type(Dibs.SyncV2.BroadcastSeasonCalendarOperationDigest) == "function" then
+    pcall(Dibs.SyncV2.BroadcastSeasonCalendarOperation, operation.operationId)
+  end
+  return committed
+end
+
+-- FR-082/T115: a received operation that passed the full validation chain is
+-- applied through the exact same commit tail as a local write. The actor is
+-- the roster-verified transport sender, never the local player; nothing is
+-- rebroadcast (no relay). Revision conflicts surface as validation failures
+-- and are never silently overwritten.
+function Calendar.ApplyRemoteOperation(operation, transportSender)
+  local available, unavailableReason = localWriteAvailability()
+  if not available then return nil, unavailableReason end
+  if not validText(transportSender, 96) then return nil, "AUTHORITY_UNAVAILABLE" end
+  local result, reason = validate(operation, transportSender)
+  if not result then return nil, reason end
+  if result.replay then return { revision = result.revision, idempotent = true } end
+  return commitValidatedOperation(operation, result)
+end
+
+-- Read-only sorted index of locally stored operation ids for replication
+-- digests. Operations are immutable and content-addressed by validation, so
+-- the id set is the convergence unit; an empty calendar advertises nothing.
+function Calendar.GetOperationDigests()
+  local context, reason = ready()
+  if not context then return nil, reason end
+  local result, count = {}, 0
+  for operationId in pairs(context.store and context.store.operations or {}) do
+    count = count + 1
+    if count > MAX_OPERATIONS then return nil, "CALENDAR_SCHEMA_UNSUPPORTED" end
+    result[#result + 1] = operationId
+  end
+  table.sort(result)
+  return result
+end
+
+-- FR-082/T117: read-only projection of the attendance responses targeting one
+-- occurrence. The occurrence reference is exactly the one responses carry:
+-- eventId for punctual sessions, seriesId+originalDate for series occurrences.
+-- Each row exposes the deterministic entity id and revision a writer needs to
+-- build a CAS update; the projection never grants authority by itself.
+function Calendar.GetOccurrenceResponses(seasonId, reference)
+  local context, reason = ready()
+  if not context then return nil, reason end
+  if not validId(seasonId) or type(reference) ~= "table" then return nil, "INVALID_INPUT" end
+  local occurrenceKey
+  if reference.eventId ~= nil then
+    if not validId(reference.eventId) then return nil, "INVALID_INPUT" end
+    occurrenceKey = "event:" .. reference.eventId
+  elseif reference.seriesId ~= nil and type(reference.originalDate) == "string" then
+    if not validId(reference.seriesId) or not Dibs.RaidCalendar
+      or type(Dibs.RaidCalendar.ValidateDate) ~= "function"
+      or Dibs.RaidCalendar.ValidateDate(reference.originalDate) ~= true then
+      return nil, "INVALID_INPUT"
+    end
+    occurrenceKey = "series:" .. reference.seriesId .. ":" .. reference.originalDate
+  else
+    return nil, "INVALID_INPUT"
+  end
+  local season = context.store and context.store.seasons[seasonId]
+  if not season then return nil, "CALENDAR_NOT_INITIALIZED" end
+  if type(season) ~= "table" or (season.responses ~= nil and type(season.responses) ~= "table") then
+    return nil, "CALENDAR_SCHEMA_UNSUPPORTED"
+  end
+  local suffix = ":at:" .. occurrenceKey
+  local result, count = {}, 0
+  for id, record in pairs(season.responses or {}) do
+    count = count + 1
+    if count > MAX_OPERATIONS then return nil, "PROJECTION_LIMIT" end
+    if type(id) == "string" and #id > #suffix and id:sub(-#suffix) == suffix then
+      if type(record) ~= "table" or record.id ~= id or record.guildKey ~= context.guildKey
+        or record.seasonId ~= seasonId or not integer(record.revision, 1, MAX_REVISION)
+        or type(record.data) ~= "table" then
+        return nil, "CALENDAR_SCHEMA_UNSUPPORTED"
+      end
+      local valid = validateInput({ guildKey = context.guildKey, seasonId = seasonId,
+        operationId = "projection", entityType = "RESPONSE", entityId = id,
+        expectedRevision = 0, data = record.data })
+      if not valid then return nil, "CALENDAR_SCHEMA_UNSUPPORTED" end
+      result[#result + 1] = { id = id, enrollmentId = record.data.enrollmentId,
+        state = record.data.state, reason = record.data.reason, revision = record.revision }
+    end
+  end
+  table.sort(result, function(a, b) return a.id < b.id end)
+  return result
+end
+
+-- Read-only access to one stored operation for replication detail serving.
+function Calendar.GetStoredOperation(operationId)
+  local context, reason = ready()
+  if not context then return nil, reason end
+  if not validText(operationId, 96) then return nil, "INVALID_INPUT" end
+  local stored = context.store and context.store.operations[operationId]
+  if type(stored) ~= "table" or type(stored.operation) ~= "table" then return nil, "OPERATION_NOT_FOUND" end
+  return Dibs.DeepCopy(stored.operation)
 end
 
 function Calendar.GetChoices(seasonId)

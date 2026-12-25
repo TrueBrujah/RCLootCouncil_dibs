@@ -548,6 +548,42 @@ donc la première fusion distante réelle du calendrier, spécifiée ainsi :
    existants sont réutilisés; aucune nouvelle voie de synchronisation n'est
    créée. Les raisons de rejet restent des codes sûrs.
 
+Contrat d'implémentation de la fusion distante (2026-12-24, mandat
+d'orchestration autonome) — la fusion est implémentée pour **toutes** les
+entités du calendrier, pas seulement les réponses. Motivation consignée :
+séparer réponses et séances n'économisait rien (machinerie partagée) et un
+RSVP sans séances synchronisées était injouable; la convergence des séances
+repose sur le même CAS que les réponses, la concurrence multi-officiers sur
+une même entité étant rare et surfacée, jamais écrasée silencieusement.
+
+- `ApplyRemoteOperation` partage intégralement le chemin de validation et le
+  commit des écritures locales (`commitValidatedOperation`) : même validation
+  structurelle, même vérification d'acteur rafraîchie au roster (privilège
+  pour les entités d'administration, lien propriétaire pour les réponses),
+  mêmes gardes CAS. L'acteur enregistré est l'émetteur distant vérifié, jamais
+  le joueur local. Aucun relais : les opérations reçues ne sont jamais
+  rediffusées.
+- Diffusion directe : chaque commit local est diffusé sur le canal guilde
+  (`BroadcastSeasonCalendarOperation`), les clients en ligne convergent en
+  direct.
+- Rattrapage anti-entropie : un digest agrégé (index borné des identifiants
+  d'opérations, hachage de contrôle) est annoncé à la cadence heartbeat; le
+  récepteur différencie l'index contre son magasin local et ne récupère que
+  les opérations manquantes par la machinerie DETAIL_FETCH existante, servie
+  par tout pair détenteur.
+- Ordre d'arrivée quelconque : les échecs transitoires d'ordre et de
+  référence croisée (`REVISION_CONFLICT`, `REFERENCE_NOT_FOUND`,
+  `OCCURRENCE_NOT_FOUND`, `ENROLLMENT_NOT_FOUND`, `AUTHORITY_UNAVAILABLE`)
+  sont mis en file bornée et rebalayés après chaque application réussie, ce
+  qui fait converger les chaînes livrées dans le désordre. Les branches
+  réellement divergentes (même entité, même révision attendue, contenu
+  distinct) demeurent des conflits visibles dans le diagnostic — jamais
+  d'écrasement silencieux.
+- Limite résiduelle documentée : la convergence d'une branche divergente
+  exige une réécriture humaine par-dessus l'état convergé (pas de rollback
+  automatique); une réconciliation anti-entropie complète des branches est
+  une extension future possible, non requise pour FR-082.
+
 **Projection officier.** Par occurrence : comptes et listes nominatives par
 état (confirmé, absent+raison, incertain+raison) et liste des inscrits
 approuvés sans réponse (présents implicites non confirmés). Projection joueur :

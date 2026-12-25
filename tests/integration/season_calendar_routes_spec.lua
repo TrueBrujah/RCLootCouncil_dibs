@@ -411,6 +411,75 @@ describe("Local season calendar routes", function()
     assert_nil(db.seasonCalendar)
   end)
 
+  writeDependentIt("lets an enrolled non-privileged player respond through the real protected route only for themselves", function()
+    local _, dibs = loader.load({ withAce3 = true, wow = {
+      playerName = "Tester-Realm", guildLeader = false,
+      guildMembers = { "Gm-Realm", "Tester-Realm" }, guildRankIndices = { 0, 3 } } })
+    assert(loadfile("src/modules/RaidCalendar.lua"))()
+    assert(loadfile("src/modules/SeasonCalendar.lua"))()
+    local db = dibs.GetDB()
+    db.seasonalRoster = { seasons = { s1 = { currentRevision = 1, revisions = { ["1"] = {} },
+      enrollments = {
+        mine = { enrollmentId = "mine", seasonId = "s1", status = "APPROVED",
+          ownerCharacterKey = "tester-realm", character = "Tester-Realm" },
+        theirs = { enrollmentId = "theirs", seasonId = "s1", status = "APPROVED",
+          ownerCharacterKey = "gm-realm", character = "Gm-Realm" },
+      } } } }
+    dibs.SeasonalRoster.CheckReady = function() return true end
+    dibs.SeasonalRoster.GetSeasonLifecycle = function() return { readOnly = false } end
+    db.seasonCalendar = { schema = 1, guildKey = dibs.GetGuildKey(), operationCount = 0,
+      operations = {}, audit = {}, seasons = { s1 = {
+        groups = { g1 = { guildKey = dibs.GetGuildKey(), seasonId = "s1", id = "g1", revision = 1, data = { name = "G" } } },
+        instances = { i1 = { guildKey = dibs.GetGuildKey(), seasonId = "s1", id = "i1", revision = 1, data = { name = "R" } } },
+        events = { e1 = { guildKey = dibs.GetGuildKey(), seasonId = "s1", id = "e1", revision = 1,
+          data = { groupId = "g1", instanceId = "i1", date = "2026-09-01", time = "20:00",
+            timeBasis = "server", duration = 120, difficulty = "NORMAL" } } },
+      } } }
+    local function respond(enrollmentId, state, reason, revision)
+      return dibs.ProtectedActions.Execute("season.calendar.respond", nil, {
+        seasonId = "s1", entityType = "RESPONSE",
+        entityId = enrollmentId .. ":at:event:e1", expectedRevision = revision or 0,
+        data = { enrollmentId = enrollmentId, eventId = "e1", state = state, reason = reason } })
+    end
+    local result = respond("mine", "TENTATIVE", "May be late")
+    assert_true(result.ok, tostring(result.reasonCode))
+    local saved = db.seasonCalendar.seasons.s1.responses["mine:at:event:e1"]
+    assert_not_nil(saved)
+    assert_equal("TENTATIVE", saved.data.state)
+    local update = respond("mine", "CONFIRMED", nil, 1)
+    assert_true(update.ok, tostring(update.reasonCode))
+    assert_equal("CONFIRMED", db.seasonCalendar.seasons.s1.responses["mine:at:event:e1"].data.state)
+    local foreign = respond("theirs", "CONFIRMED")
+    assert_false(foreign.ok)
+    assert_equal("OWNER_MISMATCH", foreign.reasonCode)
+    local noReason = dibs.ProtectedActions.Execute("season.calendar.respond", nil, {
+      seasonId = "s1", entityType = "RESPONSE", entityId = "mine:at:event:e1", expectedRevision = 2,
+      data = { enrollmentId = "mine", eventId = "e1", state = "ABSENT" } })
+    assert_false(noReason.ok)
+    assert_equal("INVALID_DATA", noReason.reasonCode)
+    wow.setCombat(true)
+    local inCombat = respond("mine", "CONFIRMED", nil, 2)
+    assert_false(inCombat.ok)
+    assert_equal("COMBAT_OR_UNAVAILABLE", inCombat.reasonCode)
+    wow.setCombat(false)
+  end)
+
+  writeDependentIt("rejects privileged calendar writes for non-privileged players while allowing their response", function()
+    local _, dibs = loader.load({ withAce3 = true, wow = {
+      playerName = "Tester-Realm", guildLeader = false,
+      guildMembers = { "Gm-Realm", "Tester-Realm" }, guildRankIndices = { 0, 3 } } })
+    local write = dibs.ProtectedActions.Execute("season.calendar.write", nil, {
+      seasonId = "s1", entityType = "GROUP", expectedRevision = 0, data = { name = "Group" } })
+    assert_false(write.ok)
+    assert_equal("GUILD_ADMIN_REQUIRED", write.reasonCode)
+    local respondPermission = dibs.Permissions.Evaluate("season.calendar.respond", nil)
+    assert_true(respondPermission.allowed)
+    assert_equal("GUILD_MEMBER", respondPermission.reasonCode)
+    local outside = dibs.Permissions.Evaluate("season.calendar.respond", "SomeoneElse-Realm")
+    assert_false(outside.allowed)
+    assert_equal("GUILD_MEMBER_REQUIRED", outside.reasonCode)
+  end)
+
   it("does not grant calendar authority to raid leaders or RCLootCouncil award roles", function()
     local _, dibs = loader.load({ withAce3 = true, wow = { guildLeader = false, inRaid = true,
       raidLeader = true, masterLooter = true, guildRankIndices = { 3 } },
