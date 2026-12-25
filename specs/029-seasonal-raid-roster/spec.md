@@ -486,7 +486,7 @@ D7: absorption complète ou coexistence transitoire de la page Seasons).
   qu'une seule surface de travail quotidienne, le calendrier-hub; l'assistant
   de première installation y conduit et l'embarque visuellement.
 
-**FR-082 (RSVP joueur, à spécifier en détail avant implémentation)** : entité de
+**FR-082 (RSVP joueur)** : entité de
 réponse de présence par joueur et par séance (ou portée de série), distincte de
 l'inscription à la saison; états présent-implicite, présent-confirmé, absent,
 incertain; raison obligatoire pour absence/incertain; visibilité officier des
@@ -495,6 +495,70 @@ classe d'écriture non privilégiée du calendrier, dont les règles de validati
 de synchronisation et de migration MUST être spécifiées avec la même rigueur
 que les écritures privilégiées. Aucune rétroécriture sur les séances : le RSVP
 ne modifie ni la séance ni l'inscription saisonnière.
+
+#### FR-082 — spécification détaillée (révision du 2026-12-24)
+
+**Entité AttendanceResponse.** Une réponse est identifiée par
+`(seasonId, occurrenceRef, enrollmentId)` où `occurrenceRef` est soit un
+`eventId` de séance ponctuelle, soit la référence logique `(seriesId,
+originalDate)` d'une occurrence de série — la même identité logique que le
+modèle d'exceptions, de sorte qu'une occurrence déplacée conserve ses réponses.
+Contenu : état (`CONFIRMED`, `ABSENT`, `TENTATIVE`), raison texte bornée
+(1–200 caractères, obligatoire pour `ABSENT` et `TENTATIVE`, absente pour
+`CONFIRMED`), chaîne de révisions avec expected-revision comme les autres
+entités du calendrier, horodatages et identité d'auteur. L'absence de réponse
+vaut présence implicite — aucune donnée n'est alors stockée. L'annulation
+d'une occurrence ne supprime pas les réponses : elles demeurent comme preuve
+mais ne sont plus projetées. La suppression d'une inscription saisonnière
+conserve également les réponses comme preuve historique sans les réinterpréter.
+
+**Autorité d'écriture non privilégiée.** L'acteur MUST résoudre exactement un
+membre du roster rafraîchi (même base de chaîne vérifiée que les écritures
+privilégiées), posséder une inscription `APPROVED` à la saison dont le
+personnage lie l'acteur, et n'écrire que sa propre réponse — le lien
+propriétaire entre l'identité de l'acteur et l'inscription est revérifié à
+chaque écriture, y compris les rejeux idempotents. Aucun rôle privilégié n'est
+exigé : un simple joueur inscrit écrit sa réponse. Les officiers répondent
+pour eux-mêmes par le même chemin, sans prérogative particulière. Non-objectif
+de la v1 : la saisie par procuration (un officier enregistrant la réponse
+d'un tiers) — extension possible soumise à sa propre décision.
+
+**Synchronisation — dépendance architecturale honnête.** Le RSVP n'a de sens
+que partagé : les joueurs répondent sur les séances planifiées par les
+officiers et les officiers lisent les réponses. Or le calendrier est
+aujourd'hui local-only — les opérations distantes validées ne sont jamais
+appliquées (`remoteApplyAvailable = false`, file de diagnostic). FR-082 exige
+donc la première fusion distante réelle du calendrier, spécifiée ainsi :
+
+1. **Réponses d'abord.** L'application distante est implémentée d'abord et
+   uniquement pour les réponses de présence. Une réponse est une entité à
+   rédacteur unique — seul le propriétaire de l'inscription écrit — ce qui
+   rend la convergence foncièrement plus simple que pour les séances : à
+   réception, le lien émetteur-propriétaire est validé, la révision attendue
+   est confrontée au CAS local, et toute branche concurrente incompatible
+   (même joueur sur deux clients) demeure un conflit visible, jamais un
+   last-write-wins silencieux.
+2. **Séances ensuite, décision séparée.** Les joueurs ne peuvent répondre
+   qu'aux séances qu'ils voient : la fusion distante des entités séance/série
+   (multi-rédacteurs) est une extension architecturale propre, spécifiée et
+   décidée séparément de FR-082. En son absence, le périmètre jouable du RSVP
+   est restreint aux clients où les séances existent — limite documentée, pas
+   un défaut caché.
+3. Le transport, l'enveloppe, les bornes de charge et la file de diagnostic
+   existants sont réutilisés; aucune nouvelle voie de synchronisation n'est
+   créée. Les raisons de rejet restent des codes sûrs.
+
+**Projection officier.** Par occurrence : comptes et listes nominatives par
+état (confirmé, absent+raison, incertain+raison) et liste des inscrits
+approuvés sans réponse (présents implicites non confirmés). Projection joueur :
+sa propre réponse et son état d'inscription. Aucune donnée d'identité
+supplémentaire n'est exposée au-delà de ce que la projection publique du
+roster saisonnier révèle déjà.
+
+**Migration.** Aucune — entité additive nouvelle; les magasins existants sont
+inchangés et l'absence de l'entité chez un client ancien ne corrompt ni ne
+bloque la réception (règle de compatibilité de version à arrêter à
+l'implémentation du transport).
 
 **FR-083 (présentation simplifiée raid)** : le formulaire de création/édition de
 séance MUST pouvoir être parcouru sans exposer la gestion de groupes : choix du
