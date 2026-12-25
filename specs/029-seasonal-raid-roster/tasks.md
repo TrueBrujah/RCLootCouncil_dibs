@@ -549,8 +549,13 @@ Phases proposées :
 
 ### FR-081 — événements de guilde non-raid
 
-- [ ] Révision de spec dédiée (entité, sync, permissions, migrations) avant
-  toute implémentation
+- [x] Révision de spec dédiée consignée (2026-12-24) : entité unique EVENT/
+  SERIES discriminée par `kind` (RAID par défaut, GUILD additif), validation
+  conditionnelle jamais affaiblie, même chemin privilégié, réponses FR-082
+  réutilisées sans présence implicite pour GUILD, restriction v1 du lien
+  propriétaire aux inscrits documentée, compatibilité de version honnête
+- [ ] Implémentation : validation conditionnelle + présentation éditeur
+  (choix du type) + projection calendaire distincte + résumé officier adapté
 
 ### Alignement assistant Configure
 

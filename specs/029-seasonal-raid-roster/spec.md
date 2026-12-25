@@ -633,6 +633,87 @@ sans créer de chemin d'autorité nouveau. L'assistant de première installation
 MUST présenter la création de saison dans la même surface visuelle que le
 travail quotidien.
 
+#### FR-081 — spécification détaillée des événements de guilde (révision du 2026-12-24)
+
+Périmètre : des événements de guilde sans instance ni difficulté de raid —
+soirées métiers, événements PvP, activités sociales — portés par le même
+calendrier de saison, avec la même machinerie de synchronisation, de révisions
+et de réponses de présence. Cette révision ne modifie ni les séances de raid
+ni les inscriptions existantes.
+
+**Modèle de données — une seule entité, validation discriminée.** Les entités
+EVENT et SERIES existantes portent un champ `kind` additif, valant `RAID` par
+défaut ou `GUILD`. Le choix d'une entité unique discriminée plutôt que d'une
+entité parallèle est arrêté ainsi : toute la machinerie synchronisée
+(révisions, CAS, fusion distante, digest anti-entropie, file de diagnostic,
+projection d'occurrences) s'applique sans duplication, et la validation
+structurelle devient **conditionnelle** — jamais affaiblie :
+
+- `kind` absent ou `RAID` : le contrat raid actuel, inchangé — `groupId`,
+  `instanceId` et `difficulty` obligatoires, pas de titre ni de description
+  d'événement.
+- `kind` = `GUILD` : `title` obligatoire et borné (1–120 caractères),
+  `description` optionnelle bornée (0–2000 caractères); `groupId`,
+  `instanceId` et `difficulty` sont **interdits** — un événement de guilde ne
+  porte ni équipe ni raid ni difficulté, ce qui garde le modèle étroit et la
+  présentation non ambiguë. Les champs de planification (date/heure/durée,
+  récurrence hebdomadaire pour les séries) sont identiques aux séances.
+
+Toute combinaison invalide (titre sur une séance raid, instance sur un
+événement de guilde, `kind` inconnu) est rejetée en validation structurelle,
+locale comme distante — aucune entité hybride n'existe.
+
+**Autorité.** La création, l'édition et l'annulation d'événements de guilde
+empruntent le chemin privilégié existant des séances de raid — officiers
+vérifiés au roster rafraîchi, sans aucune prérogative nouvelle ni nouvelle
+classe d'écriture. Les occurrences de séries d'événements suivent le modèle
+d'exceptions existant (édition d'occurrence, de série, du futur, annulation).
+
+**Réponses de présence — même entité, sémantique de présentation distincte.**
+Les réponses (FR-082) référencent les occurrences par `eventId` ou
+`(seriesId, originalDate)` indifféremment du `kind` : aucune extension de
+l'entité réponse n'est nécessaire. La sémantique diffère en revanche dans la
+projection :
+
+- Pour les occurrences RAID, l'inscription approuvée vaut présence implicite
+  (décision D6 actée) et les non-répondants sont comptés comme tels.
+- Pour les occurrences GUILD, **aucune présence implicite n'existe** : une
+  activité sociale est opt-in par nature. L'absence de réponse ne signifie ni
+  présence ni absence; la projection officier ne compte pas de « sans
+  réponse » pour les événements de guilde — seuls les états déclarés sont
+  agrégés. La raison bornée reste obligatoire pour ABSENT et TENTATIVE, par
+  cohérence du contrat d'entité.
+- Restriction v1 actée : le lien propriétaire des réponses demeure l'inscription
+  APPROVED à la saison — un membre de guilde non inscrit à la saison ne peut
+  pas répondre, même à un événement social. Ouverture documentée : si le besoin
+  de réponses de non-inscrits est réel (membres purement sociaux), il s'agit
+  d'une extension du lien propriétaire soumise à sa propre décision, pas d'un
+  contour à implémenter dans FR-081.
+
+**Migration et compatibilité.** Aucune migration de données : les entités
+existantes sans `kind` sont lues comme RAID, ce qui est exactement leur
+sémantique actuelle. Compatibilité de version honnêtement documentée : un
+client ancien (avant FR-081) qui reçoit un événement de guilde le rejette en
+validation structurelle (champs raid obligatoires absents) et le parque en
+file de diagnostic bornée — sans corruption ni blocage, mais sans projection
+non plus. Les événements de guilde ne sont donc pleinement utilisables qu'une
+fois la guilde mise à jour; cette limite est assumée car la fonctionnalité est
+additive et non rétrogradable.
+
+**Assignations et surfaces adjacentes.** Les événements de guilde n'ont ni
+assignation de groupe ni équipe : ils n'apparaissent pas dans la surface
+d'assignations. Leur présentation calendaire est distincte (aucun libellé de
+difficulté, titre de l'événement en lieu et place du couple équipe/raid); le
+popup partagé affiche titre, description et la section RSVP, et la création
+dans l'éditeur propose le choix du type — séance de raid ou événement de
+guilde — comme première discriminations du parcours, à la manière des types
+de rendez-vous Outlook.
+
+Non-objectifs confirmés : pas de participation chiffrée obligatoire, pas
+d'invitation ciblée par membre (les événements sont visibles de toute la
+guilde dans le périmètre saison), pas de lien avec les règles d'attribution
+DIBS — un événement de guilde ne modifie ni balance ni éligibilité.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 9 — Calendrier de saison et responsables (Priority: P1)
