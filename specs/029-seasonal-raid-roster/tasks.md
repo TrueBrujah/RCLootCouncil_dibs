@@ -508,10 +508,44 @@ balayage des candidats différés. Projection de lecture
 
 ### FR-084 — absorption Seasons dans le calendrier-hub
 
-- [ ] Inventaire des panneaux Seasons (cycle de vie, configuration, roster,
-  inscription, règles) et de leurs parcours d'écriture
-- [ ] Migration progressive en popups au-dessus du calendrier, sans nouveau
-  chemin d'autorité; retrait de la route Seasons de la navigation officier
+Inventaire consigné (2026-12-24) — la surface Seasons vit dans OfficerUI.lua
+(~13 000 lignes, dont plusieurs milliers pour les panneaux saison), organisée
+en 5 onglets par saison sélectionnée :
+
+1. **operations** — vue d'ensemble, ouverture/fermeture d'inscription
+   (SetRegistrationState), fin de saison en deux clics (CompleteSeason),
+   archivage en deux clics (ArchiveSeason), publication des allocations de
+   rang (PublishRankAllocations), aperçu d'activation, soldes legacy
+   (RenderSeasonLegacyBalance), commit/réconciliation
+2. **configuration** — formulaire de saison (nom, dates, horaires, règles,
+   catégories, difficultés), configuration des rangs, catalogue de catégories,
+   brouillon et politique publiée (RenderSeasonPolicyDraft/PublishedPolicy)
+3. **roster** — inscriptions, revue d'inscription, gestion des membres
+4. **identity** — revue des relations personnage/alt/main
+5. **history** — historique des révisions de saison
+
+Côté joueur : inscription propre (PlayerUI, parcours enrollment), navigation
+vers ses personnages.
+
+Observations de migration :
+- Chaque panneau utilise déjà des routes protégées et des services — la
+  migration est un déplacement de SURFACE, pas un nouveau chemin d'autorité.
+- Le point d'entrée naturel : le sélecteur de saison du calendrier + un
+  bouton de gestion ouvrant des popups par domaine (cycle de vie,
+  configuration, roster, identité, historique), inspiré du pattern RSVP.
+- La taille impose une migration par phases avec la route Seasons maintenue
+  en repli jusqu'à parité, puis retrait de la navigation.
+
+Phases proposées :
+- [ ] P0 — attendre le retour en jeu du pattern popup (RSVP FR-082) avant de
+  migrer 5 onglets sur un pattern non validé en client réel
+- [ ] P1 — inventaire détaillé par panneau + révision de spec FR-084 (ordre
+  des popups, parité, critères de retrait de route)
+- [ ] P2 — popup cycle de vie de saison (operations : états, fin, archivage)
+  — le plus borné, valeur immédiate
+- [ ] P3 — popup configuration de saison (formulaire + rangs + catégories)
+- [ ] P4 — popup roster/inscriptions + revue d'identité
+- [ ] P5 — historique des révisions + retrait de la route Seasons
 
 ### FR-081 — événements de guilde non-raid
 
