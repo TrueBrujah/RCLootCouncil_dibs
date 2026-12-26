@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RCLootCouncil_dibs · UI/UX next-gen · concept comparison</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px 32px 48px; background: #0a0c10; color: #e6e9ee; font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  p.lead { margin: 0 0 24px; color: #9aa3b0; max-width: 980px; }
+  .grid { display: grid; grid-template-columns: 120px repeat(3, minmax(0, 1fr)); gap: 16px 20px; align-items: start; }
+  .colhead { padding-bottom: 8px; border-bottom: 1px solid #262b34; }
+  .colhead b { display: block; font-size: 15px; }
+  .colhead span { color: #9aa3b0; font-size: 12.5px; }
+  .rowhead { padding-top: 8px; color: #9aa3b0; font-size: 12.5px; }
+  .rowhead b { display: block; color: #e6e9ee; font-size: 14px; }
+  a.shot { display: block; border: 1px solid #262b34; background: #05070a; }
+  a.shot:hover, a.shot:focus-visible { outline: 2px solid #7c8cff; outline-offset: 2px; }
+  a.shot img { display: block; width: 100%; height: auto; }
+  .cap { margin-top: 6px; font-size: 12px; color: #9aa3b0; }
+  .cap a { color: #b8c0ff; }
+  footer { margin-top: 32px; color: #9aa3b0; font-size: 12.5px; max-width: 980px; }
+</style>
+</head>
+<body>
+<h1>Three concepts × three screens</h1>
+<p class="lead">Click a thumbnail to open the interactive prototype. HTML/CSS is used for concept evaluation only; the real implementation would use WoW frames
+(see <code>04-wow-technical-feasibility.md</code>). All data is synthetic (<code>_shared/sample-data.md</code>).</p>
+
+<div class="grid">
+  <div></div>
+  <div class="colhead"><b>A — Minimal Workspace</b><span>5 destinations, calm dense tables</span></div>
+  <div class="colhead"><b>B — Contextual Workspace</b><span>workflow modes, Inbox, context panel</span></div>
+  <div class="colhead"><b>C — Command-Centric</b><span>command bar, smart views, keyboard</span></div>
+
+  <div class="rowhead"><b>1 · Dashboard</b>Session state, priorities</div>
+  <div><a class="shot" href="concept-a/dashboard.html"><img src="concept-a/dashboard.png" alt="Concept A dashboard"></a></div>
+  <div><a class="shot" href="concept-b/dashboard.html"><img src="concept-b/dashboard.png" alt="Concept B dashboard"></a></div>
+  <div><a class="shot" href="concept-c/dashboard.html"><img src="concept-c/dashboard.png" alt="Concept C dashboard"></a>
+    <div class="cap"><a href="concept-c/dashboard.html?palette=1&amp;q=needs">Palette open</a> · <a href="concept-c/dashboard-palette.png">PNG</a></div></div>
+
+  <div class="rowhead"><b>2 · DIBS Administration</b>Table, filters, selection, details</div>
+  <div><a class="shot" href="concept-a/dibs-admin.html"><img src="concept-a/dibs-admin.png" alt="Concept A DIBS administration"></a></div>
+  <div><a class="shot" href="concept-b/dibs-admin.html"><img src="concept-b/dibs-admin.png" alt="Concept B DIBS administration"></a>
+    <div class="cap"><a href="concept-b/dibs-admin.html?menu=1">Context menu variant</a></div></div>
+  <div><a class="shot" href="concept-c/dibs-admin.html"><img src="concept-c/dibs-admin.png" alt="Concept C DIBS administration"></a></div>
+
+  <div class="rowhead"><b>3 · Guild Rules</b>Complex settings, validation</div>
+  <div><a class="shot" href="concept-a/guild-rules.html"><img src="concept-a/guild-rules.png" alt="Concept A guild rules"></a></div>
+  <div><a class="shot" href="concept-b/guild-rules.html"><img src="concept-b/guild-rules.png" alt="Concept B guild rules"></a></div>
+  <div><a class="shot" href="concept-c/guild-rules.html"><img src="concept-c/guild-rules.png" alt="Concept C guild rules"></a></div>
+
+  <div class="rowhead"><b>States</b>Default · hover · selected · disabled · loading · error · warning · success · empty</div>
+  <div><a class="shot" href="concept-a/states.html"><img src="concept-a/states.png" alt="Concept A states"></a></div>
+  <div><a class="shot" href="concept-b/states.html"><img src="concept-b/states.png" alt="Concept B states"></a></div>
+  <div><a class="shot" href="concept-c/states.html"><img src="concept-c/states.png" alt="Concept C states"></a></div>
+</div>
+
+<footer>Reports: <code>../05-concept-comparison.md</code> · <code>../06-recommendation.md</code> · <code>../README.md</code>.
+Design exploration only — no production file was modified.</footer>
+</body>
+</html>

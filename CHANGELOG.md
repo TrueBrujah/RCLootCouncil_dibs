@@ -1,5 +1,417 @@
 # Changelog
 
+## Unreleased — 0.9.1-dev.5 working candidate
+
+- (2026-12-09) Record the Feature 011 static route/access baseline and Feature
+  016 Ready Check API limitation: no supported non-secret occurrence identity
+  was found, so same-occurrence suppression remains blocked pending a safe API.
+  Update Feature 031's status to distinguish completed implementation tasks
+  from pending Retail-client validation. Documentation only; no runtime behavior
+  changed.
+- (2026-12-09) Keep ledger recovery fail-closed when a dispute-operation
+  transaction retains operation provenance but has lost its `operationId` and
+  canonical journal owner. Startup and explicit rebuild no longer reinterpret
+  that row as legacy history; regression coverage verifies unchanged ledger
+  evidence and a blocked writer.
+- (2026-12-09) Reject canonical operations for rejected, closed, or archived
+  disputes before they reach the Ledger writer. This closes an authorization
+  bypass without changing valid open-dispute handling, ledger history, schema,
+  synchronization, or release gates; a regression test covers zero-effect refusal.
+- (2026-12-06) Group the Officer seasonal workspace and Season calendar under
+  Guild Rules; keep Guided Setup, Guild Setup Checks, and Guild Ledgers under
+  Guild Setup. Localize Officer navigation section headings in English and
+  French without changing route values, permissions, or legacy fallbacks.
+- (2026-12-06) Do not offer `CORE_PROGRESSION` as a new request path for Heroic
+  registrations or corrections. Switching an unsaved Core request to Heroic
+  selects the standard path with a localized notice; existing Heroic requests
+  remain visible as legacy requests. No stored enrollment is rewritten.
+- (2026-12-06) Refresh an open Player season-rules view after the client adopts a
+  verified published policy revision, with a localized revision notice. Drafts
+  remain Officer-only; offline clients catch up through the existing sync flow.
+- (2026-12-06) Use WoW class and specialization data in seasonal enrollment:
+  show only roles available to the class and specializations compatible with
+  selected roles, clear incompatible choices on role changes, and allow a
+  manual class choice when WoW cannot identify the character. Persist the class
+  token with the enrollment for off-guild characters, and show WoW-localized
+  class names for those characters in the public roster. Officer enrollment
+  review also shows localized class/spec names and uses selectors for corrections.
+  It identifies a Mythic Core progression choice as a Core Raider request,
+  without changing the awarded status or guild rank.
+- (2026-12-06) Rich-text web links are now clickable: a click opens a small
+  window with the address selected, ready to copy with Ctrl+C. Bulleted and
+  numbered lists are indented, can be nested up to three levels with Tab and
+  Shift+Tab; numbered labels are generated hierarchically (for example `2.`,
+  `2.1`, `2.2`, `3.`). The Color button opens a palette with every class color,
+  item-quality colors, and a custom color choice, and reports when it cannot.
+  The palette now opens beside the Color button and stays within the screen.
+  While open, it temporarily uses the `TOOLTIP` frame strata and restores
+  `DIALOG` on close; each opening raises it above the active control, including
+  when the shared palette is reused. The Blizzard Custom color picker is now
+  draggable and clamped to the screen, and applies its choice at the editor's
+  saved caret or selection rather than at the end of the document.
+- (2026-12-06) Underline (`__text__`) and strike-through (`~~text~~`) are now
+  drawn in rich-text previews instead of showing a fallback notice. The Season
+  calendar shows the selected season's description, published rules and Core
+  criteria, and Core criteria are edited and displayed as rich text everywhere
+  (Player registration, Officer configuration, history and revision detail).
+
+- (2026-12-06) Rich-text colors typed in WoW no longer show a stray `|`: the
+  parser accepts the escaped `||` separator returned by WoW edit boxes in
+  `[[color=#RRGGBB|text]]`.
+
+- (2026-12-06) GM/Officers can open any season revision from Revision History,
+  see who changed it, when and why, compare it with the current revision, and
+  restore its rules/Core or (before activation) its dates as a new revision with
+  a reason, preview and explicit confirmation; history is never rewritten. Add a
+  shared draft of rules, Core criteria and optional dates, synchronized only on
+  the officer channel to GM/Officers running this version (`seasonalPolicyDraft`
+  capability), with stale-draft protection, mandatory discard reason and
+  publication as a normal season revision. Adds the additive
+  `seasonPolicyDrafts` SavedVariables key; ledger unchanged. Retail two-client
+  verification remains pending.
+- (2026-12-06) Keep the scroll position when Season, Season calendar and Raid
+  Roster pages refresh after an edit; switching route, season or tab still opens
+  at the top. Retail verification remains pending.
+- (2026-12-06) Add a reason field beside Publish season rules and Core criteria and
+  show the publication result there; a missing reason was rejected at the top of a
+  scrolled page with a misleading enrollment message. Retail verification pending.
+- (2026-12-06) Restore season/registration dates and weekly raid-night editing
+  after registration opens, only before activation. Require a reason, effective
+  registration-status preview, explicit confirmation and the original revision;
+  append audited timing revisions without rewriting rules, enrollments or ledger.
+  Timing details require the new seasonalTimingUpdate capability; older clients
+  cannot follow these revisions and must upgrade. Clarify published rule revisions
+  versus local Officer previews and place publication before the large editor.
+  No schema migration or calendar-write authority is added. Retail verification
+  remains pending.
+- (2026-12-06) Fix rich-text viewer resizing with AceGUI full-width, relative-width,
+  and full-height layouts. Use measured frame dimensions instead of layout-mode
+  strings to prevent Retail SetSize errors. No data or persistence changes;
+  in-client verification remains pending.
+- (2026-12-05) Render bold, italic and combined emphasis with approved bundled
+  font faces in rich-text previews. Preserve the explicit fallback for underline
+  and strike-through; keep native link callbacks bounded and document-scoped.
+  Packaging verifies font hashes and license assets. Retail typography,
+  scrolling and link behavior remain unverified; no season or ledger data changed.
+- (2026-12-05) Fix multiline formatting markers in season previews and apply
+  heading and list buttons at line starts. Existing source remains intact when
+  previewed; unsupported inline styles still use the visible plain-text
+  fallback. Retail confirmation remains pending.
+- (2026-12-05) Improve season text previews: show unsupported-style notices
+  separately, hide empty formatting placeholders, render validated colors,
+  and return focus to the editor after toolbar actions. Saved source, permissions
+  and synchronization are unchanged; Retail verification remains pending.
+- (2026-12-04) Fix the new season rich-text editor's unclear input and invisible
+  preview: separate bordered source/preview areas, width-aware toolbar wrapping,
+  minimum visible height, initialized HTML fonts, and an explicit refresh button.
+  Reflow the existing plain-text preview after refresh. Existing saves, permissions,
+  season fields and synchronization are unchanged; Retail confirmation is pending.
+- (2026-12-04) Remove duplicate season navigation when an accessible, enabled
+  seasonal workspace exists: one Seasons entry, with legacy accounting seasons
+  and advanced rank tools under Revision History. Old routes and disabled/empty
+  fallbacks remain compatible. Replace duplicate same-season Main/Alt forms with
+  exact-season links, preserving native-only forms and suspension review. Remove
+  repeated rank/rules headings. No data, schema, permission or ledger changes;
+  post-change Retail validation remains pending.
+- (2026-12-04) Address Retail feedback: registration-day markers now open the
+  matching enrollment/management tab; Guided Setup rank corrections prefer the
+  selected raid season over a different accounting season and expand its ranks.
+  Explain Mythic Core Raider requests and officer-only promotion; show useful
+  Summary/Operations context. Replace pipe-delimited catalog editing with named,
+  paginated fields, preserving IDs, history and stale drafts. Add plain-text
+  list/URL insertion and selectable preview, not inline bold/italic WYSIWYG.
+  Existing service permissions, CAS, accounting and wire formats are unchanged.
+  Post-fix Retail validation remains pending; nothing installed or published.
+- (2026-12-04) Keep nested category pages inside the window: a category group
+  now sizes to its scroll viewport, which is fitted between its measured top and
+  the window footer (and refitted on resize) instead of filling the full height
+  and overflowing My Dibs and other pages. Layout only; Retail confirmation
+  pending.
+- (2026-12-04) The Guided Setup rank step opens the selected editable season,
+  then the current accounting season if editable, then an unambiguous editable
+  season's Configuration. Multiple unresolved choices require season selection;
+  the legacy page remains the fallback when no editable roster season exists.
+  Navigation only; no rule,
+  publication or ledger change.
+- (2026-12-04) Show the selected season's registration status and opening and
+  closing dates in the Season calendar, independent of session data, with
+  grid markers and a shortcut to the Player registration or Officer management
+  page. Read-only: no event, registration change or ledger write; dates use the
+  client's local calendar day. No SavedVariables or protocol migration; Retail
+  layout remains unverified.
+- (2026-12-04) Organize seasonal roster, My Dibs, loot eligibility and
+  announcements into task-focused categories to reduce long pages. Navigation
+  preserves local drafts and does not change domain data; existing permissions
+  and confirmations remain in place. No SavedVariables or protocol migration.
+  Retail layout and screenshots remain unverified.
+- (2026-12-03) Present each guild rank in season settings with the same
+  enable and increment controls as Rank Rules, to simplify configuration.
+  Saving remains explicit and season-scoped; the seasonal allocation snapshot
+  still requires separate publication. Existing ledger entries are unchanged.
+- (2026-12-03) Validate and protect proposed civil-date bounds on historical
+  raid nights without silently dropping them in edits, copies or synchronization.
+  Setting these bounds remains unavailable until mixed-client compatibility is
+  safe; existing schedules and historical revisions are preserved.
+
+## Historical — 0.9.1-dev.4 working candidate
+
+- (2026-12-03) Make the read-only season calendar a larger monthly grid with
+  bounded day previews and a paginated detail list for easier browsing. Legacy
+  schedules remain separate; writes and synchronization stay disabled. No data
+  or protocol migration is required. Retail validation remains pending.
+
+## Historical — 0.9.1-dev.3 working candidate
+
+- (2026-12-03) Record full offline test results for the calendar candidate and
+  guided season editor. The results do not certify Retail or enable calendar writes.
+
+- (2026-12-03) Organize direct season creation and draft editing into four
+  ordered steps to reduce form clutter. Navigation preserves input and final
+  save only creates or updates a draft; publication and activation stay separate.
+  Guided Setup has no nested stepper. No SavedVariables or protocol migration.
+  Retail layout and screenshots remain unverified.
+
+## Historical — 0.9.1-dev.2 working candidate
+
+- (2026-12-03) Document reported roster request and update-event limitations
+  to explain the calendar authority gate. This documentation change does not
+  alter addon behavior or data.
+
+- (2026-12-02) Reduce read-only calendar projection memory by returning day
+  counts and only the requested page. Existing full projections remain compatible;
+  Retail performance and calendar writes remain unverified.
+
+## Historical — 0.9.1-dev.1 working candidate
+
+- (2026-12-02) Add a local-only seasonal calendar trial, with historical
+  schedules displayed separately. Calendar writes and remote commits are blocked
+  because roster freshness cannot currently be proven; delegation and Retail
+  validation remain unavailable. Reject full restores with incompatible calendar
+  references or roster history, and reject calendar imports or roster replacements
+  that could invalidate local calendar data. This is not a release.
+
+## Historical — 0.9.0 working candidate
+
+- (2026-12-01) Add an isolated, bounded civil-date projection foundation for
+  the planned seasonal calendar. It is not loaded by the addon and changes no
+  runtime behavior, SavedVariables, or synchronization.
+
+- (2026-12-01) Amend constitution Principle XI to allow GM-approved, narrowly
+  scoped operational calendar delegation while retaining all existing Dibs
+  administration and accounting protections. The seasonal calendar and its
+  synchronization are planned, not yet available.
+
+- (2026-11-19) Reduce periodic Player navigation work using a compact Installation
+  projection over the same state calculation. Skip actor/sync diagnostics on
+  navigation while preserving full status output, route decisions, live updates
+  and form inputs. No cache or polling-cadence change. Targeted regressions:
+  145/145 on Lua 5.4.6, Lua 5.1.5 and Fengari; 112 sources compile under 5.1.
+  Retail CPU/FPS comparison remains pending (028 T207).
+
+- (2026-11-18) Continue the shared Midnight design on Player History: fixed
+  header/pagination, one scrolling viewport and 20-row pages, localized column
+  help/detail/empty text and shared FR/EN pager labels. Attach report-category
+  help to its form and list. Preserve own-player reads and report boundaries.
+  Focused checks: 177/177 on Lua 5.4.6, Fengari and Lua 5.1.5; 112 sources
+  compile under 5.1. Retail layout/combat validation remains pending (011 T076).
+
+- (2026-11-18) Scope clarification: 0.9.0 includes the planned review, outstanding
+  ideas/features and new design. The preceding version-only bump was premature;
+  it is not completion or acceptance of that work. Track the scope in the existing
+  [roadmap](docs/PUBLIC-ROADMAP.md).
+
+- (2026-11-18) Provisionally renumber the unreleased 0.8.12 working candidate to
+  0.9.0. Align runtime/TOC metadata, current guides and candidate notes.
+  This version-only change adds no SavedVariables or protocol migration, does not
+  enable canonical corrections, and does not certify the pending performance,
+  recovery or Retail gates. Existing 0.8.12 installation evidence remains historical.
+  The existing major/minor synchronization rule requires 0.9.x peers: clients
+  advertising 0.8.x must update together before participating in the new family.
+
+- (2026-11-17) Integrate dev's additive schema-8 migration, bounded Fengari CI,
+  package-name sanitization and honest candidate manifests. Bind pending canonical
+  proposals to their authority epoch/coordinator and refuse stale acceptance/retry;
+  preserve the actual Ledger refusal code through protected use. Replace placeholder
+  proposal checks with real persisted-store tests. Final merged suites: 2,189/2,189
+  each on Lua 5.1.5 and Lua 5.4, focused Fengari 186/186, Pester 47/47. Canonical
+  corrections remain disabled pending the documented implementation and Retail gates.
+
+- (2026-11-17) Restore the missing historical collection/proposal fixes from the
+  approved implementation, and harden malformed scopes and legacy proposal updates.
+  Announce coordinator closures immediately and require the actual predecessor
+  chain before handoff. Restore localized correction outcomes, a paginated read-only
+  historical report, and operation states verified after reload. Keep non-accounting
+  request closure available while canonical correction release gates stay closed.
+  Align explicit UI fixtures with Guided Setup, prioritize required readiness
+  findings, and remove duplicate roster/navigation work. Full Lua 5.1.5 and Lua 5.4
+  suites: 2,181 passed, zero failed each; focused Fengari: 767/767. Repair the private
+  delivery simulator's Lua 5.1 chunk loading. Sources only; no deployment or Retail
+  certification.
+
+- (2026-11-17) Preserve the public Pre-Dib policy on slash, Player UI, loot
+  pipeline and Adventure Guide fallback routes; an unavailable public service
+  cannot fall back to the internal creator. Reject synchronized request IDs
+  claimed in another ledger before initializing that ledger's request store.
+- (2026-11-17) Release rejected/stale award reservations locally and through
+  separately hashed optional release pages. Retain bounded tombstones across
+  reload/reconnection; verify origin and immutable scope, reject invalid pages
+  atomically, and keep accounting history unchanged. Existing pending-only
+  senders remain supported; older receivers do not gain release convergence.
+  Repair roster revision/history and pending-proposal test fixtures. These
+  changes are validated offline, not redeployed or Retail-certified in this lot.
+
+- (2026-11-16) Validate registration chronology in new seasons, draft edits and
+  publication: registration opens before the season starts and, when both ends
+  are configured, closes no later than the season ends. Share validation with
+  Guided Setup and the localized FR/EN form; preserve historical dates, sync,
+  operation receipts, optional ends and existing lifecycle transitions.
+
+- (2026-11-16) Consolidate the operational dashboard with a separate authorized
+  renderer, localized service/action-first layout, truthful season/recovery states,
+  explicit non-accounting closure, an owner-scoped Player reply shortcut and clearer
+  delivery/backup boundaries. Preserve route IDs, business authority and optional RC.
+  Recover approved/archived secondary ledgers at startup without discarding other
+  ledgers' operation-state evidence; test serialized receiver interruptions/replay.
+  Fix a Lua 5.1 display error for historical enrollments with missing status, repair
+  outdated route/rank fixtures and replace diagnostic-only actor-spoof cases with
+  assertions. Release gates remain closed; external recovery authority and Retail
+  observation are separate outstanding requirements. No installation or publication.
+
+- (2026-11-16) Replace the unassigned canonical readiness probe with runtime
+  checks for scoped recovery, verified authority/coordinator, transport, protocol,
+  journal integrity and online-peer capabilities. Preserve primary-ledger recovery
+  from mixed non-empty history, including receipt by a non-coordinator. Unknown or
+  mismatched recovery fails closed. The canonical release gate stays disabled;
+  secondary/multi-ledger startup, received-commit fault cuts and independent-client
+  recovery were incomplete at that checkpoint and are extended by the consolidation
+  above. No publication or Retail certification.
+
+- (2026-11-16) Put remaining Dibs and active Pre-Dibs before optional Main/Alt
+  controls in PlayerUI. Load the full eligibility summary only when those controls
+  are opened, retain selections across folding, and keep active probation visible
+  with a readable end date. Localize Player navigation and identity actions/feedback
+  in English/French without changing route IDs, approval or accounting policy.
+  No migration or release; Retail layout and interaction remain unverified.
+
+- (2026-11-16) Make Player History details discoverable by left-clicking a row;
+  keep right-click access and provide English/French interaction hints. Reuse the
+  existing report workflow without changing privacy, review or accounting.
+  No migration is required; Retail interaction/layout remains unverified.
+
+- (2026-11-16) Unify new/draft season registration categories and raid difficulties
+  into one required Normal/Heroic/Mythic checkbox group, removing duplicate text
+  input and the competing draft catalog editor. Save identical choices for player
+  signup and raid configuration, retain local resume and require saving selections
+  before opening registration. Players can explicitly choose among the published
+  unified raid categories without changing requested paths or Officer review.
+  Published seasons, historical descriptors and existing enrollments are preserved;
+  no service schema or accounting migration.
+
+- (2026-11-16) Redesign season preparation around a consistent essential-first
+  form with summarized optional sections. Prioritize selected-season management,
+  make creation/history/technical details explicit, and retain input when folding
+  sections. Preserve published custom signup categories and independent nightly
+  difficulty hints; the later unified-choice refinement applies to new/draft forms.
+  Keep separate save/publish/registration/activation actions. No schema, rules library
+  or timezone/DST conversion changes; actual Retail layout remains unverified.
+
+- (2026-11-15) Let progression and standard Guided Setup profiles optionally
+  prepare a raid-season draft with explicit dates, categories and raid nights in
+  Configure. Validate before applying, reuse existing seasonal service authority
+  and replay, preserve existing seasons and disabled modules. Publication,
+  registration opening and activation remain explicit. Clarify foundation copy.
+
+- (2026-11-15) Require progressive guided setup on a fresh guild installation;
+  hide menus and direct routes until their configuration prerequisites are met.
+  Preserve upgrade history, repair access and optional integrations. Members see
+  safe setup waiting, while seasonal enrollment remains available before activation.
+  Replace numeric raid schedule strings with named day/time controls and use guild
+  category names without a universal progression weekday or Officer/Core assertion.
+- (2026-11-15) Restore the missing approved LibAceGUIWidgets calendar bundle,
+  including assets and licenses, without new vendor code changes. Validate
+  TOC/XML references and required calendar resources before local deployment
+  or CI packaging; fail before modifying an existing installation if incomplete.
+- (2026-11-15) Add versioned compressed portable export/import around unchanged
+  package bytes, using native WoW capabilities or the existing bundled LibDeflate.
+  Validate DEFLATE expansion before decompression; preserve the 250,000-character
+  encoded limit and existing 32 MiB raw budget. Keep legacy imports/exports, store
+  optional compressed originals for new large backups, and retain local restore
+  without a codec. Native Retail execution and full canonical recovery remain open.
+- (2026-11-15) Export the selected historical backup's retained original package,
+  preserving content, source metadata and checksum. Recheck character ownership,
+  guild context, permissions, integrity and the existing portable size limit;
+  full scope requires sensitive-data consent. Historical configurations retain the
+  existing validated import workflow. External restore-point registration and fresh
+  canonical recovery remain incomplete; no package schema or recovery gate changes.
+- (2026-11-15) Bound abandoned import/restore previews to 16 per type and 30 minutes,
+  and capture each backup payload once for a consistent detached snapshot/checksum.
+  Clarify local restore versus current-state export and the unfinished portable
+  snapshot recovery workflow; canonical recovery restrictions remain unchanged.
+- (2026-11-15) Keep only one active profile per owner/scope after successful
+  confirmation, preserve legacy profile selection and character isolation, and
+  repair the independent-raid start button's text reader. Remove an unreachable
+  legacy PlayerUI constructor while preserving the current window and fallback.
+- (2026-11-15) Complete the seasonal roster activation workflow with explicit
+  preview, reason and confirmation, initial allocations for approved participants,
+  immutable Main/Alt identity snapshots, and dependency-checked guild propagation.
+  Compact activation manifests keep the existing 8,192-byte Sync limit.
+- (2026-11-15) Add separate active-season allocation reconciliation that preserves
+  spent Dibs, season completion/archive, and read-only preserved history when
+  seasonal roster is disabled. Historical Main/Alt balance review remains explicit.
+- (2026-11-15) Repair Great Vault capture for equipment bundled with keystones or
+  supplemental items, localized self-loot messages without a sender GUID, and
+  delayed item tooltip data. PlayerUI now displays capture state and its latest
+  runtime result and refreshes after a confirmed receipt. Offered rewards are
+  not acquisitions; missed past claims are not reconstructed and no Dibs are spent.
+- (2026-11-15) Update the FR/EN player and Officer guides and provide the
+  [0.8.12 Retail test checklist](docs/audits/0.8.12-TESTS-RETAIL-FR.md).
+  Automated focused suites pass, but real-client/two-client gates remain open.
+  The canonical dispute correction release path remains disabled; its outstanding
+  implementation/recovery tasks are not declared complete by this candidate.
+
+- (2026-11-14) Prevent imported presentation settings from changing guild
+  authority, preserve deleted-ledger tombstones through import and restore,
+  and keep draft seasons outside active-season selection. Existing ledger
+  history and guild policy remain authoritative.
+- (2026-11-14) Repair runtime event fallback and shared event delivery, correct
+  EncounterJournal event arguments and encounter tuples, and reject invalid
+  or oversized sync input before retaining state or deserializing it.
+- (2026-11-14) Fix stable table sorting for equivalent case/numeric values and
+  fluid-column sizing when weights are unspecified. Add repeatable projection
+  work-budget checks for 20, 60, 500 and 1,000 enrollments. These checks do not
+  certify Retail layout or performance.
+- (2026-11-14) Align the constitution footer with its already approved 2.8.0
+  amendment. No governance rule, addon version or release is changed by this
+  metadata correction.
+
+## 0.8.12 - 2026-11-09
+
+Initial implementation scope recorded on November 9. The current working
+candidate includes the additional changes in **Unreleased** above; this older
+entry does not describe the final activation or Vault behavior now under test.
+
+- (2026-11-09) Add the optional seasonal raid roster workflow: dated season drafts,
+  player registration, officer review, a privacy-safe public roster, and
+  versioned season rules and status definitions. Seasonal roster data uses an
+  additive SavedVariables subtree and a Guild-only SyncV2 entity; old ledger,
+  season, and history records are preserved. The initial November 9 implementation
+  provided a read-only allocation preview; activation and initial allocation
+  commits were completed later in the working candidate described above.
+- (2026-11-09) Hide legacy guild-wide allocation reconciliation in the setup
+  wizard and Automatic Dibs. Before a seasonal roster exists, direct officers
+  to create one; afterward, explain that reconciliation awaits the season-scoped
+  workflow for approved participants. No legacy allocation is changed.
+- (2026-11-09) Keep the Officer route renderer below WoW Retail's 60-upvalue
+  limit by storing shared route helpers on its frame. This prevents a Lua
+  warning from appearing when the Officer UI loads; page behavior is unchanged.
+- (2026-11-09) Keep specific ledger failure codes in protected grant, use, and
+  refund results so officers and callers can distinguish coordinator and
+  validation failures from a generic rejected action. Close registration at
+  its configured end timestamp, including the exact boundary. Add read-only
+  preparation and freshness validation for a season activation manifest; this
+  does not activate a season. Main/Alt balance review is explicit and retains
+  the selected Main balance instead of summing character balances.
+
 ## 0.8.11 - 2026-11-03
 
 - (2026-11-03) Raise the addon version to 0.8.11 for the unreleased UI performance,

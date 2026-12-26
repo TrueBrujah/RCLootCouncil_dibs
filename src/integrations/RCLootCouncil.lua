@@ -165,9 +165,73 @@ local function getDibTypeSettings()
   return db.settings.dibAllowedTypes
 end
 
-local typeAllowanceCache = {}
+local typeAllowanceCache, typeAllowanceCacheOrder = {}, {}
 local TYPE_ALLOWANCE_CACHE_TTL = 300
+local MAX_TYPE_ALLOWANCE_ENTRIES = 256
+local MAX_ITEM_SEMANTIC_FAMILIES = 256
+local ITEM_SEMANTIC_FAMILY_CACHE_TTL = 300
+local itemSemanticFamiliesCache, itemSemanticFamiliesCacheOrder = {}, {}
 local typePolicyRevision = 1
+
+local function copyStringList(values)
+  local result = {}
+  for index, value in ipairs(values or {}) do result[index] = value end
+  return result
+end
+
+local function rememberTypeAllowance(key, entry)
+  if typeAllowanceCache[key] == nil then
+    if #typeAllowanceCacheOrder >= MAX_TYPE_ALLOWANCE_ENTRIES then
+      local oldest = table.remove(typeAllowanceCacheOrder, 1)
+      typeAllowanceCache[oldest] = nil
+    end
+    typeAllowanceCacheOrder[#typeAllowanceCacheOrder + 1] = key
+  end
+  typeAllowanceCache[key] = entry
+end
+
+-- Item data surfaces whose late appearance (RCLootCouncil token table, tooltip
+-- or mount APIs) can change how the same item classifies. Cached verdicts are
+-- only reused while every observed surface is identical.
+local function itemDataSurfaceFingerprint()
+  local itemApi = type(_G.C_Item) == "table" and _G.C_Item or nil
+  local tooltipApi = type(_G.C_TooltipInfo) == "table" and _G.C_TooltipInfo or nil
+  local mountJournalApi = type(_G.C_MountJournal) == "table" and _G.C_MountJournal or nil
+  return {
+    itemApi = itemApi,
+    getItemInfoInstant = itemApi and itemApi.GetItemInfoInstant,
+    tooltipApi = tooltipApi,
+    getHyperlink = tooltipApi and tooltipApi.GetHyperlink,
+    getItemByID = tooltipApi and tooltipApi.GetItemByID,
+    mountJournalApi = mountJournalApi,
+    getMountFromItem = mountJournalApi and mountJournalApi.GetMountFromItem,
+    tokenTable = type(_G.RCTokenTable) == "table" and _G.RCTokenTable or nil,
+    enumTable = _G.Enum,
+  }
+end
+
+local function itemDataSurfaceMatches(entry, surfaces)
+  return entry.itemApi == surfaces.itemApi
+    and entry.getItemInfoInstant == surfaces.getItemInfoInstant
+    and entry.tooltipApi == surfaces.tooltipApi
+    and entry.getHyperlink == surfaces.getHyperlink
+    and entry.getItemByID == surfaces.getItemByID
+    and entry.mountJournalApi == surfaces.mountJournalApi
+    and entry.getMountFromItem == surfaces.getMountFromItem
+    and entry.tokenTable == surfaces.tokenTable
+    and entry.enumTable == surfaces.enumTable
+end
+
+local function rememberItemSemanticFamilies(key, entry)
+  if itemSemanticFamiliesCache[key] == nil then
+    if #itemSemanticFamiliesCacheOrder >= MAX_ITEM_SEMANTIC_FAMILIES then
+      local oldest = table.remove(itemSemanticFamiliesCacheOrder, 1)
+      itemSemanticFamiliesCache[oldest] = nil
+    end
+    itemSemanticFamiliesCacheOrder[#itemSemanticFamiliesCacheOrder + 1] = key
+  end
+  itemSemanticFamiliesCache[key] = entry
+end
 
 local function getDibButtonSettings()
   local db = Dibs.GetDB and Dibs.GetDB() or {}
@@ -499,8 +563,10 @@ local function collectItemTypeCandidates(itemID, responseType)
   end
 
   local targetItem = tonumber(itemID)
+  local hasInstantItemMetadata = false
   if targetItem and type(C_Item) == "table" and type(C_Item.GetItemInfoInstant) == "function" then
     local _, itemClassName, itemSubClassName, equipLoc, _, classID, subClassID = C_Item.GetItemInfoInstant(targetItem)
+    hasInstantItemMetadata = tonumber(classID) ~= nil
     addTypeCandidate(values, seen, equipLoc)
     addTypeCandidate(values, seen, itemClassName)
     addTypeCandidate(values, seen, itemSubClassName)
@@ -624,7 +690,7 @@ local function collectItemTypeCandidates(itemID, responseType)
   addFromTooltip(targetItem)
 
   addTypeCandidate(values, seen, "default")
-  return values
+  return values, hasInstantItemMetadata
 end
 
 local PRIORITY_CATEGORY_KEYS = {
@@ -650,7 +716,17 @@ local PRIORITY_CATEGORY_ORDER = {
 -- Public semantic mapping for other Dibs services. Equipment slots remain
 -- compatibility hints; protected-loot policy consumes only these families.
 function Dibs.RCLootCouncil.GetItemSemanticFamilies(itemID, responseType)
-  local candidates = collectItemTypeCandidates(itemID, responseType)
+  local surfaces = itemDataSurfaceFingerprint()
+  local cacheKey = tostring(itemID or "0") .. "|" .. tostring(responseType or "default")
+  local now = nowSeconds()
+  local cached = itemSemanticFamiliesCache[cacheKey]
+  if cached and (now - (cached.at or 0)) <= ITEM_SEMANTIC_FAMILY_CACHE_TTL
+    and itemDataSurfaceMatches(cached, surfaces)
+  then
+    return copyStringList(cached.families)
+  end
+
+  local candidates, hasInstantItemMetadata = collectItemTypeCandidates(itemID, responseType)
   local result, seen = {}, {}
   for _, candidate in ipairs(candidates) do
     local key = canonicalPolicyKey(candidate)
@@ -662,6 +738,12 @@ function Dibs.RCLootCouncil.GetItemSemanticFamilies(itemID, responseType)
     then
       if not seen[key] then seen[key] = true; table.insert(result, key) end
     end
+  end
+  if #result > 0 and hasInstantItemMetadata == true then
+    surfaces.at = now
+    surfaces.families = result
+    rememberItemSemanticFamilies(cacheKey, surfaces)
+    return copyStringList(result)
   end
   return result
 end
@@ -705,19 +787,33 @@ function Dibs.RCLootCouncil.IsItemDibTypeAllowed(itemID, responseType, options)
   local strictWhitelist = options.strictWhitelist == true
   local cacheKey = tostring(itemID or "0") .. "|" .. tostring(responseType or "default") .. "|" .. tostring(strictWhitelist) .. "|" .. tostring(typePolicyRevision)
   local now = nowSeconds()
+  local surfaces = itemDataSurfaceFingerprint()
   local cached = typeAllowanceCache[cacheKey]
   -- Strict projection is consumed by searchable UI surfaces. Re-evaluate it
   -- every time so a Loot Rules change or a refreshed module state cannot leave
   -- stale candidates visible.
-  if not strictWhitelist and cached and (now - (cached.at or 0)) <= TYPE_ALLOWANCE_CACHE_TTL then
+  if not strictWhitelist and cached and (now - (cached.at or 0)) <= TYPE_ALLOWANCE_CACHE_TTL
+    and itemDataSurfaceMatches(cached, surfaces) then
     return cached.value == true
   end
 
-  local candidates = collectItemTypeCandidates(itemID, responseType)
+  local candidates, hasInstantItemMetadata = collectItemTypeCandidates(itemID, responseType)
+  -- Verdicts derived from unresolved item metadata come from an incomplete
+  -- candidate list; persisting them would freeze a wrong classification for the
+  -- full TTL. Strict-mode verdicts are never read back, so storing them would
+  -- only consume bounded cache capacity.
+  local function verdict(value)
+    if not strictWhitelist and hasInstantItemMetadata == true then
+      surfaces.at = now
+      surfaces.value = value == true
+      rememberTypeAllowance(cacheKey, surfaces)
+    end
+    return value
+  end
+
   for _, candidate in ipairs(candidates) do
     if isCosmeticNonDibType(candidate) then
-      typeAllowanceCache[cacheKey] = { value = false, at = now }
-      return false
+      return verdict(false)
     end
   end
   local hasProgressionToken = false
@@ -734,29 +830,25 @@ function Dibs.RCLootCouncil.IsItemDibTypeAllowed(itemID, responseType, options)
     -- already classified the item as a Curio or Tier Set token; a personal
     -- Catalyst item never receives either progression candidate.
     if isPersonalNonDibType(candidate) and not hasProgressionToken then
-      typeAllowanceCache[cacheKey] = { value = false, at = now }
-      return false
+      return verdict(false)
     end
     -- RCLootCouncil's Catalyst Items button set is broader than the personal
     -- Catalyst resource: Context-token Curios and class Tier Set tokens may be
     -- assigned to that set. Let their semantic candidates win, but fail closed
     -- when the item has no recognised progression token family.
     if isCatalystButtonSetType(candidate) and not hasProgressionToken then
-      typeAllowanceCache[cacheKey] = { value = false, at = now }
-      return false
+      return verdict(false)
     end
   end
   local rules, policyConfigured = getActiveTypePolicyRules()
 
   local priorityDecision, hasPriorityRule = resolvePriorityCategoryRule(rules, candidates)
   if hasPriorityRule then
-    typeAllowanceCache[cacheKey] = { value = priorityDecision == true, at = now }
-    return priorityDecision == true
+    return verdict(priorityDecision == true)
   end
 
   if strictWhitelist and not policyConfigured then
-    typeAllowanceCache[cacheKey] = { value = true, at = now }
-    return true
+    return verdict(true)
   end
 
   local explicitTrue = false
@@ -778,17 +870,14 @@ function Dibs.RCLootCouncil.IsItemDibTypeAllowed(itemID, responseType, options)
   end
 
   if explicitTrue then
-    typeAllowanceCache[cacheKey] = { value = true, at = now }
-    return true
+    return verdict(true)
   end
   if explicitFalse then
-    typeAllowanceCache[cacheKey] = { value = false, at = now }
-    return false
+    return verdict(false)
   end
 
   if strictWhitelist then
-    typeAllowanceCache[cacheKey] = { value = false, at = now }
-    return false
+    return verdict(false)
   end
 
   local hasExplicitRule = false
@@ -796,27 +885,23 @@ function Dibs.RCLootCouncil.IsItemDibTypeAllowed(itemID, responseType, options)
     if readRuleValueCaseInsensitive(rules, key) ~= nil then
       hasExplicitRule = true
       if readRuleValueCaseInsensitive(rules, key) == true then
-        typeAllowanceCache[cacheKey] = { value = true, at = now }
-        return true
+        return verdict(true)
       end
     end
   end
 
   if hasExplicitRule then
-    typeAllowanceCache[cacheKey] = { value = false, at = now }
-    return false
+    return verdict(false)
   end
 
   for _, key in ipairs(candidates) do
     if Dibs.RCLootCouncil.IsDibEnabledForType(key) then
-      typeAllowanceCache[cacheKey] = { value = true, at = now }
-      return true
+      return verdict(true)
     end
   end
 
   local fallback = Dibs.RCLootCouncil.IsDibEnabledForType("default")
-  typeAllowanceCache[cacheKey] = { value = fallback == true, at = now }
-  return fallback
+  return verdict(fallback)
 end
 
 local FORCED_DIB_BUTTON_INDEX = 1
@@ -2000,11 +2085,58 @@ end
 
 local getCandidateStatus
 
+local MAX_LOOT_FRAME_PREDIB_INDEXES = 8
+local lootFramePreDibIndexes = {}
+
+local function activePreDibLedgerId()
+  return Dibs.MultiLedger and Dibs.MultiLedger.GetActiveLedgerId
+    and Dibs.MultiLedger.GetActiveLedgerId() or "guild-primary"
+end
+
+local function rosterCacheGeneration()
+  if not (Dibs.Identity and Dibs.Identity.GetRosterState) then return 0 end
+  local state = Dibs.Identity.GetRosterState()
+  return type(state) == "table" and tonumber(state.generation) or 0
+end
+
+local function cachedLootFramePreDibIndex(requests, revision, seasonId, ledgerId, rosterGeneration)
+  for _, entry in ipairs(lootFramePreDibIndexes) do
+    if entry.requests == requests and entry.revision == revision and entry.seasonId == seasonId
+      and entry.ledgerId == ledgerId and entry.rosterGeneration == rosterGeneration
+    then
+      return entry.index
+    end
+  end
+  return nil
+end
+
+local function rememberLootFramePreDibIndex(entry)
+  for index, existing in ipairs(lootFramePreDibIndexes) do
+    if existing.ledgerId == entry.ledgerId and existing.seasonId == entry.seasonId then
+      table.remove(lootFramePreDibIndexes, index)
+      break
+    end
+  end
+  if #lootFramePreDibIndexes >= MAX_LOOT_FRAME_PREDIB_INDEXES then
+    table.remove(lootFramePreDibIndexes, 1)
+  end
+  lootFramePreDibIndexes[#lootFramePreDibIndexes + 1] = entry
+end
+
 local function buildLootFramePreDibIndex(seasonId)
   local index = {}
   if not Dibs.PreDibs or not Dibs.PreDibs.GetHistory then return index end
   local requests = Dibs.PreDibs and Dibs.PreDibs.GetHistory and Dibs.PreDibs.GetHistory()
   if type(requests) ~= "table" then return index end
+
+  local ledgerId = activePreDibLedgerId()
+  local revision = Dibs.PreDibs.GetHistoryRevisionFast
+    and Dibs.PreDibs.GetHistoryRevisionFast(ledgerId) or nil
+  local rosterGeneration = rosterCacheGeneration()
+  if revision ~= nil then
+    local cached = cachedLootFramePreDibIndex(requests, revision, seasonId, ledgerId, rosterGeneration)
+    if cached then return cached end
+  end
 
   for _, request in ipairs(requests) do
     local itemID = type(request) == "table" and tonumber(request.itemID) or nil
@@ -2037,6 +2169,12 @@ local function buildLootFramePreDibIndex(seasonId)
         end
       end
     end
+  end
+  if revision ~= nil then
+    rememberLootFramePreDibIndex({
+      requests = requests, revision = revision, seasonId = seasonId,
+      ledgerId = ledgerId, rosterGeneration = rosterGeneration, index = index,
+    })
   end
   return index
 end
@@ -2116,6 +2254,7 @@ local function applyDibsButtonState(lootFrame)
   local manager = lootFrame.EntryManager
   local entries = manager and manager.entries
   if type(entries) ~= "table" then return end
+  local refreshStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin()
 
   local playerName = Dibs.GetPlayerName and Dibs.GetPlayerName() or nil
   local seasonId = Dibs.GetCurrentSeasonId and Dibs.GetCurrentSeasonId() or nil
@@ -2148,6 +2287,9 @@ local function applyDibsButtonState(lootFrame)
     end
   end
   applyPreDibLabels(lootFrame, entries, preDibIndex)
+  if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
+    Dibs.UIRenderStats.Record("RCLootCouncil", "loot-frame-refresh", refreshStartedAt)
+  end
 end
 
 local function installLootFrameHook(skipRefresh)
@@ -2352,6 +2494,7 @@ end
 
 local function convertCandidateToNormal(votingFrame, candidateName)
   local rc = getRC()
+  if type(rc) ~= "table" or rc.isMasterLooter ~= true then return end
   local session, current = getVotingSessionInfo(votingFrame)
   if not session or not current or not candidateName then return end
   local typeCode = current.typeCode or current.equipLoc or "default"
@@ -2408,7 +2551,7 @@ local function setDibConvertCell(rowFrame, cellFrame, data, cols, row, realrow, 
   if canConvert then
     button:Show()
     if type(button.Enable) == "function" and type(button.Disable) == "function" then
-      if normalResponse and (rc and rc.isMasterLooter ~= false) then
+      if normalResponse and rc and rc.isMasterLooter == true then
         button:Enable()
       else
         button:Disable()

@@ -11,6 +11,44 @@
 
 ## Automated verification
 
+0.9.0 continuation (2026-11-18), T073–T075: **177 passed / 0 failed across
+12 suites** on each of Lua 5.4.6, Fengari and native Lua 5.1.5 under WSL.
+The ten-suite slice (138 tests) covers Player UI, responsive UI, problem reporting,
+unified history search, Player actions, combat refresh, history filters, help
+content, Ace3 options and Officer dashboard; Automatic Dibs and seasonal roster
+completion add 39 tests. The strengthened Player suite was rerun on all three
+runtimes (29/29). Both new shared-History cases failed before implementation.
+Rendered column width/help checks cover 1000/700/450/320 px in FR/EN; these
+are simulated geometry checks. Lua 5.1 compilation passes for all 112 source
+files and addon preflight verifies 121 files. Whitespace checks pass; existing
+dynamic Dibs field and `@doc` IDE diagnostics remain. No vendor changes.
+Documentation Check passes: 29 concepts, zero errors, ten inherited warnings;
+generated files remain current.
+
+The Windows 5.1 discovery script initially reported SKIPPED. Native validation
+then used Ubuntu's `lua5.1` 5.1.5-9build2 package, extracted without installation
+under WSL at `/tmp/dibs-lua51-validation-20261118.0z8UHD/runtime/usr/bin/`.
+Compile all files under `src/` with `luac5.1 -p`; run the existing `tests/run.lua`
+with explicit `DIBS_TEST_FILES` (Windows discovery is unsuitable under WSL).
+This replaces the initial skipped check; it does not validate WoW runtime.
+
+T076 remains **NON TESTÉ**: in Retail, resize Player History at wide/medium/narrow
+widths, switch pages through first/last boundaries, apply/clear matching and
+invalid-date filters, inspect column and full-value tooltips, open/close details,
+follow the report shortcut, inspect report-category help, and switch away/back.
+Check FR/EN, empty state, viewport/header/footer bounds with details expanded,
+and existing combat deferral. The minimal preset and remaining routes are not
+completed by this slice.
+
+Approved consolidation (2026-11-16): the targeted UI/security/recovery slice passes
+334/334 across 31 suites under Fengari, native Lua 5.4.6 and native Lua 5.1.5;
+112 source files compile under Lua 5.1 and the addon load graph verifies 121 files.
+New checks cover truthful dashboard states, service-before-statistics order,
+localized no-correction/reply actions and retained authority boundaries. Native
+5.1 validation also caught and fixed nil formatting in historical enrollment UI.
+These are targeted results, not the full suite below. Retail N16–N18 and the
+existing combat/layout/privacy scenarios remain NON TESTÉ.
+
 Run the full Lua suite from the repository root:
 
 ```powershell
@@ -73,6 +111,57 @@ Relevant design details are in [data-model.md](data-model.md) and
    existing B08 deferral and post-combat retry behavior.
 8. Exercise Search -> Review -> Confirm/Reject -> Complete with real bounded RC history;
    confirm no RCLootCouncil history writes and no changed B09 evidence semantics.
+
+## Approved Concept D validation gates — pending implementation
+
+The approved Concept D shell and Concept C search/pinned-view ideas are documented
+in Feature 011 and the [shared B12 design rules](../../docs/developer/b12-ui-design-rules.md).
+The [Concept D](../../reports/design/uiux-nextgen/concepts/concept-d-adaptive-contextual/mockups/dashboard.html)
+and [Concept C](../../reports/design/uiux-nextgen/mockups/concept-c/dashboard.html)
+prototypes are synthetic design references only. This section records future
+acceptance checks; it is not evidence that the architecture is implemented.
+
+### Automated checks to add/run
+
+- Exercise navigation and direct route requests as Player, verified Officer, GM,
+  authorized delegate, and unknown/unavailable authority. Assert that delegate routes
+  remain within the current verified grant and unauthorized routes/results fail closed.
+- Verify global search returns bounded matches only from the active actor's existing
+  projections, including zero results from other characters/guilds or live raid-session
+  candidates/votes. Confirm that search does not cause a full-window rebuild for every
+  keystroke.
+- Verify pinned-view and display-preference choices survive refresh/reopen for the same
+  character, contain no copied authoritative records, and are re-authorized each time
+  they are opened.
+- Assert that unvisited heavy route content is not initialized until selected, and that
+  repeated invalidations remain coalesced with existing combat deferral.
+- Use the existing simulated layout widths of 1000/700/450/320 px where applicable,
+  plus the supported narrow and wide window bounds, to assert no overlap, clipped
+  primary action, inaccessible navigation, or competing scroll owner.
+- Exercise the core shell with RCLootCouncil absent, late, degraded, unsupported, and
+  available; assert normalized fallback and zero RCLootCouncil-owned writes.
+
+### Retail checks before route cutover
+
+- On the same installed candidate, run each replacement route at supported narrow and
+  wide window sizes. Observe layout, footer, navigation, list/panel behavior, tooltips,
+  route switching, and primary-action reachability. Repeat for each applicable role.
+- Confirm each existing route entry continues to work until its replacement has passed
+  both focused automated tests and its narrow/wide Retail check. A failed check blocks
+  that route's cutover; keep the prior route available.
+- Repeat shell and unrelated route checks with RCLootCouncil absent and available.
+  Verify that role access comes from current verified services, not the visible route,
+  pinned view, search result, or remembered preference.
+- In comparable representative raid conditions, record first-open/reopen UI CPU
+  timings and FPS separately, along with relevant memory observations. Follow the
+  [UI performance procedure](../028-ui-performance/quickstart.md); do not infer FPS
+  or retained-memory changes from mocks or timing counters.
+- Enter combat around route loading, search refresh, navigation, window movement, and
+  protected actions. Confirm the existing readiness and post-combat deferral paths
+  remain authoritative.
+
+No new automated or Retail evidence is claimed here. T077–T086 and the applicable
+Retail checks remain open.
 
 ## Current validation status
 

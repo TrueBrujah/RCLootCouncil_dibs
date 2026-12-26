@@ -1,5 +1,35 @@
 # DIBS UI Design System Normalization Audit
 
+## 0.9.0 continuation — 2026-11-18
+
+The inventory/counts and Batch 1 verdict below are historical, not a fresh
+repository-wide certification. Source reinspection found that Reports already
+renders 15-row slices with help on four of its five current columns; the old
+four-column/no-help description is superseded for that route.
+
+Feature 011 T073–T075 now mounts Player History directly in the shared table page:
+heading/filters/selected detail in the header, column headings outside the sole
+scroll viewport, and shared fixed footer. All five History columns have localized
+help and full cell values remain available through tooltips. Page size remains
+20; own-player filtering, read models, context menu and report service boundaries
+are preserved. Report-category help is attached to both its selector and column.
+The shared pagination helper uses FR/EN labels and measures their actual text.
+Reports retains its existing form/list composition; its full table-page migration
+is not claimed here. No theme preset was added.
+
+Validation: **177/177 across 12 suites on each of Lua 5.4.6, Fengari and Lua
+5.1.5**, 112/112 sources compile under 5.1, addon preflight verifies 121 files,
+and whitespace checks pass. New History regressions failed before implementation;
+they cover actual mock header widths/help at 1000/700/450/320 px in FR/EN,
+first/last page boundaries, filter reset/empty/error states and detail/report
+navigation. Existing dynamic-field and `@doc` IDE diagnostics remain. See the
+[quickstart](../../specs/011-midnight-ui-developer-sandbox/quickstart.md) for scope
+and native 5.1 tooling. **T076 Retail validation remains PENDING**; no visual,
+combat/taint, FPS or memory claim follows from these source tests. The two Player
+routes remain PARTIAL until their relevant remaining acceptance checks are met.
+
+## Historical inventory and Batch 1
+
 **Target release:** 0.8.0 presentation hardening
 **Phase:** Phase 1 audit closed; Batch 1 source implementation complete, Retail validation pending
 **Verdict:** READY FOR RETAIL BATCH 1 RECHECK

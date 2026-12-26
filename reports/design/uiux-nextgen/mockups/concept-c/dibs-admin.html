@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Concept C · DIBS Administration</title>
+<meta name="viewport" content="width=1280">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="stage">
+  <div class="proto">
+    <span>Concept C · prototype (HTML/CSS is for concept evaluation only — not the addon technology)</span>
+    <nav>
+      <a href="dashboard.html">Overview</a>
+      <a href="dashboard.html?palette=1&amp;q=needs">Palette</a>
+      <a class="on" href="dibs-admin.html">DIBS Administration</a>
+      <a href="guild-rules.html">Guild Rules</a>
+      <a href="states.html">States</a>
+      <a href="../index.html">All concepts</a>
+    </nav>
+  </div>
+
+  <div class="win">
+    <header class="cmdbar">
+      <div class="brand"><span class="mark">D</span>Dibs</div>
+      <label class="field">
+        <svg class="ic" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="6" cy="6" r="4.2"/><path d="M9.2 9.2L13 13"/></svg>
+        <input id="cmd" type="text" placeholder="Type a command or search…" autocomplete="off" spellcheck="false" aria-label="Command bar">
+        <kbd>Ctrl+K</kbd>
+      </label>
+      <div class="cb-right">
+        <a class="status warn" href="dashboard.html#status" title="Open the Checks view"><span class="g">!</span>Degraded</a>
+        <span class="role">Maelor · <b>Officer</b></span>
+        <button class="x" aria-label="Close window">✕</button>
+      </div>
+    </header>
+
+    <nav class="tabs" aria-label="Open views">
+      <span class="tab"><a href="dashboard.html">Overview</a></span>
+      <span class="tab on" aria-current="page"><a href="dibs-admin.html">Needs reconciliation</a><button class="tx" aria-label="Close tab">×</button></span>
+      <span class="tab"><a href="guild-rules.html">Rules: Ranks</a><button class="tx" aria-label="Close tab">×</button></span>
+      <a class="tab plus" href="dashboard.html?palette=1" data-open-palette title="Open a view">+</a>
+    </nav>
+
+    <main class="main">
+      <div class="view" id="view">
+        <div class="vh">
+          <h1>DIBS Administration</h1>
+          <span class="tag accent">Saved view · Needs reconciliation</span>
+          <span class="tag">pinned</span>
+          <span class="sub" id="viewmod" style="margin-left:auto"></span>
+        </div>
+
+        <div class="banner danger" style="margin-top:8px">
+          <span class="g danger">✕</span>
+          <span class="grow"><b>Blocking:</b> Rank Rules aren’t published, so Reconcile is unavailable. 27 players differ from what the rules expect.</span>
+          <a class="lnk" href="guild-rules.html" style="text-decoration:underline;text-underline-offset:2px">Open Rank Rules</a>
+        </div>
+
+        <div class="qbar" id="qbar">
+          <svg class="ic" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#8a91a0" stroke-width="1.5" aria-hidden="true"><circle cx="6" cy="6" r="4.2"/><path d="M9.2 9.2L13 13"/></svg>
+          <span class="chip on" data-chip="status"><i>status:</i> Needs action <button class="cx" aria-label="Remove filter status">×</button></span>
+          <span class="chip on" data-chip="rank"><i>rank:</i> Member+ <button class="cx" aria-label="Remove filter rank">×</button></span>
+          <input id="filter" type="text" placeholder="Add a filter…" autocomplete="off" spellcheck="false" aria-label="Filter players">
+          <kbd>/</kbd>
+          <span class="count" id="count"><b>27</b> of 33</span>
+        </div>
+
+        <div class="bulk" id="bulk">
+          <span class="cnt" id="bulkcnt">2 selected</span>
+          <button class="btn is-disabled" disabled>Reconcile selected</button>
+          <span class="reason"><span class="g mut">○</span>Publish Rank Rules first</span>
+          <span class="sp"></span>
+          <button class="btn" id="copy">Copy names</button>
+          <button class="btn ghost" id="clear">Clear</button>
+        </div>
+
+        <div class="tblwrap" id="tblwrap" style="position:relative;width:880px;margin-top:8px">
+          <table class="grid" id="grid">
+            <colgroup><col style="width:36px"><col style="width:216px"><col style="width:124px"><col style="width:80px"><col style="width:84px"><col style="width:84px"><col style="width:92px"><col style="width:164px"></colgroup>
+            <thead><tr>
+              <th class="c"><input type="checkbox" id="all" aria-label="Select all rows on this page"></th>
+              <th>Player</th><th>Rank</th><th class="r">Balance</th><th class="r">Expected</th><th class="r">Assigned</th><th class="r">Difference <span class="sortd">↓</span></th><th>Status</th>
+            </tr></thead>
+            <tbody>
+              <tr class="checked" data-n="Brisa-Stormrage" data-r="Veteran · rank 3" data-b="1" data-g="2" data-u="1"><td class="c"><input class="sel" type="checkbox" checked aria-label="Select Brisa-Stormrage"></td><td>Brisa-Stormrage</td><td>Veteran<span class="rk">3</span></td><td class="n r">1</td><td class="n r">2</td><td class="n r">0</td><td class="n r warn">+2</td><td class="warn"><span class="g">!</span>Needs action</td></tr>
+              <tr class="checked" data-n="Dunmar-Stormrage" data-r="Veteran · rank 3" data-b="0" data-g="2" data-u="2"><td class="c"><input class="sel" type="checkbox" checked aria-label="Select Dunmar-Stormrage"></td><td>Dunmar-Stormrage</td><td>Veteran<span class="rk">3</span></td><td class="n r">0</td><td class="n r">2</td><td class="n r">0</td><td class="n r warn">+2</td><td class="warn"><span class="g">!</span>Needs action</td></tr>
+              <tr data-n="Jorun-Stormrage" data-r="Veteran · rank 3" data-b="2" data-g="3" data-u="1"><td class="c"><input class="sel" type="checkbox" aria-label="Select Jorun-Stormrage"></td><td>Jorun-Stormrage</td><td>Veteran<span class="rk">3</span></td><td class="n r">2</td><td class="n r">2</td><td class="n r">0</td><td class="n r warn">+2</td><td class="warn"><span class="g">!</span>Needs action</td></tr>
+              <tr data-n="Lyssa-Stormrage" data-r="Veteran · rank 3" data-b="1" data-g="2" data-u="1"><td class="c"><input class="sel" type="checkbox" aria-label="Select Lyssa-Stormrage"></td><td>Lyssa-Stormrage</td><td>Veteran<span class="rk">3</span></td><td class="n r">1</td><td class="n r">2</td><td class="n r">0</td><td class="n r warn">+2</td><td class="warn"><span class="g">!</span>Needs action</td></tr>
+              <tr class="focus" data-n="Seraphine-Stormrage" data-r="Veteran · rank 3" data-b="2" data-g="3" data-u="1"><td class="c"><input class="sel" type="checkbox" aria-label="Select Seraphine-Stormrage"></td><td>Seraphine-Stormrage</td><td>Veteran<span class="rk">3</span></td><td class="n r">2</td><td class="n r">2</td><td class="n r">0</td><td class="n r warn">+2</td><td class="warn"><span class="g">!</span>Needs action</td></tr>
+              <tr data-n="Aldwyn-Stormrage" data-r="Officer · rank 2" data-b="2" data-g="3" data-u="1"><td class="c"><input class="sel" type="checkbox" aria-label="Select Aldwyn-Stormrage"></td><td>Aldwyn-Stormrage</td><td>Officer<span class="rk">2</span></td><td class="n r">2</td><td class="n r">1</td><td class="n r">0</td><td class="n r warn">+1</td><td class="warn"><span class="g">!</span>Needs action</td></tr>
+              <tr data-n="Eowyne-Stormrage" data-r="Master · rank 1" data-b="3" data-g="4" data-u="1"><td class="c"><input class="sel" type="checkbox" aria-label="Select Eowyne-Stormrage"></td><td>Eowyne-Stormrage</td><td>Master<span class="rk">1</span></td><td class="n r">3</td><td class="n r">1</td><td class="n r">0</td><td class="n r warn">+1</td><td class="warn"><span class="g">!</span>Needs action</td></tr>
+              <tr data-n="Garnet-Zul'jin" data-r="Member · rank 4" data-b="1" data-g="1" data-u="0"><td class="c"><input class="sel" type="checkbox" aria-label="Select Garnet-Zul'jin"></td><td>Garnet-Zul'jin</td><td>Member<span class="rk">4</span></td><td class="n r">1</td><td class="n r">1</td><td class="n r">0</td><td class="n r warn">+1</td><td class="warn"><span class="g">!</span>Needs action</td></tr>
+              <tr data-n="Hallowe-Stormrage" data-r="Officer · rank 2" data-b="2" data-g="2" data-u="0"><td class="c"><input class="sel" type="checkbox" aria-label="Select Hallowe-Stormrage"></td><td>Hallowe-Stormrage</td><td>Officer<span class="rk">2</span></td><td class="n r">2</td><td class="n r">1</td><td class="n r">0</td><td class="n r warn">+1</td><td class="warn"><span class="g">!</span>Needs action</td></tr>
+              <tr data-n="Kestrel-Stormrage" data-r="Member · rank 4" data-b="1" data-g="1" data-u="0"><td class="c"><input class="sel" type="checkbox" aria-label="Select Kestrel-Stormrage"></td><td>Kestrel-Stormrage</td><td>Member<span class="rk">4</span></td><td class="n r">1</td><td class="n r">1</td><td class="n r">0</td><td class="n r warn">+1</td><td class="warn"><span class="g">!</span>Needs action</td></tr>
+              <tr data-n="Maelor-Stormrage" data-r="Officer · rank 2" data-b="2" data-g="3" data-u="1"><td class="c"><input class="sel" type="checkbox" aria-label="Select Maelor-Stormrage"></td><td>Maelor-Stormrage <span class="rk">you</span></td><td>Officer<span class="rk">2</span></td><td class="n r">2</td><td class="n r">1</td><td class="n r">0</td><td class="n r warn">+1</td><td class="warn"><span class="g">!</span>Needs action</td></tr>
+              <tr data-n="Caldrith-Stormrage" data-r="Member · rank 4" data-b="1" data-g="1" data-u="0"><td class="c"><input class="sel" type="checkbox" aria-label="Select Caldrith-Stormrage"></td><td>Caldrith-Stormrage</td><td>Member<span class="rk">4</span></td><td class="n r">1</td><td class="n r">1</td><td class="n r">1</td><td class="n r t2">0</td><td class="ok"><span class="g">✓</span>Aligned</td></tr>
+              <tr data-n="Fenwick-Stormrage" data-r="Member · rank 4" data-b="1" data-g="1" data-u="0"><td class="c"><input class="sel" type="checkbox" aria-label="Select Fenwick-Stormrage"></td><td>Fenwick-Stormrage</td><td>Member<span class="rk">4</span></td><td class="n r">1</td><td class="n r">1</td><td class="n r">1</td><td class="n r t2">0</td><td class="ok"><span class="g">✓</span>Aligned</td></tr>
+              <tr data-n="Ivar-Stormrage" data-r="Initiate · rank 5" data-b="0" data-g="0" data-u="0"><td class="c"><input class="sel" type="checkbox" aria-label="Select Ivar-Stormrage"></td><td>Ivar-Stormrage</td><td>Initiate<span class="rk">5</span></td><td class="n r">0</td><td class="n r">0</td><td class="n r">0</td><td class="n r t2">0</td><td class="t2"><span class="g">○</span>Rank disabled</td></tr>
+            </tbody>
+          </table>
+
+          <div class="pv" id="pv" style="left:900px;top:60px;--ptr:76px">
+            <div class="hd"><div class="nm" id="pvn">Seraphine-Stormrage</div><div class="sub" id="pvr">Veteran · rank 3 · Season 1</div></div>
+            <div class="kv">
+              <div><div class="sub">Balance</div><div class="v" id="pvb">2</div></div>
+              <div><div class="sub">Granted</div><div class="v" id="pvg">3</div></div>
+              <div><div class="sub">Used</div><div class="v" id="pvu">1</div></div>
+            </div>
+            <div class="evs">
+              <div class="lbl" style="margin-bottom:2px">Latest events</div>
+              <div id="pvev">
+                <div class="ev"><span class="d">2026-11-02 19:05</span><span>Season grant <b class="mono ok">+1</b> · Rank allocation</span></div>
+                <div class="ev"><span class="d">2026-11-02 18:40</span><span>Pre-Dib confirmed · Radiant Vanguard Helm</span></div>
+                <div class="ev"><span class="d">2026-10-31 22:12</span><span>Dib used <b class="mono danger">−1</b> · Gloaming Edge</span></div>
+              </div>
+            </div>
+            <div class="act"><a class="btn primary sm" href="dibs-admin.html">Open player</a><a class="btn sm" href="dibs-admin.html">View history</a><kbd style="margin-left:auto">Space</kbd></div>
+          </div>
+
+          <div class="menu" id="menu" style="left:330px;top:148px" role="menu" aria-label="Row actions">
+            <div class="mh" id="menuh">Seraphine-Stormrage · actions</div>
+            <div class="mi sel" role="menuitem">View Dibs</div>
+            <div class="mi" role="menuitem">View Pre-Dibs</div>
+            <div class="mi" role="menuitem">View History</div>
+            <div class="mi" role="menuitem">Copy Name-Realm</div>
+            <hr>
+            <div class="mi" role="menuitem">Grant Dib… <span class="tag warn k">requires reason</span></div>
+          </div>
+        </div>
+
+        <div class="pager" style="width:880px">
+          <span class="num">Rows 1–14 of 27</span>
+          <button class="btn sm" aria-label="Previous page" disabled>‹</button><span class="num">1 / 2</span><button class="btn sm" aria-label="Next page">›</button>
+          <span class="sp"></span>
+          <span class="legend"><span class="warn"><span class="g">!</span>Needs action</span><span class="ok"><span class="g">✓</span>Aligned</span><span class="t2"><span class="g">○</span>Rank disabled</span></span>
+        </div>
+        <div class="sub" style="width:880px">Select: checkbox or <kbd>x</kbd> · range: Shift+click · right-click or <kbd>.</kbd> opens actions · preview and actions are shown together here for evaluation.</div>
+        <details class="tech" style="position:absolute;left:20px;right:20px;bottom:10px">
+          <summary>Technical details</summary>
+          <div class="raw">Reconcile unavailable: RECONCILIATION_UNAVAILABLE · Rank Rules not published to SEASON_CATALOG · Rules are a local draft</div>
+        </details>
+      </div>
+    </main>
+
+    <footer class="foot">
+      <div class="keys">
+        <span><kbd>↑↓</kbd>move</span><span><kbd>Enter</kbd>open</span><span><kbd>Space</kbd>preview</span><span><kbd>.</kbd>actions</span><span><kbd>/</kbd>filter</span><span><kbd>Esc</kbd>back</span>
+      </div>
+      <div class="foot-r"><span class="reason"><span class="g mut">○</span>Publish Rank Rules first</span><button class="btn primary" disabled>Reconcile selected</button></div>
+    </footer>
+  </div>
+</div>
+<script src="palette.js"></script>
+<script>
+(function () {
+  var rows = Array.prototype.slice.call(document.querySelectorAll('#grid tbody tr'));
+  var wrap = document.getElementById('tblwrap'), pv = document.getElementById('pv'), menu = document.getElementById('menu');
+  var bulk = document.getElementById('bulk'), filter = document.getElementById('filter');
+  var cur = rows.indexOf(document.querySelector('#grid tr.focus'));
+  var EV = '<div class="ev"><span class="d">2026-11-02 19:05</span><span>Season grant <b class="mono ok">+1</b> · Rank allocation</span></div><div class="ev"><span class="d">2026-11-02 18:40</span><span>Pre-Dib confirmed · Radiant Vanguard Helm</span></div><div class="ev"><span class="d">2026-10-31 22:12</span><span>Dib used <b class="mono danger">−1</b> · Gloaming Edge</span></div>';
+  var NOEV = '<div class="ev"><span class="t2"><span class="g mut">○</span>Event sample exists for Seraphine only in this prototype.</span></div>';
+
+  function counts() {
+    var n = rows.filter(function (r) { return r.querySelector('.sel').checked; }).length;
+    rows.forEach(function (r) { r.classList.toggle('checked', r.querySelector('.sel').checked); });
+    var all = document.getElementById('all');
+    all.checked = n === rows.length; all.indeterminate = n > 0 && n < rows.length;
+    bulk.classList.toggle('idle', n === 0);
+    var c = document.getElementById('bulkcnt');
+    c.textContent = n ? n + ' selected' : 'No rows selected — tick the checkbox or press x';
+    bulk.querySelector('#copy').hidden = bulk.querySelector('#clear').hidden = n === 0;
+    bulk.querySelectorAll('.btn.is-disabled, .reason').forEach(function (e) { e.style.display = n ? '' : 'none'; });
+  }
+  function place() {
+    var r = rows[cur], top = r.offsetTop, h = r.offsetHeight;
+    var pt = Math.max(0, Math.min(top - 64, 130));
+    pv.style.top = pt + 'px'; pv.style.setProperty('--ptr', (top + h / 2 - pt) + 'px');
+    menu.style.top = (top + h + 2) + 'px';
+    var d = r.dataset;
+    document.getElementById('pvn').textContent = d.n;
+    document.getElementById('pvr').textContent = d.r + ' · Season 1';
+    document.getElementById('pvb').textContent = d.b; document.getElementById('pvg').textContent = d.g; document.getElementById('pvu').textContent = d.u;
+    document.getElementById('pvev').innerHTML = d.n === 'Seraphine-Stormrage' ? EV : NOEV;
+    document.getElementById('menuh').textContent = d.n + ' · actions';
+  }
+  function focus(i) {
+    if (i < 0 || i >= rows.length) return;
+    rows[cur].classList.remove('focus'); cur = i; rows[cur].classList.add('focus'); place();
+  }
+  rows.forEach(function (r, i) {
+    r.addEventListener('click', function (e) { if (e.target.type !== 'checkbox') focus(i); });
+    r.addEventListener('contextmenu', function (e) { e.preventDefault(); focus(i); menu.hidden = false; });
+    r.querySelector('.sel').addEventListener('change', counts);
+  });
+  document.getElementById('all').addEventListener('change', function () {
+    var v = this.checked; rows.forEach(function (r) { r.querySelector('.sel').checked = v; }); counts();
+  });
+  document.getElementById('clear').addEventListener('click', function () {
+    rows.forEach(function (r) { r.querySelector('.sel').checked = false; }); counts();
+  });
+  document.getElementById('copy').addEventListener('click', function () {
+    var t = rows.filter(function (r) { return r.querySelector('.sel').checked; }).map(function (r) { return r.dataset.n; }).join('\n');
+    if (navigator.clipboard) navigator.clipboard.writeText(t).catch(function () {});
+    this.textContent = '✓ Copied';
+    var b = this; setTimeout(function () { b.textContent = 'Copy names'; }, 1200);
+  });
+  var CH = { status: 27, rank: 27 }, BASE = 27;
+  document.querySelectorAll('.chip .cx').forEach(function (x) {
+    x.addEventListener('click', function () {
+      this.parentNode.remove();
+      var left = document.querySelectorAll('#qbar .chip').length;
+      document.getElementById('count').innerHTML = '<b>' + (left ? 27 : 33) + '</b> of 33';
+      document.getElementById('viewmod').innerHTML = '<span class="mod" style="display:inline-flex"><span class="g">●</span>modified — not saved to the view</span>';
+    });
+  });
+  menu.querySelectorAll('.mi').forEach(function (m) {
+    m.addEventListener('click', function () { if (/Grant/.test(m.textContent)) m.querySelector('.tag').textContent = 'opens confirmation'; menu.hidden = false; });
+  });
+  document.addEventListener('keydown', function (e) {
+    var typing = /INPUT|TEXTAREA/.test(document.activeElement.tagName) && document.activeElement.type !== 'checkbox';
+    if (e.ctrlKey || e.metaKey) return;
+    if (typing) { if (e.key === 'Escape') document.activeElement.blur(); return; }
+    if (e.key === 'ArrowDown') { e.preventDefault(); focus(cur + 1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); focus(cur - 1); }
+    else if (e.key === ' ') { e.preventDefault(); pv.hidden = !pv.hidden; }
+    else if (e.key === '.') { e.preventDefault(); menu.hidden = !menu.hidden; }
+    else if (e.key === 'x') { var c = rows[cur].querySelector('.sel'); c.checked = !c.checked; counts(); }
+    else if (e.key === '/') { e.preventDefault(); filter.focus(); }
+    else if (e.key === 'Escape') { menu.hidden = true; pv.hidden = true; }
+  });
+  counts(); place();
+})();
+</script>
+</body>
+</html>

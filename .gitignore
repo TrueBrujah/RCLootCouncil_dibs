@@ -31,3 +31,8 @@ SavedVariables/
 .env
 .env.*
 !.env.example
+
+# AI telemetry and local artifacts (never commit secrets/logs)
+*.log
+luac.out
+ai-telemetry.jsonl

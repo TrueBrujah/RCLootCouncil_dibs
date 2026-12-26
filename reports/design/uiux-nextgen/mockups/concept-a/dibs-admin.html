@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Concept A · DIBS Administration — Dibs · Officer</title>
+<meta name="viewport" content="width=1280">
+<link rel="stylesheet" href="style.css">
+<style>
+  .page { gap: 10px; }
+  .tabrow { display: flex; align-items: flex-end; justify-content: space-between; }
+  .tabrow .tabs { border-bottom: 0; }
+  .tabrow { border-bottom: 1px solid var(--border); }
+  .tabrow .meta { padding-bottom: 8px; }
+  .toolbar { display: flex; align-items: center; gap: 8px; }
+  .toolbar .spacer { flex: 1; }
+  .toolbar .field.s { width: 180px; }
+  .toolbar .field.s input { width: 100%; }
+  .toolbar .field.r { width: 130px; }
+  .toolbar .field.t { width: 156px; }
+  .toolbar .field select { width: 100%; }
+  .toolbar .field .caret { pointer-events: none; position: absolute; right: 8px; }
+  .toolbar .field { position: relative; }
+  .frame { flex: 1; min-height: 0; overflow: auto; border-bottom: 1px solid var(--border); }
+  .tbl .pname { color: var(--text); }
+  .tbl td.bal { font-weight: 600; }
+  .tbl td:nth-child(5), .tbl td:nth-child(4) { color: var(--text); }
+  .tbl tr.empty td { height: 56px; text-align: center; color: var(--text2); }
+  .pager { display: flex; align-items: center; justify-content: space-between; height: 28px; color: var(--text2); font-size: 12px; }
+  .pager .grp { display: flex; align-items: center; gap: 10px; }
+  .pager b { color: var(--text); font-weight: 600; }
+  .dock { flex: none; height: 108px; background: var(--surface); border: 1px solid var(--border); border-left: 2px solid var(--brass); display: grid; grid-template-columns: 1fr 292px; }
+  .dock .ev { padding: 8px 12px; min-width: 0; }
+  .dock .hd { display: flex; align-items: baseline; gap: 10px; height: 20px; }
+  .dock .hd b { font-weight: 600; font-size: var(--fs-body); }
+  .dock .hd .meta { white-space: nowrap; }
+  .dock ul { list-style: none; margin: 4px 0 0; padding: 0; }
+  .dock li { display: grid; grid-template-columns: 84px 148px 1fr; height: 20px; line-height: 20px; border-top: 1px solid var(--border); font-size: 12.5px; }
+  .dock li .t, .dock li .d { color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dock .act { padding: 8px 12px; border-left: 1px solid var(--border); display: flex; flex-direction: column; gap: 6px; }
+  .dock .act .row { display: flex; gap: 6px; }
+  .dock .act .row .btn { flex: 1; padding: 0 8px; height: 26px; }
+  .dock .act p { font-size: var(--fs-small); color: var(--text2); line-height: 1.35; }
+  .dock .noev { color: var(--text2); padding-top: 6px; }
+  tr.inl > td { height: auto; padding: 0; background: var(--surface); border-left: 2px solid var(--brass); white-space: normal; }
+  tr.inl .dock { border: 0; border-top: 1px solid var(--border); height: 108px; }
+  .win.inline-mode #dock { display: none; }
+  .variant { background: transparent; border: 0; color: var(--text2); text-decoration: underline; text-decoration-color: var(--text3); text-underline-offset: 3px; cursor: pointer; font-size: var(--fs-small); padding: 0; }
+  .variant:hover { color: var(--text); }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="proto-strip">
+    <span>Concept A · prototype (HTML/CSS is for concept evaluation only — not the addon technology)</span>
+    <nav aria-label="Prototype pages">
+      <a href="dashboard.html">Dashboard</a>
+      <a href="dibs-admin.html" aria-current="page">DIBS Admin</a>
+      <a href="guild-rules.html">Guild Rules</a>
+      <a href="states.html">States</a>
+      <a href="../index.html">All concepts ↗</a>
+    </nav>
+  </div>
+
+  <div class="win" id="win" role="application" aria-label="Dibs Officer window">
+    <header class="hdr">
+      <h1>Dibs · Officer</h1><span class="sep"></span>
+      <button class="ctx" type="button"><span class="k">Season</span> Season 1 <span class="caret">▾</span></button>
+      <button class="ctx" type="button"><span class="k">Ledger</span> Primary (Active) <span class="caret">▾</span></button>
+      <span class="spacer"></span>
+      <label class="search"><input id="hq" type="search" placeholder="Search this page" autocomplete="off" aria-label="Search this page"><span class="kbd">Ctrl+F</span></label>
+      <span class="gchip" title="Overall status: 1 blocking item and 1 warning need attention (see Overview)."><i class="g">!</i>Degraded</span>
+      <button class="close" type="button" aria-label="Close">✕</button>
+    </header>
+
+    <div class="main">
+      <nav class="rail" aria-label="Destinations">
+        <a class="nav" href="dashboard.html">Overview</a>
+        <a class="nav" href="dibs-admin.html" aria-current="page">Dibs <span class="cnt" title="27 players need reconciliation">27</span></a>
+        <a class="nav" href="#" title="Not part of this prototype">Requests <span class="cnt">3</span></a>
+        <a class="nav" href="guild-rules.html">Rules <span class="cnt warn" title="Needs attention">!</span></a>
+        <a class="nav" href="#" title="Not part of this prototype">System <span class="cnt warn" title="Needs attention">!</span></a>
+        <div class="hint">Ctrl+F · Search</div>
+      </nav>
+
+      <div class="content">
+        <div class="page">
+          <div class="tabrow">
+            <div class="tabs" role="tablist" aria-label="Dibs sections">
+              <button role="tab" aria-selected="true">Roster</button>
+              <button role="tab" aria-selected="false" data-na>Automatic</button>
+              <button role="tab" aria-selected="false" data-na>History</button>
+              <button role="tab" aria-selected="false" data-na>Statistics</button>
+            </div>
+            <span class="meta">Season 1 · 33 active players</span>
+          </div>
+
+          <div class="toolbar" role="toolbar" aria-label="Roster filters">
+            <label class="field s"><input id="q" type="search" placeholder="Search players…" autocomplete="off" aria-label="Search players"></label>
+            <label class="field r"><select id="frank" aria-label="Rank filter"><option value="">Rank: All</option><option>Officer</option><option>Master</option><option>Veteran</option><option>Member</option><option>Initiate</option></select><span class="caret">▾</span></label>
+            <label class="field t"><select id="fstat" aria-label="Status filter"><option value="">Status: All</option><option value="needs">Needs action</option><option value="aligned">Aligned</option><option value="disabled">Rank disabled</option></select><span class="caret">▾</span></label>
+            <span class="spacer"></span>
+            <div class="seg" role="group" aria-label="Row density"><button type="button" id="dComf" aria-pressed="true">Comfortable</button><button type="button" id="dComp" aria-pressed="false">Compact</button></div>
+            <span class="reason" id="why-rec"><i class="g">○</i>Rank Rules are not published</span>
+            <button class="btn primary" type="button" disabled aria-describedby="why-rec" title="Reconcile all is unavailable until the Guild Master publishes the Rank Rules to the season catalog.">○ Reconcile all (27)</button>
+          </div>
+
+          <div class="frame" id="frame">
+            <table class="tbl" id="roster" role="grid" aria-label="Roster">
+              <colgroup><col style="width:280px"><col style="width:170px"><col style="width:100px"><col style="width:100px"><col style="width:100px"><col></colgroup>
+              <thead><tr><th>Player</th><th>Rank</th><th class="num">Balance</th><th class="num">Granted</th><th class="num">Used</th><th>Status</th></tr></thead>
+              <tbody id="tb">
+                <tr class="row" tabindex="0" data-p="Aldwyn" data-rank="Officer" data-st="needs" data-bal="2" data-gr="3" data-us="1"><td><span class="pname">Aldwyn</span><span class="realm">-Stormrage</span></td><td>Officer <span class="realm">2</span></td><td class="num bal">2</td><td class="num">3</td><td class="num">1</td><td><span class="st st-warn"><i class="g">!</i>Needs action</span></td></tr>
+                <tr class="row" tabindex="0" data-p="Brisa" data-rank="Veteran" data-st="needs" data-bal="1" data-gr="2" data-us="1"><td><span class="pname">Brisa</span><span class="realm">-Stormrage</span></td><td>Veteran <span class="realm">3</span></td><td class="num bal">1</td><td class="num">2</td><td class="num">1</td><td><span class="st st-warn"><i class="g">!</i>Needs action</span></td></tr>
+                <tr class="row" tabindex="0" data-p="Caldrith" data-rank="Member" data-st="aligned" data-bal="1" data-gr="1" data-us="0"><td><span class="pname">Caldrith</span><span class="realm">-Stormrage</span></td><td>Member <span class="realm">4</span></td><td class="num bal">1</td><td class="num">1</td><td class="num">0</td><td><span class="st st-ok"><i class="g">✓</i>Aligned</span></td></tr>
+                <tr class="row" tabindex="0" data-p="Dunmar" data-rank="Veteran" data-st="needs" data-bal="0" data-gr="2" data-us="2"><td><span class="pname">Dunmar</span><span class="realm">-Stormrage</span></td><td>Veteran <span class="realm">3</span></td><td class="num bal">0</td><td class="num">2</td><td class="num">2</td><td><span class="st st-warn"><i class="g">!</i>Needs action</span></td></tr>
+                <tr class="row" tabindex="0" data-p="Eowyne" data-rank="Master" data-st="needs" data-bal="3" data-gr="4" data-us="1"><td><span class="pname">Eowyne</span><span class="realm">-Stormrage</span></td><td>Master <span class="realm">1</span></td><td class="num bal">3</td><td class="num">4</td><td class="num">1</td><td><span class="st st-warn"><i class="g">!</i>Needs action</span></td></tr>
+                <tr class="row" tabindex="0" data-p="Fenwick" data-rank="Member" data-st="aligned" data-bal="1" data-gr="1" data-us="0"><td><span class="pname">Fenwick</span><span class="realm">-Stormrage</span></td><td>Member <span class="realm">4</span></td><td class="num bal">1</td><td class="num">1</td><td class="num">0</td><td><span class="st st-ok"><i class="g">✓</i>Aligned</span></td></tr>
+                <tr class="row" tabindex="0" data-p="Garnet" data-realm="Zul'jin" data-rank="Member" data-st="needs" data-bal="1" data-gr="1" data-us="0"><td><span class="pname">Garnet</span><span class="realm">-Zul’jin</span></td><td>Member <span class="realm">4</span></td><td class="num bal">1</td><td class="num">1</td><td class="num">0</td><td><span class="st st-warn"><i class="g">!</i>Needs action</span></td></tr>
+                <tr class="row" tabindex="0" data-p="Hallowe" data-rank="Officer" data-st="needs" data-bal="2" data-gr="2" data-us="0"><td><span class="pname">Hallowe</span><span class="realm">-Stormrage</span></td><td>Officer <span class="realm">2</span></td><td class="num bal">2</td><td class="num">2</td><td class="num">0</td><td><span class="st st-warn"><i class="g">!</i>Needs action</span></td></tr>
+                <tr class="row" tabindex="0" data-p="Ivar" data-rank="Initiate" data-st="disabled" data-bal="0" data-gr="0" data-us="0"><td><span class="pname">Ivar</span><span class="realm">-Stormrage</span></td><td>Initiate <span class="realm">5</span></td><td class="num bal">0</td><td class="num">0</td><td class="num">0</td><td><span class="st st-na"><i class="g">○</i>Rank disabled</span></td></tr>
+                <tr class="row" tabindex="0" data-p="Jorun" data-rank="Veteran" data-st="needs" data-bal="2" data-gr="3" data-us="1"><td><span class="pname">Jorun</span><span class="realm">-Stormrage</span></td><td>Veteran <span class="realm">3</span></td><td class="num bal">2</td><td class="num">3</td><td class="num">1</td><td><span class="st st-warn"><i class="g">!</i>Needs action</span></td></tr>
+                <tr class="row" tabindex="0" data-p="Kestrel" data-rank="Member" data-st="needs" data-bal="1" data-gr="1" data-us="0"><td><span class="pname">Kestrel</span><span class="realm">-Stormrage</span></td><td>Member <span class="realm">4</span></td><td class="num bal">1</td><td class="num">1</td><td class="num">0</td><td><span class="st st-warn"><i class="g">!</i>Needs action</span></td></tr>
+                <tr class="row" tabindex="0" data-p="Lyssa" data-rank="Veteran" data-st="needs" data-bal="1" data-gr="2" data-us="1"><td><span class="pname">Lyssa</span><span class="realm">-Stormrage</span></td><td>Veteran <span class="realm">3</span></td><td class="num bal">1</td><td class="num">2</td><td class="num">1</td><td><span class="st st-warn"><i class="g">!</i>Needs action</span></td></tr>
+                <tr class="row" tabindex="0" data-p="Maelor" data-rank="Officer" data-st="needs" data-bal="2" data-gr="3" data-us="1"><td><span class="pname">Maelor</span><span class="realm">-Stormrage</span></td><td>Officer <span class="realm">2</span></td><td class="num bal">2</td><td class="num">3</td><td class="num">1</td><td><span class="st st-warn"><i class="g">!</i>Needs action</span></td></tr>
+                <tr class="row is-selected" id="sera" tabindex="0" aria-selected="true" data-p="Seraphine" data-rank="Veteran" data-st="needs" data-bal="2" data-gr="3" data-us="1"><td><span class="pname">Seraphine</span><span class="realm">-Stormrage</span></td><td>Veteran <span class="realm">3</span></td><td class="num bal">2</td><td class="num">3</td><td class="num">1</td><td><span class="st st-warn"><i class="g">!</i>Needs action</span></td></tr>
+                <tr class="empty" id="empty" hidden><td colspan="6"><span class="st st-na"><i class="g">—</i>No players match these filters</span> &nbsp; <button class="btn sm" type="button" id="clear">Clear filters</button></td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="pager">
+            <div class="grp"><span>Right-click a row, or press <span class="kbd">Shift</span>+<span class="kbd">F10</span>, for the row menu</span><button class="btn sm" type="button" id="showmenu">Preview row menu</button></div>
+            <div class="grp"><span><b id="range">1–14</b> of 33</span><span>Rows per page <b>20</b> ▾</span><button class="btn sm" type="button" disabled>○ ‹ Prev</button><button class="btn sm" type="button">Next ›</button></div>
+          </div>
+
+          <section class="dock" id="dock" aria-label="Selected player detail">
+            <div id="dockbody" style="display:contents">
+              <div class="ev">
+                <div class="hd"><b id="dname">Seraphine-Stormrage</b><span class="meta" id="dmeta">Veteran · Balance 2 · Granted 3 · Used 1</span></div>
+                <ul id="dev">
+                  <li><span class="t">11-02 19:05</span><span>Season grant +1</span><span class="d">Rank allocation</span></li>
+                  <li><span class="t">11-02 18:40</span><span>Pre-Dib confirmed</span><span class="d">Radiant Vanguard Helm (Heroic) · reserved</span></li>
+                  <li><span class="t">10-31 22:12</span><span>Dib used −1</span><span class="d">Gloaming Edge (Heroic) · RC-0412</span></li>
+                </ul>
+              </div>
+              <div class="act">
+                <div class="row"><button class="btn" type="button">Grant…</button><button class="btn" type="button">Use…</button><button class="btn" type="button">View history</button></div>
+                <p>Grant and Use start a guided flow: authorization → reason → confirmation. Nothing is applied from a row.</p>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <footer class="ftr">
+          <div class="status"><span>Ledger <b>Primary</b></span><span class="dot">·</span><span>v0.8.10</span><span class="dot">·</span><span>Sync ready</span><span class="dot">·</span><span>Officer (Maelor)</span><span class="dot" id="fdot" hidden>·</span><b id="fmsg" aria-live="polite"></b></div>
+          <button class="btn" type="button">Run readiness check</button>
+        </footer>
+      </div>
+    </div>
+
+    <div class="menu" id="menu" role="menu" hidden>
+      <div class="mi" style="cursor:default;height:24px;color:var(--text2);font-size:11.5px" id="mhead" role="presentation">Seraphine-Stormrage</div>
+      <hr>
+      <div class="mi" role="menuitem" tabindex="0" data-a="View Dibs">View Dibs</div>
+      <div class="mi" role="menuitem" tabindex="0" data-a="View Pre-Dibs">View Pre-Dibs</div>
+      <div class="mi" role="menuitem" tabindex="0" data-a="View History">View History</div>
+      <hr>
+      <div class="mi" role="menuitem" tabindex="0" data-a="Copy Name-Realm">Copy Name-Realm <span class="k">Ctrl+C</span></div>
+    </div>
+  </div>
+
+  <div class="proto-note"><span><b>Variant note (b12):</b> detail is docked <i>under</i> the table so row geometry stays stable. The concept’s inline-expand is a variant →&nbsp;<button class="variant" type="button" id="variant">switch to inline expand</button>. Fixture shows 14 of 33 players.</span></div>
+</div>
+
+<script>
+(function () {
+  var win = document.getElementById('win'), tb = document.getElementById('tb'),
+      rows = [].slice.call(tb.querySelectorAll('tr.row')), menu = document.getElementById('menu'),
+      fmsg = document.getElementById('fmsg'), fdot = document.getElementById('fdot'), selected = document.getElementById('sera'),
+      seraphine = document.getElementById('dev').innerHTML, fTimer;
+  var body = document.getElementById('dockbody'), dock = document.getElementById('dock'), inl = null;
+
+  function say(t) {
+    fmsg.textContent = t; fdot.hidden = !t; clearTimeout(fTimer);
+    if (t) fTimer = setTimeout(function () { say(''); }, 3200);
+  }
+  function full(r) { return r.dataset.p + '-' + (r.dataset.realm || 'Stormrage'); }
+
+  function select(r) {
+    if (selected) { selected.classList.remove('is-selected'); selected.setAttribute('aria-selected', 'false'); }
+    selected = r; r.classList.add('is-selected'); r.setAttribute('aria-selected', 'true');
+    document.getElementById('dname').textContent = full(r);
+    document.getElementById('dmeta').textContent = r.dataset.rank + ' · Balance ' + r.dataset.bal + ' · Granted ' + r.dataset.gr + ' · Used ' + r.dataset.us;
+    document.getElementById('dev').innerHTML = r.dataset.p === 'Seraphine' ? seraphine :
+      '<li style="grid-template-columns:1fr"><span class="noev"><span class="st st-load"><i class="g">◌</i>Latest ledger events</span> — the synthetic fixture only includes events for Seraphine.</span></li>';
+    if (inl) placeInline();
+  }
+  function placeInline() {
+    if (inl) { inl.remove(); inl = null; }
+    if (!win.classList.contains('inline-mode') || !selected) return;
+    inl = document.createElement('tr'); inl.className = 'inl';
+    var td = document.createElement('td'); td.colSpan = 6;
+    var d = document.createElement('div'); d.className = 'dock'; d.appendChild(body); td.appendChild(d); inl.appendChild(td);
+    selected.after(inl); inl.scrollIntoView({ block: 'nearest' });
+  }
+  var variantBtn = document.getElementById('variant');
+  variantBtn.addEventListener('click', function () {
+    var on = win.classList.toggle('inline-mode');
+    variantBtn.textContent = on ? 'switch back to docked detail (recommended)' : 'switch to inline expand';
+    if (on) { placeInline(); } else { if (inl) { dock.appendChild(body); inl.remove(); inl = null; } }
+  });
+
+  tb.addEventListener('click', function (e) { var r = e.target.closest('tr.row'); if (r) { select(r); hideMenu(); } });
+  tb.addEventListener('keydown', function (e) {
+    var r = e.target.closest('tr.row'); if (!r) return;
+    var vis = rows.filter(function (x) { return !x.hidden; }), i = vis.indexOf(r);
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(r); }
+    else if (e.key === 'ArrowDown' && vis[i + 1]) { e.preventDefault(); vis[i + 1].focus(); select(vis[i + 1]); }
+    else if (e.key === 'ArrowUp' && vis[i - 1]) { e.preventDefault(); vis[i - 1].focus(); select(vis[i - 1]); }
+    else if ((e.key === 'F10' && e.shiftKey) || e.key === 'ContextMenu') { e.preventDefault(); var b = r.getBoundingClientRect(); openMenu(r, b.left + 140, b.bottom - 6); }
+  });
+
+  function openMenu(r, x, y) {
+    select(r);
+    var wr = win.getBoundingClientRect(); menu.hidden = false;
+    document.getElementById('mhead').textContent = full(r);
+    var left = Math.min(x - wr.left, wr.width - menu.offsetWidth - 8), top = Math.min(y - wr.top, wr.height - menu.offsetHeight - 8);
+    menu.style.left = left + 'px'; menu.style.top = top + 'px';
+    menu.querySelector('[data-a]').focus();
+  }
+  function hideMenu() { menu.hidden = true; }
+  tb.addEventListener('contextmenu', function (e) { var r = e.target.closest('tr.row'); if (r) { e.preventDefault(); openMenu(r, e.clientX, e.clientY); } });
+  document.getElementById('showmenu').addEventListener('click', function (e) {
+    e.stopPropagation(); var b = selected.getBoundingClientRect(); openMenu(selected, b.left + 140, b.bottom - 4);
+  });
+  menu.addEventListener('click', function (e) {
+    var m = e.target.closest('[data-a]'); if (!m) return; hideMenu();
+    say(m.dataset.a === 'Copy Name-Realm' ? '✓ Copied ' + full(selected) : m.dataset.a + ' · ' + full(selected) + ' (not part of this prototype)');
+  });
+  menu.addEventListener('keydown', function (e) {
+    var items = [].slice.call(menu.querySelectorAll('[data-a]')), i = items.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown') { e.preventDefault(); items[(i + 1) % items.length].focus(); }
+    if (e.key === 'ArrowUp') { e.preventDefault(); items[(i + items.length - 1) % items.length].focus(); }
+    if (e.key === 'Enter') { e.preventDefault(); document.activeElement.click(); }
+  });
+  document.addEventListener('click', function (e) { if (!menu.contains(e.target)) hideMenu(); });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') { hideMenu(); }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); document.getElementById('q').focus(); }
+  });
+
+  // filters (toolbar search mirrors the header search)
+  var q = document.getElementById('q'), hq = document.getElementById('hq'), fr = document.getElementById('frank'), fs = document.getElementById('fstat');
+  function apply() {
+    var v = q.value.trim().toLowerCase(), n = 0;
+    rows.forEach(function (r) {
+      var ok = (!v || (r.dataset.p + ' ' + r.dataset.rank).toLowerCase().indexOf(v) > -1) &&
+               (!fr.value || r.dataset.rank === fr.value) && (!fs.value || r.dataset.st === fs.value);
+      r.hidden = !ok; if (ok) n++;
+    });
+    if (inl && selected.hidden) { dock.appendChild(body); inl.remove(); inl = null; win.classList.remove('inline-mode'); }
+    document.getElementById('empty').hidden = n > 0;
+    document.getElementById('range').textContent = n ? '1–' + n : '0';
+  }
+  q.addEventListener('input', function () { hq.value = q.value; apply(); });
+  hq.addEventListener('input', function () { q.value = hq.value; apply(); });
+  fr.addEventListener('change', apply); fs.addEventListener('change', apply);
+  document.getElementById('clear').addEventListener('click', function () { q.value = hq.value = fr.value = fs.value = ''; apply(); });
+
+  // density
+  var dc = document.getElementById('dComf'), dk = document.getElementById('dComp');
+  function density(compact) { win.classList.toggle('compact', compact); dc.setAttribute('aria-pressed', !compact); dk.setAttribute('aria-pressed', compact); }
+  dc.addEventListener('click', function () { density(false); }); dk.addEventListener('click', function () { density(true); });
+
+  document.querySelectorAll('[data-na]').forEach(function (t) { t.addEventListener('click', function () { say(t.textContent + ' tab is not part of this prototype'); }); });
+  if (location.hash === '#menu') { document.getElementById('showmenu').click(); }
+  if (location.hash === '#inline') { variantBtn.click(); }
+})();
+</script>
+</body>
+</html>

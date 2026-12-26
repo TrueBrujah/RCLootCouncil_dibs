@@ -1,0 +1,172 @@
+<div id="dibs-nav-preview">
+  <style>
+    #dibs-nav-preview { font-family: Arial, sans-serif; }
+    #dibs-nav-preview .dn-controls { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-bottom:16px; }
+    #dibs-nav-preview .dn-controls label { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+    #dibs-nav-preview .dn-window { --dn-bg:#091321; --dn-panel:#131e2b; --dn-border:#384b60; --dn-text:#f0f5fa; --dn-muted:#afbac7; --dn-accent:#d6b867; color:var(--dn-text); background:var(--dn-bg); border:1px solid var(--dn-border); border-radius:6px; font-size:14px; line-height:1.5; overflow:hidden; }
+    #dibs-nav-preview .dn-window * { box-sizing:border-box; }
+    #dibs-nav-preview .dn-top { padding:18px 22px; border-bottom:1px solid var(--dn-border); display:flex; gap:12px; align-items:baseline; justify-content:space-between; flex-wrap:wrap; }
+    #dibs-nav-preview .dn-brand { font-size:19px; font-weight:500; color:var(--dn-accent); }
+    #dibs-nav-preview .dn-muted { color:var(--dn-muted); }
+    #dibs-nav-preview .dn-small { font-size:12px; }
+    #dibs-nav-preview .dn-layout { display:grid; grid-template-columns:184px minmax(0,1fr); min-height:420px; }
+    #dibs-nav-preview .dn-nav { padding:18px 10px; border-right:1px solid var(--dn-border); background:var(--dn-panel); }
+    #dibs-nav-preview .dn-nav button { display:block; width:100%; padding:10px 12px; margin-bottom:5px; color:var(--dn-text); text-align:left; background:transparent; border:1px solid transparent; border-radius:3px; font:inherit; }
+    #dibs-nav-preview .dn-nav button[aria-pressed="true"] { background:#233346; border-color:#637a92; color:var(--dn-accent); }
+    #dibs-nav-preview .dn-nav button:hover { background:#233346; }
+    #dibs-nav-preview .dn-main { min-width:0; padding:22px; }
+    #dibs-nav-preview h2 { margin:0 0 5px; font-size:20px; font-weight:500; }
+    #dibs-nav-preview h3 { margin:22px 0 9px; font-size:15px; font-weight:500; }
+    #dibs-nav-preview p { margin:0; }
+    #dibs-nav-preview .dn-toolbar { display:flex; gap:10px; flex-wrap:wrap; margin:18px 0; align-items:end; }
+    #dibs-nav-preview .dn-toolbar label { flex:1 1 170px; }
+    #dibs-nav-preview .dn-toolbar input { width:100%; margin-top:4px; }
+    #dibs-nav-preview .dn-window input, #dibs-nav-preview .dn-window select, #dibs-nav-preview .dn-window textarea { background:#0d1927; color:var(--dn-text); border:1px solid #637a92; border-radius:3px; padding:8px 10px; font:inherit; max-width:100%; }
+    #dibs-nav-preview .dn-window button.dn-action { padding:8px 12px; color:var(--dn-text); background:#26384a; border:1px solid #637a92; border-radius:3px; font:inherit; }
+    #dibs-nav-preview .dn-window button.dn-action:disabled { opacity:.45; }
+    #dibs-nav-preview .dn-table { width:100%; border-collapse:collapse; table-layout:fixed; margin:16px 0 0; }
+    #dibs-nav-preview .dn-table th { color:var(--dn-muted); font-weight:400; text-align:left; background:var(--dn-panel); }
+    #dibs-nav-preview .dn-table td, #dibs-nav-preview .dn-table th { padding:10px 8px; border-bottom:1px solid var(--dn-border); vertical-align:top; overflow-wrap:anywhere; }
+    #dibs-nav-preview .dn-table th:first-child { width:15%; }
+    #dibs-nav-preview .dn-table th:nth-child(2) { width:27%; }
+    #dibs-nav-preview .dn-item { color:var(--dn-text); background:none; padding:0; border:0; text-decoration:underline; text-underline-offset:3px; font:inherit; text-align:left; }
+    #dibs-nav-preview .dn-positive { color:#9ad7ad; }
+    #dibs-nav-preview .dn-negative { color:#f1b3aa; }
+    #dibs-nav-preview .dn-pager { display:flex; gap:12px; align-items:center; justify-content:center; flex-wrap:wrap; padding-top:18px; }
+    #dibs-nav-preview .dn-footer { padding:12px 22px; border-top:1px solid var(--dn-border); color:var(--dn-muted); display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+    #dibs-nav-preview .dn-status { color:var(--dn-accent); }
+    #dibs-nav-preview .dn-empty { padding:32px 0; }
+    #dibs-nav-preview .dn-detail { background:var(--dn-panel); padding:14px; margin-top:16px; border-left:2px solid var(--dn-accent); }
+    #dibs-nav-preview .dn-detail h3 { margin:0 0 6px; }
+    #dibs-nav-preview .dn-detail .dn-toolbar { margin-bottom:0; }
+    #dibs-nav-preview .dn-metrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); text-align:center; border-bottom:1px solid var(--dn-border); margin:24px 0; padding-bottom:16px; gap:12px; }
+    #dibs-nav-preview .dn-value { display:block; font-size:24px; color:var(--dn-accent); font-weight:500; }
+    #dibs-nav-preview .dn-form { display:grid; gap:14px; margin-top:20px; }
+    #dibs-nav-preview .dn-form label { display:grid; gap:5px; }
+    #dibs-nav-preview .dn-form textarea { min-height:90px; width:100%; resize:vertical; }
+    #dibs-nav-preview .dn-condition { display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px; border-bottom:1px solid var(--dn-border); padding:11px 0; }
+    @media(max-width:620px) {
+      #dibs-nav-preview .dn-layout { grid-template-columns:1fr; min-height:0; }
+      #dibs-nav-preview .dn-nav { display:flex; flex-wrap:wrap; gap:4px; border-right:0; border-bottom:1px solid var(--dn-border); padding:10px; }
+      #dibs-nav-preview .dn-nav button { width:auto; margin:0; padding:8px 10px; }
+      #dibs-nav-preview .dn-main { padding:16px; }
+      #dibs-nav-preview .dn-table td, #dibs-nav-preview .dn-table th { padding:8px 4px; font-size:12px; }
+      #dibs-nav-preview .dn-metrics { gap:8px; }
+    }
+    @media(pointer:coarse) { #dibs-nav-preview .dn-window button, #dibs-nav-preview .dn-window input, #dibs-nav-preview .dn-window select { min-height:44px; } }
+  </style>
+  <div class="dn-controls viz-controls">
+    <label class="form-label" for="dn-scenario">État simulé
+      <select class="form-select" id="dn-scenario" aria-label="État de configuration de la guilde"></select>
+    </label>
+  </div>
+  <section class="dn-window" aria-label="Aperçu de la fenêtre joueur Midnight">
+    <header class="dn-top">
+      <div><span class="dn-brand">RCLootCouncil_Dibs</span><p class="dn-muted dn-small">Fenêtre joueur · Midnight</p></div>
+      <span class="dn-muted dn-small">Aperçu simulé · données fictives</span>
+    </header>
+    <div class="dn-layout">
+      <nav class="dn-nav" aria-label="Pages accessibles au joueur"></nav>
+      <main class="dn-main" aria-live="polite"></main>
+    </div>
+    <footer class="dn-footer"><span>Tester-Realm · vue personnelle</span><span class="dn-status" id="dn-status"></span></footer>
+  </section>
+  <script type="application/json" id="dn-snapshots">[{"dependencies":{"ledgerReady":false,"ranksPublished":false,"rosterConfigured":false,"seasonConfigured":false},"foundation":false,"id":"fresh","label":"Première installation","navigation":[{"text":"Configuration de guilde","value":"setup-status"}],"reason":"GUILD_FOUNDATION_REQUIRED"},{"dependencies":{"ledgerReady":true,"ranksPublished":false,"rosterConfigured":false,"seasonConfigured":false},"foundation":true,"id":"foundation","label":"Fondation initialisée","navigation":[{"text":"Historique","value":"history"},{"text":"Grand coffre","value":"vault"},{"text":"Préférences","value":"preferences"},{"text":"Diagnostics","value":"diagnostics"}],"reason":"SEASON_CONFIGURATION_REQUIRED"},{"dependencies":{"ledgerReady":true,"ranksPublished":true,"rosterConfigured":false,"seasonConfigured":true},"foundation":true,"id":"ready","label":"Guilde configurée","navigation":[{"text":"Mes Dibs","value":"my-dibs"},{"text":"Signalements","value":"requests"},{"text":"Historique","value":"history"},{"text":"Grand coffre","value":"vault"},{"text":"Roster de raid","value":"seasonal-roster"},{"text":"Préférences","value":"preferences"},{"text":"Diagnostics","value":"diagnostics"}],"reason":"READY"},{"dependencies":{"ledgerReady":true,"ranksPublished":false,"rosterConfigured":false,"seasonConfigured":true},"foundation":true,"id":"drift","label":"Rangs modifiés, non publiés","navigation":[{"text":"Historique","value":"history"},{"text":"Grand coffre","value":"vault"},{"text":"Roster de raid","value":"seasonal-roster"},{"text":"Préférences","value":"preferences"},{"text":"Diagnostics","value":"diagnostics"}],"reason":"RANK_RULES_PUBLICATION_REQUIRED"},{"dependencies":{"ledgerReady":false,"ranksPublished":true,"rosterConfigured":false,"seasonConfigured":true},"foundation":true,"id":"recovery","label":"Ledger en récupération","navigation":[{"text":"Historique","value":"history"},{"text":"Grand coffre","value":"vault"},{"text":"Roster de raid","value":"seasonal-roster"},{"text":"Préférences","value":"preferences"},{"text":"Diagnostics","value":"diagnostics"}],"reason":"GUILD_LEDGER_REQUIRED"}]</script>
+  <script>
+    (() => {
+      const root = document.getElementById('dibs-nav-preview');
+      const snapshots = JSON.parse(root.querySelector('#dn-snapshots').textContent);
+      const selector = root.querySelector('#dn-scenario');
+      const menu = root.querySelector('.dn-nav');
+      const main = root.querySelector('.dn-main');
+      const status = root.querySelector('#dn-status');
+      const rows = [
+        ['19 nov.','Lame du crépuscule','DIB_USED','Attribution confirmée','−1'],
+        ['18 nov.','Anneau du gardien','DIB_USED','Attribution confirmée','−1'],
+        ['17 nov.','—','DIB_GRANTED','Ajustement approuvé','+1'],
+        ['16 nov.','Cape des étoiles','DIB_USED','Attribution confirmée','−1'],
+        ['15 nov.','—','SEASON_ALLOCATION','Allocation de rang','+10']
+      ];
+      const reasonLabels = { READY:'Guilde configurée', GUILD_FOUNDATION_REQUIRED:'Configuration de guilde requise',
+        SEASON_CONFIGURATION_REQUIRED:'Saison à configurer', RANK_RULES_PUBLICATION_REQUIRED:'Rangs à publier',
+        GUILD_LEDGER_REQUIRED:'Récupération du ledger requise' };
+      const saved = window.openai?.widgetState?.privateContent || {};
+      let scenario = snapshots.some(s => s.id === saved.scenario) ? saved.scenario : 'ready';
+      let selected = saved.selected || 'history';
+      let query = '', detail = null, note = '';
+      const escape = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+      const persist = () => {
+        if(window.openai?.setWidgetState) window.openai.setWidgetState({
+          modelContent:{ etat:scenario, page:selected }, privateContent:{ scenario, selected }
+        }).catch(() => {});
+      };
+      snapshots.forEach(s => { const option = document.createElement('option'); option.value=s.id; option.textContent=s.label; selector.append(option); });
+      function history() {
+        main.innerHTML = '<h2>Historique</h2><p class="dn-muted">Votre activité Dibs pour la saison actuelle. Cliquez sur un objet pour ouvrir les détails.</p>'+
+          '<div class="dn-toolbar"><label>Rechercher dans l’historique<input id="dn-search" type="search" placeholder="Objet, action ou résultat" value="'+escape(query)+'"></label><button type="button" class="dn-action cursor-interaction" id="dn-filter">Appliquer les filtres</button></div>'+
+          '<div id="dn-detail"></div><table class="dn-table"><thead><tr><th>Date</th><th>Objet</th><th>Action</th><th>Résultat</th><th>Variation du solde</th></tr></thead><tbody></tbody></table>'+
+          '<div class="dn-pager"><button type="button" class="dn-action" disabled>Précédent</button><span>Page 1 / 1</span><button type="button" class="dn-action" disabled>Suivant</button></div>';
+        const visible = rows.filter(row => row.join(' ').toLocaleLowerCase('fr').includes(query.toLocaleLowerCase('fr')));
+        const tbody = main.querySelector('tbody');
+        if(!visible.length) tbody.innerHTML = '<tr><td colspan="5">Aucun résultat pour ces filtres.</td></tr>';
+        visible.forEach(row => {
+          const tr = document.createElement('tr');
+          tr.innerHTML = '<td>'+escape(row[0])+'</td><td><button type="button" class="dn-item cursor-interaction">'+escape(row[1])+'</button></td><td>'+escape(row[2])+'</td><td>'+escape(row[3])+'</td><td class="'+(row[4].startsWith('+')?'dn-positive':'dn-negative')+'">'+escape(row[4])+'</td>';
+          tr.querySelector('button').setAttribute('aria-label','Ouvrir les détails : '+row[1]);
+          tr.querySelector('button').addEventListener('click', () => { detail=row; history(); });
+          tbody.append(tr);
+        });
+        const apply = () => { query=main.querySelector('#dn-search').value; history(); };
+        main.querySelector('#dn-filter').addEventListener('click', apply);
+        main.querySelector('#dn-search').addEventListener('keydown', event => { if(event.key==='Enter') apply(); });
+        if(detail) {
+          main.querySelector('#dn-detail').innerHTML = '<section class="dn-detail"><h3>Détails de l’historique</h3><p>'+escape(detail[1])+' · '+escape(detail[0])+'</p><p class="dn-muted">'+escape(detail[2])+' · '+escape(detail[3])+' · '+escape(detail[4])+'</p><div class="dn-toolbar"><button type="button" class="dn-action cursor-interaction" id="dn-report">Signaler un problème sur cette opération</button><button type="button" class="dn-action cursor-interaction" id="dn-close">Fermer les détails</button></div></section>';
+          const report = main.querySelector('#dn-report');
+          report.disabled = !snapshots.find(s=>s.id===scenario).navigation.some(n=>n.value==='requests');
+          report.addEventListener('click',()=>{selected='requests'; render(); persist();});
+          main.querySelector('#dn-close').addEventListener('click',()=>{detail=null;history();});
+        }
+      }
+      function render() {
+        const state = snapshots.find(s => s.id===scenario);
+        if(!state.navigation.some(n => n.value===selected)) selected=state.navigation[0].value;
+        selector.value=scenario;
+        status.textContent=reasonLabels[state.reason] || state.reason;
+        menu.replaceChildren();
+        state.navigation.forEach(entry => {
+          const button=document.createElement('button'); button.type='button'; button.className='cursor-interaction';
+          button.textContent=entry.text; button.setAttribute('aria-pressed',String(entry.value===selected));
+          button.addEventListener('click',()=>{selected=entry.value;detail=null;render();persist();});menu.append(button);
+        });
+        const title = state.navigation.find(n=>n.value===selected).text;
+        if(selected==='history') { history(); return; }
+        main.innerHTML='<h2>'+escape(title)+'</h2>';
+        if(selected==='setup-status') {
+          main.innerHTML+='<div class="dn-empty"><h3>La configuration de votre guilde est en cours</h3><p class="dn-muted">Demandez au maître de guilde ou à un officier de terminer la configuration guidée. Les pages apparaîtront à mesure que leurs prérequis seront remplis.</p></div>';
+        } else if(selected==='my-dibs') {
+          main.innerHTML+='<p class="dn-muted">Vos Dibs restants, Pré-Dibs actifs et allocation de saison.</p><div class="dn-metrics"><div><span class="dn-value">8</span>Dibs restants</div><div><span class="dn-value">10</span>Allocation de saison</div><div><span class="dn-value">3</span>Dibs utilisés</div></div><h3>Pré-Dibs actifs</h3><p class="dn-muted">Aucun Pré-Dib actif.</p><h3>Pré-Dibs passés</h3><p class="dn-muted">Aucun Pré-Dib passé.</p>';
+        } else if(selected==='requests') {
+          main.innerHTML+='<p class="dn-muted">Signalez une erreur et suivez son examen par un officier.</p><form class="dn-form"><label>Type de problème<select><option>Dib retiré sans loot</option><option>Mauvais objet ou personnage</option><option>Autre problème</option></select></label><label>Opération liée<input readonly value="'+escape(detail?detail[1]:'Demande générale')+'"></label><label>Que doit examiner un officier ?<textarea id="dn-note" placeholder="Décrivez le problème…"></textarea></label><div><button class="dn-action cursor-interaction" type="submit">Envoyer le signalement</button></div><p id="dn-feedback" class="dn-muted" role="status"></p></form><h3>Mes demandes de révision</h3><p class="dn-muted">Aucune demande dans cet exemple.</p>';
+          main.querySelector('#dn-note').value=note;
+          main.querySelector('#dn-note').addEventListener('input',event=>{note=event.target.value;});
+          main.querySelector('form').addEventListener('submit',event=>{event.preventDefault();main.querySelector('#dn-feedback').textContent='Simulation : aucun signalement envoyé.';});
+        } else if(selected==='diagnostics') {
+          main.innerHTML+='<p class="dn-muted">Prérequis utilisés dans cet aperçu de navigation.</p>';
+          [['Fondation de guilde',state.foundation],['Saison configurée',state.dependencies.seasonConfigured],['Rangs publiés',state.dependencies.ranksPublished],['Ledger prêt',state.dependencies.ledgerReady]].forEach(([label,value])=>{main.innerHTML+='<div class="dn-condition"><span>'+label+'</span><span>'+(value?'Prêt':'À vérifier')+'</span></div>';});
+        } else if(selected==='vault') {
+          main.innerHTML+='<p class="dn-muted">Vos récompenses enregistrées dans le périmètre de guilde.</p><div class="dn-empty">Aucune acquisition du Grand coffre dans cet exemple.</div>';
+        } else if(selected==='seasonal-roster') {
+          main.innerHTML+='<p class="dn-muted">Inscription aux saisons de raid de la guilde.</p><div class="dn-empty">Aucune inscription ouverte dans cet exemple.</div>';
+        } else {
+          main.innerHTML+='<div class="dn-empty"><p class="dn-muted">Vos réglages personnels restent accessibles pendant la configuration de guilde.</p></div>';
+        }
+      }
+      selector.addEventListener('change',()=>{scenario=selector.value;detail=null;render();persist();});
+      window.addEventListener('openai:set_globals',event=>{
+        const next=event.detail?.globals?.widgetState?.privateContent;
+        if(next && snapshots.some(s=>s.id===next.scenario)) {scenario=next.scenario;selected=next.selected || 'history';detail=null;render();}
+      });
+      render();
+    })();
+  </script>
+</div>

@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Concept D · Players — Dibs</title>
+<meta name="viewport" content="width=1280">
+<link rel="stylesheet" href="d.css">
+<link rel="stylesheet" href="players.css">
+<!-- Concept D prototype · Players (DIBS Administration). Synthetic data only (data.js ← mockups/_shared/sample-data.md).
+     Chrome (top bar, rail, footer) is static; list, toolbar, pager and context panel are drawn by players.js + d.js.
+     URL: ?w=990|1200  ?role=officer|gm  ?state=loading|empty|error
+     Hash: #sel=<player>|(empty)  #panel=hidden|docked|focused  #lens=roster|reconcile|history|stats  #group=none|rank
+           #filter=needs|pd|tk (roster) or needs|aligned|disabled (reconcile)  #q=<search>  #flow=grant|use|correct  #demo=aligned -->
+</head>
+<body>
+<div class="stage">
+
+  <div class="proto" id="proto">
+    <div class="proto-row"><span>Concept D · prototype (HTML/CSS is for concept evaluation only — not the addon technology)</span></div>
+  </div>
+
+  <div class="window pg-players" id="win" data-tier="comfortable" data-panel="docked" data-role="officer" data-lens="roster" role="application" aria-label="Dibs — Players">
+
+    <header class="topbar">
+      <div class="brand">Dibs</div>
+      <button class="select" type="button" id="ctx" aria-haspopup="menu" aria-label="Season and ledger">Season 1 · Primary (Active) <span class="caret" aria-hidden="true">▾</span></button>
+      <span class="grow"></span>
+      <div class="find" id="find"><input class="field" type="search" placeholder="Find player, item…" aria-label="Find a player, request, Pre-Dib or award"></div>
+      <button class="sevchip" type="button" id="sevchip" data-sev="blocking" title="Open Status: four domains"><span class="g" aria-hidden="true">✕</span><span>1 blocking</span><span class="caret" aria-hidden="true">▾</span></button>
+      <button class="winclose" type="button" aria-label="Close window" title="Close (prototype)">×</button>
+    </header>
+
+    <div class="shell">
+      <nav class="rail" aria-label="Modes">
+        <a class="rail-item" data-href="dashboard.html" href="dashboard.html"><span>Today</span><span class="badge" data-count="today">11</span></a>
+        <a class="rail-item" data-href="players.html" href="players.html" aria-current="page"><span>Players</span></a>
+        <a class="rail-item off" href="#" title="not designed in this exploration"><span>Requests</span><span class="badge" data-count="requests">10</span></a>
+        <a class="rail-item" data-href="rules.html" href="rules.html"><span>Rules</span></a>
+        <a class="rail-item off" href="#" title="not designed in this exploration"><span>System</span></a>
+      </nav>
+
+      <div class="workspace">
+        <section class="main" aria-label="Players">
+          <div class="lensbar" id="lensbar" role="tablist" aria-label="Players views">
+            <button class="lens" type="button" role="tab" data-lens="roster" aria-selected="true">Roster</button>
+            <button class="lens" type="button" role="tab" data-lens="reconcile" aria-selected="false">Reconcile</button>
+            <button class="lens" type="button" role="tab" data-lens="history" aria-selected="false">History</button>
+            <button class="lens" type="button" role="tab" data-lens="stats" aria-selected="false">Stats</button>
+            <div class="lens-tools" id="lens-tools"></div>
+          </div>
+          <div class="toolbar" id="toolbar">
+            <input class="field tb-search" id="q" type="search" placeholder="Search players…" aria-label="Search this list" autocomplete="off">
+            <div class="chips" id="chips" role="group" aria-label="Filters"></div>
+          </div>
+          <div class="sitline" id="sitline" hidden></div>
+          <div class="listarea" id="listarea"><div class="list" id="list"><noscript><div class="empty"><div class="e-title">JavaScript is needed for the roster</div><div class="e-ctx">This prototype draws its lists and panel with d.js.</div></div></noscript></div></div>
+          <div class="pager" id="pager">
+            <span id="pg-text"></span>
+            <span class="grow"></span>
+            <span class="pg-note" id="pg-note" role="status"></span>
+            <button class="btn" type="button" id="pg-prev" disabled>‹ Previous</button>
+            <span id="pg-page"></span>
+            <button class="btn" type="button" id="pg-next">Next ›</button>
+          </div>
+        </section>
+
+        <aside class="panel" id="panel"></aside>
+      </div>
+    </div>
+
+    <footer class="footer">
+      <span id="foot-ctx">Maelor · Officer · Ledger Primary · v0.8.10 · Sync ready</span>
+      <span class="grow foot-result" id="foot-result" role="status"></span>
+      <button class="btn btn-primary" type="button" id="foot-primary">Grant Dib…</button>
+    </footer>
+  </div>
+</div>
+
+<script src="data.js"></script>
+<script src="d.js"></script>
+<script src="players.js"></script>
+</body>
+</html>

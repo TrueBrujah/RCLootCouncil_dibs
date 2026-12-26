@@ -18,6 +18,7 @@ local TOC_FILES = {
   "modules/Permissions.lua",
   "modules/ProtectedActions.lua",
   "modules/Notifications.lua",
+  "modules/BackupTransport.lua",
   "modules/ImportExport.lua",
   "modules/AuditExport.lua",
   "modules/Profiles.lua",
@@ -29,6 +30,11 @@ local TOC_FILES = {
   "modules/LootPipeline.lua",
   "modules/Sync.lua",
   "modules/SyncV2.lua",
+  "modules/SeasonalRoster.lua",
+  "modules/RaidCalendar.lua",
+  "modules/SeasonCalendar.lua",
+  "modules/SeasonCalendarLegacy.lua",
+  "modules/SeasonCalendarGrants.lua",
   "modules/RequestDelivery.lua",
   "modules/HistoricalBaseline.lua",
   "modules/Installation.lua",
@@ -46,6 +52,22 @@ local TOC_FILES = {
   "integrations/DeveloperMode.lua",
   "integrations/EncounterJournal.lua",
   "integrations/RCLootCouncil.lua",
+  "LibRichTextEditor-1.0/LibRichTextEditor-1.0.lua",
+  "LibRichTextEditor-1.0/Locales/enUS.lua",
+  "LibRichTextEditor-1.0/Locales/frFR.lua",
+  "LibRichTextEditor-1.0/Core/Document.lua",
+  "LibRichTextEditor-1.0/Core/Parser.lua",
+  "LibRichTextEditor-1.0/Core/Serializer.lua",
+  "LibRichTextEditor-1.0/Core/Sanitizer.lua",
+  "LibRichTextEditor-1.0/Core/History.lua",
+  "LibRichTextEditor-1.0/Editor/Selection.lua",
+  "LibRichTextEditor-1.0/Editor/Commands.lua",
+  "LibRichTextEditor-1.0/Renderer/SimpleHTML.lua",
+  "LibRichTextEditor-1.0/Renderer/FontString.lua",
+  "LibRichTextEditor-1.0/Widgets/WidgetSupport.lua",
+  "LibRichTextEditor-1.0/Widgets/AceGUIWidget-RichTextEditor.lua",
+  "LibRichTextEditor-1.0/Widgets/AceGUIWidget-RichTextViewer.lua",
+  "LibRichTextEditor-1.0/LibRichTextEditor-Finalize.lua",
   "ui/Midnight.lua",
   "ui/EnvironmentAdapters.lua",
   "ui/WindowState.lua",
@@ -54,15 +76,25 @@ local TOC_FILES = {
   "ui/SetupAssistant.lua",
   "ui/HealthUI.lua",
   "ui/DeveloperUI.lua",
-  "ui/DebugLogsUI.lua",
   "ui/HistoryFilters.lua",
   "ui/LogsUI.lua",
   "ui/DataUI.lua",
+  "ui/DebugLogsUI.lua",
+  "ui/SeasonCalendar.lua",
+  "ui/SeasonCalendarWeekView.lua",
+  "ui/SeasonCalendarEditor.lua",
+  "ui/SeasonCalendarRSVP.lua",
+  "ui/SeasonCalendarController.lua",
+  "ui/SeasonCalendarAssignments.lua",
+  "ui/SeasonalRosterUI.lua",
   "ui/PlayerUI.lua",
+  "ui/OfficerDashboard.lua",
   "ui/OfficerUI.lua",
+  "ui/SetupWizardUI.lua",
   "ui/MinimapButton.lua",
   "integrations/RCLootCouncilOptions.lua",
 }
+M.tocFiles = TOC_FILES
 
 local function installLibStub(rc, ace3, asCallableTable)
   local aceAddon = {
@@ -82,11 +114,20 @@ local function installLibStub(rc, ace3, asCallableTable)
     if not silent then error("unknown lib: " .. tostring(name)) end
     return nil
   end
-  if asCallableTable then
-    _G.LibStub = setmetatable({}, { __call = function(_, name, silent) return resolveLibrary(name, silent) end })
-  else
-    _G.LibStub = resolveLibrary
+  local stub = { libs = {}, minors = {} }
+  function stub:NewLibrary(name, minor)
+    minor = tonumber(minor)
+    if not minor or type(name) ~= "string" then error("invalid library registration") end
+    if self.minors[name] and self.minors[name] >= minor then return nil end
+    self.minors[name] = minor
+    self.libs[name] = self.libs[name] or {}
+    return self.libs[name], self.minors[name]
   end
+  function stub:GetLibrary(name, silent)
+    return self.libs[name] or resolveLibrary(name, silent)
+  end
+  setmetatable(stub, { __call = function(_, name, silent) return stub:GetLibrary(name, silent) end })
+  _G.LibStub = stub
 end
 
 local function makeAce3()
@@ -112,12 +153,7 @@ local function makeAce3()
   end
   local event = { handlers = {} }
   function event:Embed(target)
-    target.RegisterEvent = function(owner, eventName, callback)
-      event.handlers[eventName] = function(receivedEvent, ...)
-        return callback(target, receivedEvent, ...)
-      end
-      return true
-    end
+    target.RegisterEvent = function(owner, eventName, callback) event.handlers[eventName] = callback return true end
   end
   local timer = { scheduled = {} }
   function timer:Embed(target)
@@ -133,8 +169,50 @@ local function makeAce3()
     table.insert(dialog.added, { name = name, displayName = displayName, parent = parent, group = group })
     return dialog.added[#dialog.added]
   end
-  local gui = {}
+  local gui = { widgetTypes = {}, widgetVersions = {}, widgetPools = {}, layouts = {} }
+  function gui:RegisterLayout(name, layoutFunc) self.layouts[name] = layoutFunc end
+  function gui:GetWidgetVersion(kind) return self.widgetVersions[kind] end
+  function gui:RegisterWidgetType(kind, constructor, version)
+    if (self.widgetVersions[kind] or 0) < version then
+      self.widgetVersions[kind], self.widgetTypes[kind] = version, constructor
+    end
+  end
+  function gui:RegisterAsWidget(widget)
+    widget.events = {}
+    function widget:SetWidth(value)
+      self.width = value
+      if self.frame and self.frame.SetWidth then self.frame:SetWidth(value) end
+      if self.OnWidthSet then self:OnWidthSet(value) end
+    end
+    function widget:SetHeight(value)
+      self.height = value
+      if self.frame and self.frame.SetHeight then self.frame:SetHeight(value) end
+      if self.OnHeightSet then self:OnHeightSet(value) end
+    end
+    function widget:SetFullWidth(value) self.fullWidth = value == true end
+    function widget:SetFullHeight(value) self.fullHeight = value == true end
+    function widget:SetCallback(name, callback) self.events[name] = callback end
+    function widget:Fire(name, ...)
+      local callback = self.events[name]
+      if callback then return callback(self, name, ...) end
+      return false
+    end
+    function widget:Release() return gui:Release(self) end
+    return widget
+  end
   function gui:Create(kind)
+    local constructor = self.widgetTypes[kind]
+    if constructor then
+      self.widgetPools[kind] = self.widgetPools[kind] or {}
+      local widget = table.remove(self.widgetPools[kind]) or constructor()
+      if widget then
+        widget.kind = kind
+        if widget.OnAcquire then widget:OnAcquire() end
+        if widget.frame and widget.frame.Show then widget.frame:Show() end
+        table.insert(_G.__dibsAceWidgets, widget)
+      end
+      return widget
+    end
     local frame = _G.CreateFrame("Frame")
     local widget = { frame = frame, kind = kind, children = {}, callbacks = {} }
     if kind == "Button" then
@@ -182,6 +260,17 @@ local function makeAce3()
     function widget:ReleaseChildren() self.children = {} end
     function widget:Hide() self.frame:Hide() end
     function widget:Show() self.frame:Show() end
+    if kind == "TabGroup" then
+      function widget:SelectTab(value)
+        for _, tab in ipairs(self.tabs or {}) do
+          if tab.value == value then
+            self.selected = value
+            if self.callbacks.OnGroupSelected then self.callbacks.OnGroupSelected(self, "OnGroupSelected", value) end
+            return
+          end
+        end
+      end
+    end
     if kind == "Dropdown" then
       widget.pullout = {
         Open = function(self, point, relativeFrame, relativePoint, x, y)
@@ -196,6 +285,15 @@ local function makeAce3()
       }
     end
     return widget
+  end
+  function gui:Release(widget)
+    if widget.OnRelease then widget:OnRelease() end
+    widget.events = {}
+    if widget.frame and widget.frame.Hide then widget.frame:Hide() end
+    local kind = widget.type or widget.kind
+    if kind == nil then return end
+    self.widgetPools[kind] = self.widgetPools[kind] or {}
+    self.widgetPools[kind][#self.widgetPools[kind] + 1] = widget
   end
   return {
     ["AceComm-3.0"] = comm,
@@ -236,6 +334,17 @@ local function makeRC(opts)
   }
 end
 
+local function loadInEnvironment(path, environment)
+  local chunk, err
+  if _VERSION == "Lua 5.1" then
+    chunk, err = loadfile(path)
+    if chunk and type(setfenv) == "function" then setfenv(chunk, environment) end
+  else
+    chunk, err = loadfile(path, "t", environment)
+  end
+  return chunk, err
+end
+
 function M.makeRCLootCouncil(opts)
   return makeRC(opts)
 end
@@ -269,10 +378,7 @@ function M.load(opts)
   local tocFiles = TOC_FILES
   for _, relative in ipairs(tocFiles) do
     local sourcePath = "src/" .. relative
-    -- Respect an optional sandbox/client environment. Without the explicit
-    -- environment, Lua loads each addon chunk into the host _G, collapsing
-    -- supposedly isolated clients onto one shared addon instance.
-    local chunk, err = loadfile(sourcePath, "t", _G)
+    local chunk, err = loadInEnvironment(sourcePath, _G)
     if not chunk then
       error("failed to load " .. sourcePath .. ": " .. tostring(err))
     end

@@ -176,12 +176,26 @@ if os.getenv("DIBS_PERF_BENCH") == "1" then
     local playerName = "Tester-Realm"
     local _, dibs = loader.load({ rclootcouncil = rc, wow = { playerName = playerName, guildMembers = { playerName } } })
     assert_true(lootFrame.__dibsButtonHooked)
+    local baseGetItemInfoInstant = _G.C_Item and _G.C_Item.GetItemInfoInstant or nil
+    if type(_G.C_Item) == "table" then
+      _G.C_Item.GetItemInfoInstant = function(input)
+        local id = tonumber(input)
+        if id and id >= 275659 and id < 275659 + entryCount then
+          return id, "Armor", "Cloth", "INVTYPE_HEAD", 0, 4, 1
+        end
+        if baseGetItemInfoInstant then return baseGetItemInfoInstant(input) end
+        return nil
+      end
+    end
     for index = 1, entryCount do
       local itemID = 275658 + index
+      local dibButton = _G.CreateFrame("Button")
+      dibButton:SetText("Dib")
+      dibButton:Enable()
       lootFrame.EntryManager.entries[index] = {
         frame = _G.CreateFrame("Frame"),
         item = { link = string.format("|Hitem:%d::::::::::::|h[Bench Item %d]|h", itemID, index), typeCode = "INVTYPE_HEAD" },
-        buttons = {},
+        buttons = { dibButton },
       }
     end
     local seasonId = dibs.GetCurrentSeasonId()
@@ -200,13 +214,26 @@ if os.getenv("DIBS_PERF_BENCH") == "1" then
       }
       transactions[#transactions + 1] = transactionId
     end
-    return dibs, lootFrame, { [transactions] = true }
+    local preDibRequests = {}
+    dibs.PreDibs.GetHistory()
+    for index = 1, 30 do
+      preDibRequests[index] = {
+        requestId = "loot-bench-predib-" .. tostring(index), playerName = playerName,
+        itemID = 275659 + ((index - 1) % entryCount), seasonId = seasonId, status = "confirmed",
+      }
+    end
+    local preDibRoot = dibs.GetDB().preDibs
+    preDibRoot.ledgers["guild-primary"].requests = preDibRequests
+    preDibRoot.requests = preDibRequests
+    dibs.PreDibs.MarkHistoryChanged("guild-primary")
+    return dibs, lootFrame, { [transactions] = true }, preDibRequests
   end
 
-  local function measureLootRefresh(dibs, lootFrame, transactionLists)
+  local function measureLootRefresh(dibs, lootFrame, transactionLists, preDibRequests)
     local counters = {
       typePolicyCalls = 0, canonicalProjectionCalls = 0, getBalanceCalls = 0, pendingReservationCalls = 0,
-      confirmedRequestCalls = 0, requestItemLookups = 0, playerTransactionIterations = 0,
+      preDibHistoryCalls = 0, confirmedRequestCalls = 0, requestItemLookups = 0, playerTransactionIterations = 0,
+      itemInfoCalls = 0, preDibHistoryIterations = 0,
     }
     local function wrapMethod(owner, name, counter)
       local original = owner[name]
@@ -221,16 +248,23 @@ if os.getenv("DIBS_PERF_BENCH") == "1" then
       wrapMethod(dibs.Ledger, "GetCanonicalPlayerDibsState", "canonicalProjectionCalls"),
       wrapMethod(dibs.Ledger, "GetBalance", "getBalanceCalls"),
       wrapMethod(dibs.Ledger, "GetPendingDibReservations", "pendingReservationCalls"),
+      wrapMethod(dibs.PreDibs, "GetHistory", "preDibHistoryCalls"),
       wrapMethod(dibs.PreDibs, "GetConfirmedRequestForPlayer", "confirmedRequestCalls"),
       wrapMethod(dibs.PreDibs, "GetRequestsForItem", "requestItemLookups"),
     }
+    if type(_G.C_Item) == "table" and type(_G.C_Item.GetItemInfoInstant) == "function" then
+      restore[#restore + 1] = wrapMethod(_G.C_Item, "GetItemInfoInstant", "itemInfoCalls")
+    end
     local originalIpairs = ipairs
     ipairs = function(target)
       local iterator, state, control = originalIpairs(target)
-      if not transactionLists[target] then return iterator, state, control end
+      local countPlayerTransactions = transactionLists[target] == true
+      local countPreDibHistory = target == preDibRequests
+      if not countPlayerTransactions and not countPreDibHistory then return iterator, state, control end
       return function(currentState, currentControl)
         local index, value = iterator(currentState, currentControl)
-        if value ~= nil then counters.playerTransactionIterations = counters.playerTransactionIterations + 1 end
+        if value ~= nil and countPlayerTransactions then counters.playerTransactionIterations = counters.playerTransactionIterations + 1 end
+        if value ~= nil and countPreDibHistory then counters.preDibHistoryIterations = counters.preDibHistoryIterations + 1 end
         return index, value
       end, state, control
     end
@@ -313,8 +347,8 @@ if os.getenv("DIBS_PERF_BENCH") == "1" then
     it("measures the real post-Update loot-frame status path", function()
       for _, candidateCount in ipairs(candidateCounts) do
         for _, ledgerSize in ipairs(ledgerSizes) do
-          local dibs, lootFrame, transactionLists = makeLootRefreshScenario(candidateCount, ledgerSize)
-          local cold, coldMilliseconds, warm, warmMilliseconds = measureLootRefresh(dibs, lootFrame, transactionLists)
+          local dibs, lootFrame, transactionLists, preDibRequests = makeLootRefreshScenario(candidateCount, ledgerSize)
+          local cold, coldMilliseconds, warm, warmMilliseconds = measureLootRefresh(dibs, lootFrame, transactionLists, preDibRequests)
           for _, counters in ipairs({ cold, warm }) do
             assert_equal(candidateCount, counters.typePolicyCalls)
             assert_equal(1, counters.canonicalProjectionCalls, string.format(
@@ -323,17 +357,23 @@ if os.getenv("DIBS_PERF_BENCH") == "1" then
               counters.pendingReservationCalls, counters.playerTransactionIterations))
             assert_equal(0, counters.getBalanceCalls)
             assert_equal(1, counters.pendingReservationCalls)
-            assert_equal(candidateCount, counters.confirmedRequestCalls)
-            assert_equal(candidateCount * 2, counters.requestItemLookups)
-            assert_equal(ledgerSize, counters.playerTransactionIterations)
+            assert_equal(1, counters.preDibHistoryCalls)
+            assert_equal(0, counters.confirmedRequestCalls)
+            assert_equal(0, counters.requestItemLookups)
           end
+          assert_equal(ledgerSize, cold.playerTransactionIterations)
+          assert_equal(0, warm.playerTransactionIterations)
+          assert_equal(candidateCount * 2, cold.itemInfoCalls)
+          assert_equal(0, warm.itemInfoCalls)
+          assert_equal(#preDibRequests, cold.preDibHistoryIterations)
+          assert_equal(0, warm.preDibHistoryIterations)
           io.write(string.format(
-            "BENCH path=applyDibsButtonState loot_entries=%d player_ledger_transactions=%d cold_ms=%.2f cold_calls=policy:%d projection:%d balance:%d pending:%d confirmed:%d item_lookups:%d player_tx_iterations:%d warm_ms=%.2f warm_calls=policy:%d projection:%d balance:%d pending:%d confirmed:%d item_lookups:%d player_tx_iterations:%d\n",
+            "BENCH path=applyDibsButtonState loot_entries=%d player_ledger_transactions=%d cold_ms=%.2f cold_calls=policy:%d projection:%d balance:%d pending:%d predib_history:%d predib_iterations:%d confirmed:%d item_lookups:%d item_info:%d player_tx_iterations:%d warm_ms=%.2f warm_calls=policy:%d projection:%d balance:%d pending:%d predib_history:%d predib_iterations:%d confirmed:%d item_lookups:%d item_info:%d player_tx_iterations:%d\n",
             candidateCount, ledgerSize,
             coldMilliseconds, cold.typePolicyCalls, cold.canonicalProjectionCalls, cold.getBalanceCalls,
-            cold.pendingReservationCalls, cold.confirmedRequestCalls, cold.requestItemLookups, cold.playerTransactionIterations,
+            cold.pendingReservationCalls, cold.preDibHistoryCalls, cold.preDibHistoryIterations, cold.confirmedRequestCalls, cold.requestItemLookups, cold.itemInfoCalls, cold.playerTransactionIterations,
             warmMilliseconds, warm.typePolicyCalls, warm.canonicalProjectionCalls, warm.getBalanceCalls,
-            warm.pendingReservationCalls, warm.confirmedRequestCalls, warm.requestItemLookups, warm.playerTransactionIterations))
+            warm.pendingReservationCalls, warm.preDibHistoryCalls, warm.preDibHistoryIterations, warm.confirmedRequestCalls, warm.requestItemLookups, warm.itemInfoCalls, warm.playerTransactionIterations))
         end
       end
     end)

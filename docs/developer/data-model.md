@@ -21,6 +21,24 @@ The active database is a guild bucket returned by `Dibs.GetDB()`. The guild key 
   states, retries, and reminder/snooze metadata; not a guild snapshot.
 - **Reconciliation session/candidate:** RC history evidence awaiting an explicit officer decision.
 - **Backup/profile:** bounded snapshot or named configuration projection.
+- **Seasonal roster season (feature 029):** canonical raid-season lifecycle
+  (draft → registration open → review → ready → active → completed → archived),
+  revisioned configuration, enrollments, activation manifest, and per-person
+  `SEASON_IDENTITY` snapshots fixing the accounting owner at activation. The
+  legacy `seasons` catalog remains as a compatibility surface: activation
+  creates an inactive legacy draft season, and pre-029 seasons stay readable
+  through `seasonAliases`. New accounting writes never target a season whose
+  roster lifecycle has not been activated.
+- **Season policy draft:** GM/Officer shared editing draft (`seasonPolicyDrafts`)
+  for rules, Core criteria and optional timing. It is a collaboration surface
+  only; published season revisions remain the sole authority.
+- **Season calendar:** season-scoped groups, instances, punctual events, weekly
+  series and bounded per-occurrence exceptions. Writes are verified per operation
+  through the roster-refreshing identity boundary cross-checked with permissions
+  (decision D3, feature 029); received remote operations validate through the
+  same chain and remain staged as diagnostic candidates — automatic remote
+  application is not implemented. Restore/import treat calendar and roster as
+  one consistency unit.
 
 ## Lifecycle states
 
@@ -42,11 +60,14 @@ confirmation is the only path that records a historical ledger award.
 ```text
 guild
 ├── version
-├── currentSeasonId, seasons
-├── rankRules
+├── currentSeasonId, seasons            (legacy catalog, compatibility surface)
+├── rankRules                           (local working values; seasonal snapshots are published in seasonalRoster)
 ├── ledgers[ledgerId]: transactions, playerStates, awardTransactions, evidenceTransactions
 ├── activeLedgerId, ledger (active-ledger compatibility projection)
 ├── governance, operationalPolicy, guildConfiguration
+├── seasonalRoster: seasons, seasonAliases, auditLog       (schema 2, feature 029)
+├── seasonPolicyDrafts: seasons          (shared GM/Officer editing drafts, never authoritative)
+├── seasonCalendar: seasons, operations, audit             (writes currently fail-closed)
 ├── permissions: adminEvents, activeStandaloneAdmins
 ├── preDibs: requests, modePolicies, acquisitions
 ├── disputes: requests, order, corrections
@@ -57,5 +78,14 @@ guild
 ├── sync: seenTransactions, peerStates
 └── settings
 ```
+
+Season-domain synchronization uses separate entities with distinct roles:
+`SEASON_CATALOG` (legacy catalog compatibility), `SEASONAL_ROSTER` (season
+revisions and enrollments), `SEASON_ACTIVATION` / `SEASON_IDENTITY` (atomic
+activation manifest and per-person identity snapshots), and
+`SEASON_CALENDAR_OPERATION` (calendar writes, currently relayed but
+fail-closed at application). Roster mutations persist through staged store
+copies; readers may key derived indexes on inner table references, and the
+ledger uses that contract for its seasonal accounting-owner index.
 
 All writes pass through the owning service. UI tables are projections and must never be treated as storage. Corrections append evidence and a new transaction rather than mutating an old accounting entry (DIBS-RULE-007 and DIBS-RULE-008).

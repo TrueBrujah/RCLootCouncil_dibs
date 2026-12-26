@@ -56,6 +56,142 @@ describe("RCLootCouncil Dibs projections", function()
     assert_equal(3, projection.rankMaximum)
   end)
 
+  it("reuses the exact canonical balance derivation until ledger state changes", function()
+    local rc = loader.makeRCLootCouncil({ enabled = true })
+    local _, dibs = loader.load({ rclootcouncil = rc, wow = { guildLeader = true } })
+    local seasonId = dibs.GetCurrentSeasonId()
+    local memberKey = dibs.Identity.CanonicalMemberKey("Tester-Realm")
+    local ledger = dibs.GetDB().ledger
+    local transactionIds = {}
+    ledger.transactions = {}
+    ledger.playerStates[seasonId][memberKey] = { allocation = 2, balance = 2, transactions = transactionIds }
+    for index = 1, 40 do
+      local transactionId = "canonical-cache-" .. tostring(index)
+      ledger.transactions[transactionId] = {
+        transactionId = transactionId, type = "DIB_GRANTED", amount = 1,
+        playerName = "Tester-Realm", memberKey = memberKey, seasonId = seasonId, createdAt = index,
+      }
+      transactionIds[index] = transactionId
+    end
+    dibs.Ledger.MarkTransactionsChanged("guild-primary")
+
+    local originalIpairs = ipairs
+    local scans = 0
+    ipairs = function(target)
+      if target == transactionIds then scans = scans + 1 end
+      return originalIpairs(target)
+    end
+    local ok, first, second = pcall(function()
+      return dibs.Ledger.GetCanonicalPlayerDibsState(seasonId, "Tester-Realm"),
+        dibs.Ledger.GetCanonicalPlayerDibsState(seasonId, "Tester-Realm")
+    end)
+    ipairs = originalIpairs
+
+    assert_true(ok, tostring(first))
+    assert_equal(1, scans)
+    assert_equal(42, first.canonicalBalance)
+    assert_equal(42, second.canonicalBalance)
+
+    ledger.transactions["canonical-cache-41"] = {
+      transactionId = "canonical-cache-41", type = "DIB_USED", amount = -2,
+      playerName = "Tester-Realm", memberKey = memberKey, seasonId = seasonId, createdAt = 41,
+    }
+    transactionIds[#transactionIds + 1] = "canonical-cache-41"
+    dibs.Ledger.MarkTransactionsChanged("guild-primary")
+
+    scans = 0
+    ipairs = function(target)
+      if target == transactionIds then scans = scans + 1 end
+      return originalIpairs(target)
+    end
+    ok, first, second = pcall(function()
+      return dibs.Ledger.GetCanonicalPlayerDibsState(seasonId, "Tester-Realm"),
+        dibs.Ledger.GetCanonicalPlayerDibsState(seasonId, "Tester-Realm")
+    end)
+    ipairs = originalIpairs
+
+    assert_true(ok, tostring(first))
+    assert_equal(1, scans)
+    assert_equal(40, first.canonicalBalance)
+    assert_equal(40, second.canonicalBalance)
+  end)
+
+  it("reuses resolved item semantic families without freezing unresolved item data", function()
+    local rc = loader.makeRCLootCouncil({ enabled = true })
+    local _, dibs = loader.load({ rclootcouncil = rc, wow = { guildLeader = true } })
+    local itemID, unresolvedItemID = 280010, 299999
+    local originalGetItemInfoInstant = _G.C_Item.GetItemInfoInstant
+    local metadataReads = 0
+    _G.C_Item.GetItemInfoInstant = function(input)
+      metadataReads = metadataReads + 1
+      if tonumber(input) == itemID then
+        return input, "Armor", "Cloth", "INVTYPE_HEAD", 0, 4, 1
+      end
+      return originalGetItemInfoInstant(input)
+    end
+
+    local first = dibs.RCLootCouncil.GetItemSemanticFamilies(itemID, "INVTYPE_HEAD")
+    first[1] = "MUTATED_BY_CALLER"
+    local second = dibs.RCLootCouncil.GetItemSemanticFamilies(itemID, "INVTYPE_HEAD")
+    assert_equal(1, metadataReads)
+    assert_equal("OTHER", second[1])
+
+    dibs.RCLootCouncil.GetItemSemanticFamilies(unresolvedItemID, "INVTYPE_HEAD")
+    dibs.RCLootCouncil.GetItemSemanticFamilies(unresolvedItemID, "INVTYPE_HEAD")
+    assert_equal(3, metadataReads)
+
+    _G.C_Item.GetItemInfoInstant = function(input)
+      metadataReads = metadataReads + 1
+      if tonumber(input) == itemID then
+        return input, "Armor", "Cosmetic", "INVTYPE_HEAD", 0, 4, 5
+      end
+      return originalGetItemInfoInstant(input)
+    end
+    local replacedSurface = dibs.RCLootCouncil.GetItemSemanticFamilies(itemID, "INVTYPE_HEAD")
+    assert_equal("COSMETIC", replacedSurface[1])
+    dibs.RCLootCouncil.GetItemSemanticFamilies(itemID, "INVTYPE_HEAD")
+    assert_equal(4, metadataReads)
+  end)
+
+  it("does not freeze a dib type verdict computed from unresolved item metadata", function()
+    local rc = loader.makeRCLootCouncil({ enabled = true })
+    local _, dibs = loader.load({ rclootcouncil = rc, wow = { guildLeader = true } })
+    local itemID = 280030
+    local originalGetItemInfoInstant = _G.C_Item.GetItemInfoInstant
+    local metadataReads = 0
+    _G.C_Item.GetItemInfoInstant = function(input)
+      metadataReads = metadataReads + 1
+      if tonumber(input) == itemID then return nil end
+      return originalGetItemInfoInstant(input)
+    end
+
+    dibs.RCLootCouncil.IsItemDibTypeAllowed(itemID, "INVTYPE_HEAD")
+    dibs.RCLootCouncil.IsItemDibTypeAllowed(itemID, "INVTYPE_HEAD")
+    assert_equal(2, metadataReads, "unresolved metadata verdicts must not be cached")
+
+    _G.C_Item.GetItemInfoInstant = function(input)
+      metadataReads = metadataReads + 1
+      if tonumber(input) == itemID then
+        return input, "Armor", "Cosmetic", "INVTYPE_HEAD", 0, 4, 5
+      end
+      return originalGetItemInfoInstant(input)
+    end
+    assert_equal(false, dibs.RCLootCouncil.IsItemDibTypeAllowed(itemID, "INVTYPE_HEAD"))
+    assert_equal(3, metadataReads, "the cosmetic classification must be visible without waiting for the TTL")
+    assert_equal(false, dibs.RCLootCouncil.IsItemDibTypeAllowed(itemID, "INVTYPE_HEAD"))
+    assert_equal(3, metadataReads, "resolved verdicts are reused without another metadata read")
+
+    _G.C_Item.GetItemInfoInstant = function(input)
+      metadataReads = metadataReads + 1
+      if tonumber(input) == itemID then
+        return input, "Armor", "Cloth", "INVTYPE_HEAD", 0, 4, 1
+      end
+      return originalGetItemInfoInstant(input)
+    end
+    dibs.RCLootCouncil.IsItemDibTypeAllowed(itemID, "INVTYPE_HEAD")
+    assert_equal(4, metadataReads, "a replaced metadata surface must invalidate the cached verdict")
+  end)
+
   it("reads balance and reservations once when computing candidate availability", function()
     local rc = loader.makeRCLootCouncil({ enabled = true })
     local _, dibs = loader.load({ rclootcouncil = rc, wow = { guildLeader = true } })

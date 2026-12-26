@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Concept A · Guild Rules — Dibs · Officer</title>
+<meta name="viewport" content="width=1280">
+<link rel="stylesheet" href="style.css">
+<style>
+  .rules { flex: 1; min-height: 0; display: flex; }
+  .index { flex: none; width: 168px; padding: 14px 12px; border-right: 1px solid var(--border); display: flex; flex-direction: column; }
+  .index .title { padding: 0 8px; }
+  .index .sub { padding: 0 8px 12px; }
+  .ix { display: flex; align-items: center; justify-content: space-between; height: 28px; padding: 0 8px 0 6px; border-left: 2px solid transparent; color: var(--text2); }
+  .ix:hover { background: var(--surface); color: var(--text); }
+  .ix[aria-current="true"] { background: var(--elev); color: var(--text); border-left-color: var(--brass); font-weight: 600; }
+  .ix .m { font-size: 12px; font-weight: 400; color: var(--info); white-space: nowrap; }
+  .ix .m.w { color: var(--warn); font-weight: 700; }
+  .index .legend { margin-top: auto; font-size: var(--fs-small); color: var(--text2); line-height: 1.6; padding: 0 8px; }
+  .index .legend .m { color: var(--info); }
+  .rmain { flex: 1; min-width: 0; overflow: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+  .panel { display: flex; flex-direction: column; gap: 14px; }
+  .ph { display: flex; align-items: flex-end; justify-content: space-between; }
+  .banner .actions { display: flex; align-items: center; gap: 10px; }
+  .banner .b-sub { color: var(--text2); font-size: 12px; }
+
+  .tbl.rk td { height: 28px; }
+  .tbl.rk tr.mod > :first-child { border-left-color: var(--info); }
+  .tbl.rk .rname b { font-weight: 600; }
+  .tbl.rk .idx { color: var(--text3); margin-right: 6px; display: inline-block; width: 12px; text-align: right; }
+  .chk { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; line-height: 16px; }
+  input[type=checkbox] { accent-color: var(--brass); width: 16px; height: 16px; margin: 0; cursor: pointer; }
+  .step { display: inline-flex; align-items: stretch; height: 24px; border: 1px solid var(--border-strong); background: var(--bg); }
+  .step button { width: 24px; border: 0; background: var(--elev); cursor: pointer; font-size: 14px; line-height: 1; padding: 0; }
+  .step button:hover { background: #1d2c3c; }
+  .step input { width: 44px; border: 0; border-left: 1px solid var(--border-strong); border-right: 1px solid var(--border-strong); background: transparent; text-align: center; outline: 0; font-weight: 600; }
+  .step:focus-within { border-color: var(--brass); }
+  .step.is-disabled { border-style: dashed; }
+  .step.is-disabled button, .step.is-disabled input { background: transparent; color: var(--text3); cursor: not-allowed; font-weight: 400; }
+  .step.is-error { border-color: var(--danger); }
+  .chg { color: var(--info); font-weight: 600; font-size: 12px; }
+  .chg.none { color: var(--text3); font-weight: 400; }
+  tr.val td { height: 32px; background: var(--surface); border-left: 2px solid var(--warn); padding-left: 38px; white-space: normal; font-size: 12.5px; }
+  tr.val.err td { border-left-color: var(--danger); }
+  tr.val .st { margin-right: 6px; }
+  .tbl.lr td { height: 26px; }
+  .tbl.lr td.c { color: var(--text); }
+  .showall { display: flex; align-items: center; height: 28px; }
+  .tbl.fx td { height: 28px; }
+  .fgrid { display: grid; grid-template-columns: 220px 1fr; gap: 8px 16px; align-items: center; max-width: 720px; }
+  .fgrid label.k { color: var(--text2); }
+  .fgrid .field { width: 100%; }
+  .fgrid textarea { width: 100%; height: 52px; background: var(--bg); border: 1px solid var(--border-strong); color: var(--text); padding: 6px 8px; font: inherit; resize: none; }
+  .sticky-bar .sum b { font-weight: 600; }
+  .sticky-bar .actions { display: flex; align-items: center; gap: 8px; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="proto-strip">
+    <span>Concept A · prototype (HTML/CSS is for concept evaluation only — not the addon technology)</span>
+    <nav aria-label="Prototype pages">
+      <a href="dashboard.html">Dashboard</a>
+      <a href="dibs-admin.html">DIBS Admin</a>
+      <a href="guild-rules.html" aria-current="page">Guild Rules</a>
+      <a href="states.html">States</a>
+      <a href="../index.html">All concepts ↗</a>
+    </nav>
+  </div>
+
+  <div class="win" id="win" role="application" aria-label="Dibs Officer window">
+    <header class="hdr">
+      <h1>Dibs · Officer</h1><span class="sep"></span>
+      <button class="ctx" type="button"><span class="k">Season</span> Season 1 <span class="caret">▾</span></button>
+      <button class="ctx" type="button"><span class="k">Ledger</span> Primary (Active) <span class="caret">▾</span></button>
+      <span class="spacer"></span>
+      <label class="search"><input id="q" type="search" placeholder="Search this page" autocomplete="off" aria-label="Search this page"><span class="kbd">Ctrl+F</span></label>
+      <span class="gchip" title="Overall status: 1 blocking item and 1 warning need attention (see Overview)."><i class="g">!</i>Degraded</span>
+      <button class="close" type="button" aria-label="Close">✕</button>
+    </header>
+
+    <div class="main">
+      <nav class="rail" aria-label="Destinations">
+        <a class="nav" href="dashboard.html">Overview</a>
+        <a class="nav" href="dibs-admin.html">Dibs <span class="cnt" title="27 players need reconciliation">27</span></a>
+        <a class="nav" href="#" title="Not part of this prototype">Requests <span class="cnt">3</span></a>
+        <a class="nav" href="guild-rules.html" aria-current="page">Rules <span class="cnt warn" title="Needs attention">!</span></a>
+        <a class="nav" href="#" title="Not part of this prototype">System <span class="cnt warn" title="Needs attention">!</span></a>
+        <div class="hint">Ctrl+F · Search</div>
+      </nav>
+
+      <div class="content">
+        <div class="rules">
+          <aside class="index" aria-label="Rule sections">
+            <h2 class="title">Rules</h2>
+            <p class="sub">Season 1 · draft</p>
+            <a class="ix" href="#seasons" data-p="seasons">Seasons</a>
+            <a class="ix" href="#ranks" data-p="ranks" aria-current="true">Ranks <span class="m" id="ix-ranks" title="2 modified"><span aria-hidden="true">●</span> 2<span class="sr" hidden> modified</span></span></a>
+            <a class="ix" href="#loot" data-p="loot">Loot <span class="m w" title="Not adopted">!</span></a>
+            <a class="ix" href="#eligibility" data-p="eligibility">Eligibility</a>
+            <a class="ix" href="#predibs" data-p="predibs">Pre-Dibs</a>
+            <a class="ix" href="#announcements" data-p="announcements">Announcements</a>
+            <div class="legend"><span class="m">●</span> modified in draft<br><span style="color:var(--warn);font-weight:700">!</span> needs attention</div>
+          </aside>
+
+          <div class="rmain" id="rmain">
+            <!-- RANKS -->
+            <section class="panel" id="p-ranks" aria-labelledby="h-ranks">
+              <div class="ph">
+                <div><h2 class="title" id="h-ranks">Ranks</h2><p class="sub">How many Dibs each guild rank receives when Season 1 starts.</p></div>
+                <span class="meta">Rank Rules · Season 1</span>
+              </div>
+
+              <div class="banner warn" role="status">
+                <i class="g">!</i>
+                <div class="body"><div class="b-title">Local draft — the Guild Master must publish to the season catalog</div>
+                  <div class="b-sub">Your edits stay on this computer until published. Officers can save a draft but cannot publish it.</div></div>
+                <div class="actions"><span class="reason" id="why-pub"><i class="g">○</i>Guild Master only</span><button class="btn" type="button" disabled aria-describedby="why-pub">○ Publish…</button></div>
+              </div>
+
+              <div>
+                <div class="sec-h"><h2 class="h2">Rank allocations</h2><span class="meta">Starting Dibs 0–20 · changes compare to the published rules</span></div>
+                <table class="tbl rk" id="rk">
+                  <colgroup><col style="width:240px"><col style="width:130px"><col style="width:170px"><col></colgroup>
+                  <thead><tr><th>Rank</th><th>Enabled</th><th>Starting Dibs</th><th>Draft change</th></tr></thead>
+                  <tbody id="rkb">
+                    <tr class="rk" data-n="Guild Master" data-i="0" data-pe="1" data-pv="1"><td class="rname"><span class="idx">0</span><b>Guild Master</b></td><td><label class="chk"><input type="checkbox" checked aria-label="Guild Master enabled"><span class="et">On</span></label></td><td><span class="step"><button type="button" data-d="-1" aria-label="Decrease">−</button><input value="1" inputmode="numeric" aria-label="Guild Master starting Dibs"><button type="button" data-d="1" aria-label="Increase">+</button></span></td><td class="cell-chg"></td></tr>
+                    <tr class="rk" data-n="Master" data-i="1" data-pe="1" data-pv="1"><td class="rname"><span class="idx">1</span><b>Master</b></td><td><label class="chk"><input type="checkbox" checked aria-label="Master enabled"><span class="et">On</span></label></td><td><span class="step"><button type="button" data-d="-1" aria-label="Decrease">−</button><input value="1" inputmode="numeric" aria-label="Master starting Dibs"><button type="button" data-d="1" aria-label="Increase">+</button></span></td><td class="cell-chg"></td></tr>
+                    <tr class="rk" data-n="Officer" data-i="2" data-pe="1" data-pv="1"><td class="rname"><span class="idx">2</span><b>Officer</b></td><td><label class="chk"><input type="checkbox" checked aria-label="Officer enabled"><span class="et">On</span></label></td><td><span class="step"><button type="button" data-d="-1" aria-label="Decrease">−</button><input value="1" inputmode="numeric" aria-label="Officer starting Dibs"><button type="button" data-d="1" aria-label="Increase">+</button></span></td><td class="cell-chg"></td></tr>
+                    <tr class="rk mod" data-n="Veteran" data-i="3" data-pe="1" data-pv="1"><td class="rname"><span class="idx">3</span><b>Veteran</b></td><td><label class="chk"><input type="checkbox" checked aria-label="Veteran enabled"><span class="et">On</span></label></td><td><span class="step"><button type="button" data-d="-1" aria-label="Decrease">−</button><input value="2" inputmode="numeric" aria-label="Veteran starting Dibs"><button type="button" data-d="1" aria-label="Increase">+</button></span></td><td class="cell-chg"><span class="chg">● Changed · Starting Dibs 1 → 2</span></td></tr>
+                    <tr class="val"><td colspan="4"><span class="st st-warn"><i class="g">!</i>Warning</span>Veteran starts with 2 Dibs, more than Officer (1). Higher ranks normally start with at least as many. You can still save.</td></tr>
+                    <tr class="rk" data-n="Member" data-i="4" data-pe="1" data-pv="1"><td class="rname"><span class="idx">4</span><b>Member</b></td><td><label class="chk"><input type="checkbox" checked aria-label="Member enabled"><span class="et">On</span></label></td><td><span class="step"><button type="button" data-d="-1" aria-label="Decrease">−</button><input value="1" inputmode="numeric" aria-label="Member starting Dibs"><button type="button" data-d="1" aria-label="Increase">+</button></span></td><td class="cell-chg"></td></tr>
+                    <tr class="rk mod" data-n="Initiate" data-i="5" data-pe="1" data-pv="0"><td class="rname"><span class="idx">5</span><b>Initiate</b></td><td><label class="chk"><input type="checkbox" aria-label="Initiate enabled"><span class="et">Off</span></label></td><td><span class="step is-disabled" title="Enable the rank to edit its Dibs"><button type="button" data-d="-1" aria-label="Decrease" disabled>−</button><input value="0" inputmode="numeric" aria-label="Initiate starting Dibs" disabled><button type="button" data-d="1" aria-label="Increase" disabled>+</button></span></td><td class="cell-chg"><span class="chg">● Changed · Enabled On → Off</span></td></tr>
+                    <tr class="rk" data-n="Trial" data-i="6" data-pe="0" data-pv="0"><td class="rname"><span class="idx">6</span><b>Trial</b></td><td><label class="chk"><input type="checkbox" aria-label="Trial enabled"><span class="et">Off</span></label></td><td><span class="step is-disabled" title="Enable the rank to edit its Dibs"><button type="button" data-d="-1" aria-label="Decrease" disabled>−</button><input value="0" inputmode="numeric" aria-label="Trial starting Dibs" disabled><button type="button" data-d="1" aria-label="Increase" disabled>+</button></span></td><td class="cell-chg"></td></tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <div>
+                <div class="sec-h"><h2 class="h2">Loot rules <span class="n">preview</span></h2><span class="meta"><span class="st st-warn"><i class="g">!</i>Not adopted</span> &nbsp; <a class="link" href="#loot" data-go="loot">Open Loot ›</a></span></div>
+                <table class="tbl lr">
+                  <colgroup><col style="width:240px"><col style="width:150px"><col style="width:200px"><col></colgroup>
+                  <thead><tr><th>Item family</th><th>Draft RC</th><th>Draft Adventure Guide</th><th>Button template</th></tr></thead>
+                  <tbody id="lrb">
+                    <tr><td>Armor Tokens</td><td class="c"><span class="st st-ok"><i class="g">✓</i>On</span></td><td class="c"><span class="st st-ok"><i class="g">✓</i>On</span></td><td>Tokens only</td></tr>
+                    <tr><td>Curio tokens</td><td class="c"><span class="st st-ok"><i class="g">✓</i>On</span></td><td class="c"><span class="st st-na"><i class="g">—</i>Off</span></td><td>Tokens only</td></tr>
+                    <tr><td>Mounts</td><td class="c"><span class="st st-na"><i class="g">—</i>Off</span></td><td class="c"><span class="st st-ok"><i class="g">✓</i>On</span></td><td>Standard</td></tr>
+                    <tr><td>Pets</td><td class="c"><span class="st st-na"><i class="g">—</i>Off</span></td><td class="c"><span class="st st-ok"><i class="g">✓</i>On</span></td><td>Standard</td></tr>
+                    <tr class="more" hidden><td>Recipes</td><td class="c"><span class="st st-na"><i class="g">—</i>Off</span></td><td class="c"><span class="st st-na"><i class="g">—</i>Off</span></td><td>Standard</td></tr>
+                    <tr class="more" hidden><td>Decor</td><td class="c"><span class="st st-na"><i class="g">—</i>Off</span></td><td class="c"><span class="st st-ok"><i class="g">✓</i>On</span></td><td>Standard</td></tr>
+                    <tr class="more" hidden><td>Cosmetic</td><td class="c"><span class="st st-na"><i class="g">—</i>Off</span></td><td class="c"><span class="st st-na"><i class="g">—</i>Off</span></td><td>Standard</td></tr>
+                    <tr class="more" hidden><td>Other</td><td class="c"><span class="st st-na"><i class="g">—</i>Off</span></td><td class="c"><span class="st st-na"><i class="g">—</i>Off</span></td><td>Standard</td></tr>
+                  </tbody>
+                </table>
+                <div class="showall"><button class="variant link meta" type="button" id="showall" style="background:none;border:0;padding:0;cursor:pointer">Show all 8</button></div>
+              </div>
+            </section>
+
+            <!-- SEASONS -->
+            <section class="panel" id="p-seasons" hidden>
+              <div><h2 class="title">Seasons</h2><p class="sub">Which season and ledger Dibs are recorded in.</p></div>
+              <table class="tbl fx"><colgroup><col style="width:200px"><col style="width:160px"><col style="width:200px"><col></colgroup>
+                <thead><tr><th>Season</th><th>Status</th><th>Ledger</th><th>Action</th></tr></thead>
+                <tbody>
+                  <tr><td>Season 1</td><td><span class="st st-ok"><i class="g">✓</i>Active</span></td><td>Primary (Active)</td><td class="muted">—</td></tr>
+                  <tr><td>Season 1</td><td><span class="st st-pend"><i class="g">…</i>Proposed</span></td><td>Alt Raid</td><td><span class="reason"><i class="g">○</i>Guild Master only</span> &nbsp; <button class="btn sm" type="button" disabled>○ Approve ledger…</button></td></tr>
+                </tbody></table>
+              <p class="sub">Season catalog revision 0 — Rank Rules have not been published yet.</p>
+            </section>
+
+            <!-- LOOT -->
+            <section class="panel" id="p-loot" hidden>
+              <div class="ph"><div><h2 class="title">Loot</h2><p class="sub">Which item families use Draft RC, the Draft Adventure Guide, and which button template.</p></div>
+                <div class="actions" style="display:flex;gap:10px;align-items:center"><span class="reason" id="why-adopt"><i class="g">○</i>Guild Master only</span><button class="btn" type="button" disabled aria-describedby="why-adopt">○ Adopt Loot Rules…</button></div></div>
+              <div class="banner warn"><i class="g">!</i><div class="body"><div class="b-title">Guild Loot Rules are not adopted</div><div class="b-sub">Item recommendations follow each officer’s local draft until the Guild Master adopts the rules.</div></div></div>
+              <table class="tbl lr"><colgroup><col style="width:240px"><col style="width:150px"><col style="width:200px"><col></colgroup>
+                <thead><tr><th>Item family</th><th>Draft RC</th><th>Draft Adventure Guide</th><th>Button template</th></tr></thead>
+                <tbody>
+                  <tr><td>Armor Tokens</td><td><span class="st st-ok"><i class="g">✓</i>On</span></td><td><span class="st st-ok"><i class="g">✓</i>On</span></td><td>Tokens only</td></tr>
+                  <tr><td>Curio tokens</td><td><span class="st st-ok"><i class="g">✓</i>On</span></td><td><span class="st st-na"><i class="g">—</i>Off</span></td><td>Tokens only</td></tr>
+                  <tr><td>Mounts</td><td><span class="st st-na"><i class="g">—</i>Off</span></td><td><span class="st st-ok"><i class="g">✓</i>On</span></td><td>Standard</td></tr>
+                  <tr><td>Pets</td><td><span class="st st-na"><i class="g">—</i>Off</span></td><td><span class="st st-ok"><i class="g">✓</i>On</span></td><td>Standard</td></tr>
+                  <tr><td>Recipes</td><td><span class="st st-na"><i class="g">—</i>Off</span></td><td><span class="st st-na"><i class="g">—</i>Off</span></td><td>Standard</td></tr>
+                  <tr><td>Decor</td><td><span class="st st-na"><i class="g">—</i>Off</span></td><td><span class="st st-ok"><i class="g">✓</i>On</span></td><td>Standard</td></tr>
+                  <tr><td>Cosmetic</td><td><span class="st st-na"><i class="g">—</i>Off</span></td><td><span class="st st-na"><i class="g">—</i>Off</span></td><td>Standard</td></tr>
+                  <tr><td>Other</td><td><span class="st st-na"><i class="g">—</i>Off</span></td><td><span class="st st-na"><i class="g">—</i>Off</span></td><td>Standard</td></tr>
+                </tbody></table>
+            </section>
+
+            <!-- ELIGIBILITY -->
+            <section class="panel" id="p-eligibility" hidden>
+              <div><h2 class="title">Eligibility</h2><p class="sub">Recommended handling for each item category.</p></div>
+              <table class="tbl fx"><colgroup><col style="width:240px"><col></colgroup>
+                <thead><tr><th>Category</th><th>Recommendation</th></tr></thead>
+                <tbody>
+                  <tr><td>Curio</td><td><span class="st st-ok"><i class="g">✓</i>Allowed</span></td></tr>
+                  <tr><td>Tier Set</td><td><span class="st st-ok"><i class="g">✓</i>Allowed</span></td></tr>
+                  <tr><td>Token</td><td><span class="st st-ok"><i class="g">✓</i>Allowed</span></td></tr>
+                  <tr><td>Mount</td><td><span class="st st-na"><i class="g">✕</i>Blocked</span></td></tr>
+                  <tr><td>Pet</td><td><span class="st st-na"><i class="g">✕</i>Blocked</span></td></tr>
+                  <tr><td>Cosmetic</td><td><span class="st st-na"><i class="g">✕</i>Blocked</span></td></tr>
+                  <tr><td>Catalyst</td><td><span class="st st-na"><i class="g">✕</i>Blocked</span></td></tr>
+                </tbody></table>
+            </section>
+
+            <!-- PRE-DIBS -->
+            <section class="panel" id="p-predibs" hidden>
+              <div><h2 class="title">Pre-Dibs</h2><p class="sub">How players can reserve items before the raid.</p></div>
+              <div class="fgrid">
+                <label class="k" for="mode">Request mode (Season 1)</label>
+                <span class="field" style="width:200px"><select id="mode"><option>Wild Open</option><option>Encounter</option></select><span class="caret">▾</span></span>
+                <span class="k">Public Pre-Dibs</span>
+                <label class="chk"><input type="checkbox" checked> Allow public Pre-Dibs</label>
+              </div>
+            </section>
+
+            <!-- ANNOUNCEMENTS -->
+            <section class="panel" id="p-announcements" hidden>
+              <div><h2 class="title">Announcements</h2><p class="sub">Chat messages the addon may send. This is the only place the raid reminder is edited.</p></div>
+              <div class="fgrid">
+                <span class="k">Public announcements</span><label class="chk"><input type="checkbox" checked> Enable</label>
+                <span class="k">Public channel</span><span class="field" style="width:200px"><select><option>Guild</option></select><span class="caret">▾</span></span>
+                <span class="k">Officer announcements</span><label class="chk"><input type="checkbox" checked> Enable</label>
+                <span class="k">Officer channel</span><span class="field" style="width:200px"><select><option>Officer</option></select><span class="caret">▾</span></span>
+                <label class="k" for="rem">Raid reminder message</label><textarea id="rem">[Dibs] Review your eligible Pre-Dibs before the encounter. [%date %time]</textarea>
+              </div>
+            </section>
+          </div>
+        </div>
+
+        <div class="sticky-bar" id="bar" role="region" aria-label="Draft changes">
+          <div class="sum">
+            <b id="s-ch">2 changes</b>
+            <span class="st st-warn" id="s-w"><i class="g">!</i>1 warning</span>
+            <span class="st st-bad" id="s-e" hidden><i class="g">✕</i><span></span></span>
+            <span class="reason" id="s-r">Not saved yet</span>
+          </div>
+          <div class="actions"><button class="btn" type="button" id="discard">Discard</button><button class="btn primary" type="button" id="save">Save draft</button></div>
+        </div>
+
+        <footer class="ftr">
+          <div class="status"><span>Ledger <b>Primary</b></span><span class="dot">·</span><span>v0.8.10</span><span class="dot">·</span><span>Sync ready</span><span class="dot">·</span><span>Officer (Maelor)</span></div>
+          <button class="btn" type="button">Run readiness check</button>
+        </footer>
+      </div>
+    </div>
+  </div>
+
+  <div class="proto-note"><span>Prototype behaviour: change a stepper or toggle a rank → the counter, row marker and validation update · try Veteran = 1 (warning clears) or type 25 (error blocks Save) · index switches sections · header search filters Loot rows.</span></div>
+</div>
+
+<script>
+(function () {
+  // ----- section index -----
+  var panels = [].slice.call(document.querySelectorAll('.panel')), links = [].slice.call(document.querySelectorAll('.ix'));
+  function show(name) {
+    if (!document.getElementById('p-' + name)) name = 'ranks';
+    panels.forEach(function (p) { p.hidden = p.id !== 'p-' + name; });
+    links.forEach(function (a) { a.setAttribute('aria-current', a.dataset.p === name ? 'true' : 'false'); });
+    document.getElementById('rmain').scrollTop = 0;
+  }
+  links.forEach(function (a) { a.addEventListener('click', function (e) { e.preventDefault(); show(a.dataset.p); history.replaceState(null, '', '#' + a.dataset.p); }); });
+  document.querySelectorAll('[data-go]').forEach(function (a) { a.addEventListener('click', function (e) { e.preventDefault(); show(a.dataset.go); }); });
+  if (location.hash.length > 1) show(location.hash.slice(1));
+
+  var more = document.querySelectorAll('tr.more'), sa = document.getElementById('showall'), open = false;
+  sa.addEventListener('click', function () { open = !open; more.forEach(function (r) { r.hidden = !open; }); sa.textContent = open ? 'Show fewer' : 'Show all 8'; });
+
+  // ----- rank draft: dirty-state + validation -----
+  var tbody = document.getElementById('rkb'), rows = [].slice.call(tbody.querySelectorAll('tr.rk')), saved = {}, pub = {};
+  function cur(r) { return { en: r.querySelector('input[type=checkbox]').checked, raw: r.querySelector('.step input').value.trim() }; }
+  function num(raw) { return /^\d+$/.test(raw) ? parseInt(raw, 10) : NaN; }
+  rows.forEach(function (r) { pub[r.dataset.i] = { en: r.dataset.pe === '1', v: +r.dataset.pv }; var c = cur(r); saved[r.dataset.i] = { en: pub[r.dataset.i].en, v: pub[r.dataset.i].v }; });
+  var savedOnce = false;
+
+  function recalc() {
+    [].slice.call(tbody.querySelectorAll('tr.val')).forEach(function (v) { v.remove(); });
+    var changes = 0, warns = 0, errs = 0, prev = null;
+    rows.forEach(function (r) {
+      var c = cur(r), v = num(c.raw), i = r.dataset.i, p = pub[i], s = saved[i], step = r.querySelector('.step'), cell = r.querySelector('.cell-chg');
+      var bad = c.en && (isNaN(v) || v < 0 || v > 20);
+      step.classList.toggle('is-error', bad);
+      var parts = [];
+      if (c.en !== p.en) parts.push('Enabled ' + (p.en ? 'On → Off' : 'Off → On'));
+      if (!bad && v !== p.v && c.en) parts.push('Starting Dibs ' + p.v + ' → ' + v);
+      r.classList.toggle('mod', parts.length > 0);
+      cell.innerHTML = parts.length ? '<span class="chg">● Changed · ' + parts.join(' · ') + '</span>' : '<span class="chg none">—</span>';
+      if (c.en !== s.en || (c.en && (bad || v !== s.v))) changes++;
+      var msg = null, kind = '';
+      if (bad) { errs++; msg = '<span class="st st-bad"><i class="g">✕</i>Error</span>Starting Dibs for ' + r.dataset.n + ' must be a whole number from 0 to 20.'; kind = 'err'; }
+      else if (c.en) {
+        if (prev && v > prev.v) { warns++; msg = '<span class="st st-warn"><i class="g">!</i>Warning</span>' + r.dataset.n + ' starts with ' + v + ' Dibs, more than ' + prev.n + ' (' + prev.v + '). Higher ranks normally start with at least as many. You can still save.'; }
+        prev = { n: r.dataset.n, v: v };
+      }
+      if (msg) { var t = document.createElement('tr'); t.className = 'val ' + kind; t.innerHTML = '<td colspan="4">' + msg + '</td>'; r.after(t); }
+    });
+    var sCh = document.getElementById('s-ch'), sW = document.getElementById('s-w'), sE = document.getElementById('s-e'), sR = document.getElementById('s-r');
+    sCh.textContent = changes ? changes + (changes === 1 ? ' change' : ' changes') : 'No unsaved changes';
+    sW.hidden = !warns; sW.lastChild.textContent = warns + (warns === 1 ? ' warning' : ' warnings');
+    sE.hidden = !errs; sE.lastChild.textContent = errs + (errs === 1 ? ' error' : ' errors');
+    var save = document.getElementById('save'), disc = document.getElementById('discard');
+    save.disabled = !changes || errs > 0; disc.disabled = !changes;
+    save.textContent = errs ? '○ Save draft' : (changes ? 'Save draft' : '✓ Saved');
+    sR.innerHTML = errs ? '<i class="g">○</i>Fix ' + errs + (errs === 1 ? ' error' : ' errors') + ' to save' : (changes ? 'Not saved yet' : (savedOnce ? '<i class="g" style="color:var(--ok)">✓</i>Draft saved on this computer' : 'Nothing to save'));
+    var allDiff = rows.filter(function (r) { return r.classList.contains('mod'); }).length;
+    var ix = document.getElementById('ix-ranks'); ix.innerHTML = allDiff ? '<span aria-hidden="true">●</span> ' + allDiff : ''; ix.title = allDiff + ' modified';
+  }
+
+  rows.forEach(function (r) {
+    var chk = r.querySelector('input[type=checkbox]'), inp = r.querySelector('.step input'), step = r.querySelector('.step'), btns = r.querySelectorAll('.step button');
+    function sync() {
+      r.querySelector('.et').textContent = chk.checked ? 'On' : 'Off';
+      step.classList.toggle('is-disabled', !chk.checked); inp.disabled = !chk.checked; btns.forEach(function (b) { b.disabled = !chk.checked; });
+      step.title = chk.checked ? '' : 'Enable the rank to edit its Dibs';
+    }
+    chk.addEventListener('change', function () { sync(); recalc(); });
+    inp.addEventListener('input', recalc);
+    btns.forEach(function (b) { b.addEventListener('click', function () { var v = num(inp.value); v = isNaN(v) ? 0 : v; inp.value = Math.max(0, Math.min(20, v + (+b.dataset.d))); recalc(); }); });
+    inp.addEventListener('keydown', function (e) { if (e.key === 'ArrowUp') { e.preventDefault(); btns[1].click(); } if (e.key === 'ArrowDown') { e.preventDefault(); btns[0].click(); } });
+  });
+  document.getElementById('save').addEventListener('click', function () {
+    rows.forEach(function (r) { var c = cur(r); saved[r.dataset.i] = { en: c.en, v: c.en ? num(c.raw) : saved[r.dataset.i].v }; });
+    savedOnce = true; recalc();
+  });
+  document.getElementById('discard').addEventListener('click', function () {
+    rows.forEach(function (r) {
+      var s = saved[r.dataset.i], chk = r.querySelector('input[type=checkbox]'), inp = r.querySelector('.step input');
+      chk.checked = s.en; inp.value = s.v; chk.dispatchEvent(new Event('change'));
+    });
+  });
+  rows.forEach(function (r) { r.querySelector('input[type=checkbox]').dispatchEvent(new Event('change')); });
+
+  // ----- search filters Loot rows; Ctrl+F focuses search -----
+  var q = document.getElementById('q');
+  q.addEventListener('input', function () {
+    var v = q.value.trim().toLowerCase();
+    if (v) { open = true; sa.textContent = 'Show fewer'; }
+    document.querySelectorAll('.tbl.lr tbody tr').forEach(function (r) {
+      var ok = !v || r.textContent.toLowerCase().indexOf(v) > -1;
+      r.hidden = !ok || (!v && r.classList.contains('more') && !open);
+    });
+    if (!v) { more.forEach(function (r) { r.hidden = !open; }); }
+  });
+  document.addEventListener('keydown', function (e) { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); q.focus(); q.select(); } });
+})();
+</script>
+</body>
+</html>

@@ -1,5 +1,36 @@
 # Testing and development
 
+## Native Lua 5.1 loadability
+
+Every `.lua` file distributed from `src/` must compile with a native Lua 5.1.5
+compiler before integration. This is a separate required check from Fengari and
+Lua 5.4: those runtimes do not reproduce the WoW Lua 5.1 limits, including 60
+upvalues, 200 active locals, and register constraints.
+
+Run the repository guard with a verified Lua 5.1 compiler:
+
+```powershell
+.\tests\powershell\Test-DibsLua51Compilation.ps1 -LuacPath <path-to-luac-5.1.5>
+```
+
+The guard must compile every `src/**/*.lua`, report an advisory warning from
+45 upvalues and a reinforced warning from 50, and fail on native compilation
+errors or more than 60 upvalues. A `SKIPPED` result means compatibility was not
+validated; packaging and release CI must require the compiler and fail rather
+than treating a skip as success. The static threshold warnings are a
+maintainability policy, not a substitute for the native compiler.
+
+When validating from WSL with the Ubuntu `lua5.1` package, the native compiler
+can also be run directly over the shipped source tree:
+
+```bash
+cd /mnt/d/GitHub/RCLootCouncil_dibs
+find src -type f -name '*.lua' -print0 | xargs -0 -r -n 1 luac5.1 -p
+```
+
+This command validates Lua 5.1 syntax and compiler resource limits only; it is
+not WoW Retail runtime certification.
+
 The automated suite runs in Lua through Fengari with WoW, Ace3, and optional RCLootCouncil doubles:
 
 ```powershell

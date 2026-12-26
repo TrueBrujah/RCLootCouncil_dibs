@@ -1,110 +1,292 @@
+[CmdletBinding()]
 param(
   [string]$Root,
-  [string]$LuacPath
+  [string]$LuacPath,
+  [string[]]$LuacArguments = @(),
+  [switch]$SelfTestOnly
 )
 
 <#
 .SYNOPSIS
-  Guards the WoW Retail Lua 5.1 compilation limits for the addon source.
+  Compiles the distributed addon Lua files with native Lua 5.1 and checks upvalue budgets.
 
 .DESCRIPTION
-  WoW Retail runs Lua 5.1. Lua 5.1 allows a function at most 60 upvalues
-  (LUAI_MAXUPVALUES in luaconf.h) and 200 local variables per function. A
-  source file that exceeds either limit fails to load in the game, even when it
-  parses everywhere else.
+  Only src/**/*.lua is checked because the package copies src/ into the addon.
+  Functions using 45-49 upvalues are reported; functions using 50-60 are
+  reported as near the Lua 5.1 limit. More than 60 is a hard failure.
 
-  Fengari, the Lua 5.4-compatible interpreter used by the Fengari test suite,
-  does not reproduce the Lua 5.1 upvalue ceiling, so the automated Lua suite
-  cannot detect this class of defect. This guard therefore compiles every
-  addon source file with a real Lua 5.1 compiler.
-
-  The guard is skipped, not failed, when no Lua 5.1 compiler is available. The
-  build environment is expected to provide one; a skipped run is reported
-  explicitly so a missing tool is never mistaken for a passing check.
+  The built-in self-test verifies the compiler's detailed listing at the
+  warning thresholds and verifies native rejection of a function capturing
+  more than 60 upvalues. LuacArguments can prefix a compiler launcher, for
+  example wsl.exe --exec env LD_LIBRARY_PATH=... /path/to/luac5.1.
 #>
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-if ([string]::IsNullOrWhiteSpace($Root)) { $Root = (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) }
+
+if ([string]::IsNullOrWhiteSpace($Root)) {
+  $Root = (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent)
+}
+$Root = (Resolve-Path -LiteralPath $Root -ErrorAction Stop).Path
 
 function Resolve-Luac {
   param([string]$Explicit)
 
   if (-not [string]::IsNullOrWhiteSpace($Explicit)) {
-    if (-not (Test-Path -LiteralPath $Explicit -PathType Leaf)) {
-      throw "The Lua 5.1 compiler was not found at '$Explicit'."
+    if (Test-Path -LiteralPath $Explicit -PathType Leaf) {
+      return (Resolve-Path -LiteralPath $Explicit).Path
     }
-    return (Resolve-Path -LiteralPath $Explicit).Path
+
+    $explicitCommand = Get-Command $Explicit -CommandType Application -ErrorAction SilentlyContinue
+    if ($explicitCommand) { return $explicitCommand.Source }
+    throw "The Lua compiler was not found at '$Explicit' or on PATH."
   }
 
-  $candidates = @(
-    (Join-Path $env:LOCALAPPDATA 'Programs\Lua\luac.exe'),
-    (Join-Path $env:LOCALAPPDATA 'Programs\Lua\5.1\luac.exe'),
-    (Join-Path $env:ProgramFiles 'Lua\5.1\luac.exe'),
-    (Join-Path ${env:ProgramFiles(x86)} 'Lua\5.1\luac.exe')
-  )
+  $candidates = @()
+  if ($env:LOCALAPPDATA) {
+    $candidates += Join-Path $env:LOCALAPPDATA 'Programs\Lua\5.1\luac.exe'
+  }
+  if ($env:ProgramFiles) { $candidates += Join-Path $env:ProgramFiles 'Lua\5.1\luac.exe' }
+  if (${env:ProgramFiles(x86)}) { $candidates += Join-Path ${env:ProgramFiles(x86)} 'Lua\5.1\luac.exe' }
+
   foreach ($candidate in $candidates) {
-    if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
+    if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+      return (Resolve-Path -LiteralPath $candidate).Path
+    }
   }
 
-  $onPath = Get-Command 'luac5.1' -ErrorAction SilentlyContinue
-  if ($onPath) { return $onPath.Source }
+  $versionedCommand = Get-Command 'luac5.1' -CommandType Application -ErrorAction SilentlyContinue
+  if ($versionedCommand) { return $versionedCommand.Source }
 
-  return $null
+  if ($env:LOCALAPPDATA) {
+    $genericCandidate = Join-Path $env:LOCALAPPDATA 'Programs\Lua\luac.exe'
+    if (Test-Path -LiteralPath $genericCandidate -PathType Leaf) {
+      return (Resolve-Path -LiteralPath $genericCandidate).Path
+    }
+  }
+  $genericCommand = Get-Command 'luac' -CommandType Application -ErrorAction SilentlyContinue
+  if ($genericCommand) { return $genericCommand.Source }
+
+  throw 'A native Lua 5.1 compiler was not found. Install Lua 5.1 or pass -LuacPath.'
 }
 
-$luac = Resolve-Luac -Explicit $LuacPath
+$script:LuacPath = Resolve-Luac -Explicit $LuacPath
+$script:LuacArguments = @($LuacArguments)
 
-if (-not $luac) {
-  Write-Output 'RESULT: SKIPPED'
-  Write-Output 'No Lua 5.1 compiler was found.'
-  Write-Output 'The WoW Retail upvalue and local-variable limits were NOT checked.'
-  Write-Output 'Set -LuacPath to a Lua 5.1 luac.exe, or place luac5.1 on PATH.'
-  exit 0
+function Invoke-Luac {
+  param(
+    [Parameter(Mandatory = $true)]
+    [string[]]$Arguments,
+    [string]$InputText
+  )
+
+  $argumentsToRun = @($script:LuacArguments) + @($Arguments)
+  $previousErrorActionPreference = $ErrorActionPreference
+  try {
+    $ErrorActionPreference = 'Continue'
+    if ($PSBoundParameters.ContainsKey('InputText')) {
+      $output = $InputText | & $script:LuacPath @argumentsToRun 2>&1
+    }
+    else {
+      $output = & $script:LuacPath @argumentsToRun 2>&1
+    }
+  }
+  finally {
+    $ErrorActionPreference = $previousErrorActionPreference
+  }
+  $exitCode = $LASTEXITCODE
+  $outputText = (@($output) | ForEach-Object { "$_" }) -join [Environment]::NewLine
+
+  return [pscustomobject]@{
+    ExitCode = $exitCode
+    Output   = $outputText
+  }
 }
 
-$version = (& $luac -v 2>&1 | Out-String).Trim()
-Write-Output "Compiler: $luac"
-Write-Output "Version:  $version"
-if ($version -notmatch 'Lua 5\.1') {
-  throw "The compiler at '$luac' is not a Lua 5.1 compiler: $version"
+function Get-UpvalueRecords {
+  param([Parameter(Mandatory = $true)][string]$Listing)
+
+  $records = New-Object 'System.Collections.Generic.List[object]'
+  $functionName = 'unknown function'
+  foreach ($line in ($Listing -split '\r?\n')) {
+    if ($line -match '^\s*(?<name>.+?)\s+\(\d+\s+instructions?,') {
+      $functionName = $Matches.name.Trim()
+    }
+    if ($line -match '^\s*\d+\+?\s+params,\s+\d+\s+slots,\s+(?<count>\d+)\s+upvalues?,') {
+      $records.Add([pscustomobject]@{
+        Function = $functionName
+        Upvalues = [int]$Matches.count
+      })
+    }
+  }
+  return $records.ToArray()
+}
+
+function Get-UpvalueSeverity {
+  param([int]$Count)
+
+  if ($Count -gt 60) { return 'hard-fail' }
+  if ($Count -ge 50) { return 'reinforced-warning' }
+  if ($Count -ge 45) { return 'warning' }
+  return 'none'
+}
+
+function ConvertTo-LuacFileArgument {
+  param([Parameter(Mandatory = $true)][string]$Path)
+
+  if ([IO.Path]::DirectorySeparatorChar -eq '\' -and
+      [IO.Path]::GetFileName($script:LuacPath) -ieq 'wsl.exe') {
+    $converted = & $script:LuacPath --exec wslpath -a $Path 2>&1
+    $exitCode = $LASTEXITCODE
+    if ($exitCode -ne 0) {
+      throw "Could not convert '$Path' to a WSL path: $converted"
+    }
+    return (@($converted) | ForEach-Object { "$_" }) -join ''
+  }
+  return $Path
+}
+
+function New-CaptureSource {
+  param([ValidateRange(1, 100)][int]$Count)
+
+  $declarations = New-Object 'System.Collections.Generic.List[string]'
+  $references = New-Object 'System.Collections.Generic.List[string]'
+  for ($index = 1; $index -le $Count; $index++) {
+    $name = 'captured_{0:D3}' -f $index
+    $declarations.Add("local $name = $index")
+    $references.Add($name)
+  }
+  return (($declarations.ToArray() -join "`n") +
+    "`nreturn function() return " +
+    ($references.ToArray() -join ' + ') +
+    " end`n")
+}
+
+function Invoke-CompilerSelfTest {
+  Write-Output 'Running Lua 5.1 upvalue compiler self-test...'
+  $thresholdCases = @(
+    @{ Count = 44; Expected = 'none' }
+    @{ Count = 45; Expected = 'warning' }
+    @{ Count = 49; Expected = 'warning' }
+    @{ Count = 50; Expected = 'reinforced-warning' }
+    @{ Count = 60; Expected = 'reinforced-warning' }
+  )
+
+  foreach ($case in $thresholdCases) {
+    $listing = Invoke-Luac -Arguments @('-l', '-l', '-') -InputText (New-CaptureSource $case.Count)
+    if ($listing.ExitCode -ne 0) {
+      throw "Lua 5.1 could not list the $($case.Count)-capture self-test fixture: $($listing.Output)"
+    }
+
+    $records = @(Get-UpvalueRecords -Listing $listing.Output)
+    $captureFunction = @($records | Where-Object { $_.Upvalues -eq $case.Count } | Select-Object -First 1)
+    if ($captureFunction.Count -eq 0) {
+      throw "Lua 5.1 detailed listing did not report a function with $($case.Count) upvalues."
+    }
+
+    $actualSeverity = Get-UpvalueSeverity -Count $captureFunction[0].Upvalues
+    if ($actualSeverity -ne $case.Expected) {
+      throw "The $($case.Count)-upvalue threshold was classified as '$actualSeverity', expected '$($case.Expected)'."
+    }
+  }
+
+  $overLimit = Invoke-Luac -Arguments @('-p', '-') -InputText (New-CaptureSource 61)
+  if ($overLimit.ExitCode -eq 0) {
+    throw 'Lua 5.1 unexpectedly accepted a function with 61 captured upvalues.'
+  }
+  if ($overLimit.Output -notmatch '(?i)more than\s+60\s+upvalues') {
+    throw "Lua 5.1 rejected the 61-capture fixture for an unexpected reason: $($overLimit.Output)"
+  }
+  if ((Get-UpvalueSeverity -Count 61) -ne 'hard-fail') {
+    throw 'The upvalue classifier did not hard-fail counts above 60.'
+  }
+
+  Write-Output 'Self-test PASS: listing thresholds 44, 45, 49, 50, and 60.'
+  Write-Output 'Self-test PASS: native Lua 5.1 rejects a function with 61 captures.'
+}
+
+$versionResult = Invoke-Luac -Arguments @('-v')
+if ($versionResult.ExitCode -ne 0 -or $versionResult.Output -notmatch 'Lua\s+5\.1(?:\.\d+)?\b') {
+  throw "The compiler at '$script:LuacPath' is not a working Lua 5.1 compiler: $($versionResult.Output)"
+}
+Write-Output "Compiler: $script:LuacPath"
+Write-Output "Version:  $($versionResult.Output.Trim())"
+
+Invoke-CompilerSelfTest
+if ($SelfTestOnly) {
+  Write-Output 'RESULT: SELF-TEST PASS'
+  $global:LASTEXITCODE = 0
+  return
 }
 
 $sourceRoot = Join-Path $Root 'src'
 if (-not (Test-Path -LiteralPath $sourceRoot -PathType Container)) {
-  # A deployed addon folder has the sources at its root (Core.lua, ui/, modules/).
-  if ((Test-Path -LiteralPath (Join-Path $Root 'Core.lua') -PathType Leaf) -and
-      (Test-Path -LiteralPath (Join-Path $Root 'ui') -PathType Container)) {
-    $sourceRoot = $Root
-  }
-  else {
-    throw "The addon source directory was not found at '$sourceRoot'."
-  }
+  throw "The addon source directory was not found at '$sourceRoot'."
 }
 
-$files = @(Get-ChildItem -Path $sourceRoot -Recurse -Filter '*.lua' | Sort-Object FullName)
+$files = @(
+  Get-ChildItem -LiteralPath $sourceRoot -Recurse -File -Force |
+    Where-Object { $_.Extension -ceq '.lua' } |
+    Sort-Object FullName
+)
+if ($files.Count -eq 0) { throw "No src/**/*.lua addon files were found under '$sourceRoot'." }
 Write-Output ("Files:    {0,5}" -f $files.Count)
 
-$failures = [System.Collections.Generic.List[string]]::new()
+$failures = New-Object 'System.Collections.Generic.List[string]'
+$warnings = 0
 foreach ($file in $files) {
-  $output = & $luac -p -o NUL $file.FullName 2>&1
-  if ($LASTEXITCODE -ne 0) {
-    $relative = $file.FullName.Replace($Root + [System.IO.Path]::DirectorySeparatorChar, '')
-    $detail = (($output | Where-Object { $_ -and $_ -notmatch '^\s*$' }) -join ' ').Trim()
-    $failures.Add("$relative :: $detail")
+  $relative = $file.FullName.Substring($Root.TrimEnd([char[]]'\/').Length + 1).Replace('\', '/')
+  $compilerFile = ConvertTo-LuacFileArgument -Path $file.FullName
+  $compile = Invoke-Luac -Arguments @('-p', $compilerFile)
+  if ($compile.ExitCode -ne 0) {
+    $detail = $compile.Output.Trim()
+    if ($detail -match '(?i)more than\s+60\s+upvalues') {
+      $failures.Add("$relative :: HARD FAIL: exceeds the Lua 5.1 limit of 60 upvalues. $detail")
+    }
+    else {
+      $failures.Add("$relative :: compilation failed. $detail")
+    }
+    continue
+  }
+
+  $listing = Invoke-Luac -Arguments @('-l', '-l', $compilerFile)
+  if ($listing.ExitCode -ne 0) {
+    $failures.Add("$relative :: detailed listing failed. $($listing.Output.Trim())")
+    continue
+  }
+
+  $records = @(Get-UpvalueRecords -Listing $listing.Output)
+  if ($records.Count -eq 0) {
+    $failures.Add("$relative :: could not read function upvalue counts from the Lua 5.1 listing.")
+    continue
+  }
+
+  foreach ($record in $records) {
+    if ($record.Upvalues -gt 60) {
+      $failures.Add("$relative :: HARD FAIL: $($record.Function) has $($record.Upvalues) upvalues; Lua 5.1 allows at most 60.")
+      continue
+    }
+    if ($record.Upvalues -ge 50) {
+      $warnings++
+      Write-Output "WARNING (50+ upvalues): $relative :: $($record.Function) uses $($record.Upvalues)/60 upvalues."
+    }
+    elseif ($record.Upvalues -ge 45) {
+      $warnings++
+      Write-Output "WARNING (45+ upvalues): $relative :: $($record.Function) uses $($record.Upvalues)/60 upvalues."
+    }
   }
 }
 
 if ($failures.Count -gt 0) {
   Write-Output ''
-  Write-Output 'Lua 5.1 compilation failures:'
-  foreach ($failure in $failures) { Write-Output ("  " + $failure) }
+  Write-Output 'Lua 5.1 validation failures:'
+  foreach ($failure in $failures) { Write-Output "  $failure" }
   Write-Output ''
-  Write-Output ("RESULT: FAIL ({0} file(s))" -f $failures.Count)
+  Write-Output ("RESULT: FAIL ({0} failure(s), {1} warning(s))" -f $failures.Count, $warnings)
   exit 1
 }
 
 Write-Output ''
-Write-Output 'Every addon source file compiles under Lua 5.1.'
+Write-Output ("Every src/**/*.lua file compiles under Lua 5.1; {0} upvalue warning(s)." -f $warnings)
 Write-Output 'RESULT: PASS'
 exit 0
