@@ -326,12 +326,28 @@ function Dibs.PlayerUI.RenderSeasonCalendar(shell, parent, frame, editable)
     if hour and tonumber(hour) <= 23 then
       startMinutes = tonumber(hour) * 60 + tonumber(minute)
     end
+    -- FR-081: guild occurrences carry no raid references — the title is the
+    -- primary identifier, the kind tag takes the narrow group column and the
+    -- difficulty stays genuinely empty rather than Unknown. Raid rows are
+    -- unchanged; kind/title/description pass through for the popups either way.
+    local guild = row.kind == "GUILD"
+    local groupLabel, instanceLabel, difficultyLabel
+    if guild then
+      groupLabel = calendarText("SEASON_CALENDAR_GUILD_EVENT", "Guild event")
+      instanceLabel = row.title
+    else
+      groupLabel = currentChoices.groups[row.groupId]
+      instanceLabel = currentChoices.instances[row.instanceId]
+      difficultyLabel = row.difficulty
+    end
     return {
-      date = row.date, groupLabel = currentChoices.groups[row.groupId],
-      instanceLabel = currentChoices.instances[row.instanceId],
+      date = row.date, groupLabel = groupLabel,
+      instanceLabel = instanceLabel,
       timeLabel = tostring(row.time or calendarText("SEASON_CALENDAR_UNKNOWN", "Unknown")) .. " ("
         .. tostring(row.timeBasis or calendarText("SEASON_CALENDAR_UNKNOWN", "Unknown")) .. ")",
-      difficultyLabel = row.difficulty,
+      difficultyLabel = difficultyLabel,
+      kind = guild and "GUILD" or "RAID",
+      title = row.title, description = row.description,
       startMinutes = startMinutes,
       durationMinutes = tonumber(row.duration),
       -- Display-only identity passthrough: the configuration popup uses these
@@ -476,12 +492,23 @@ function Dibs.PlayerUI.RenderSeasonCalendar(shell, parent, frame, editable)
     local filtered = {}
     for _, row in ipairs(rows) do
       if row.eventId and row.date == day then
-        local group, instance = shortName(eventChoices.groups[row.groupId]), shortName(eventChoices.instances[row.instanceId])
-        if not group or not instance then return { status = "error" } end
-        filtered[#filtered + 1] = { id = row.eventId, revision = row.revision,
-          label = tostring(row.time or calendarText("SEASON_CALENDAR_UNKNOWN", "Unknown")) .. " — " .. group .. " — " .. instance,
-          data = { groupId = row.groupId, instanceId = row.instanceId, date = row.date,
-            time = row.time, timeBasis = row.timeBasis, duration = row.duration, difficulty = row.difficulty } }
+        -- FR-081: guild events carry no raid references — their title is the
+        -- label, and the data passthrough keeps kind/title for the edit chain.
+        if row.kind == "GUILD" then
+          local title = shortName(row.title)
+          if not title then return { status = "error" } end
+          filtered[#filtered + 1] = { id = row.eventId, revision = row.revision,
+            label = tostring(row.time or calendarText("SEASON_CALENDAR_UNKNOWN", "Unknown")) .. " — " .. title,
+            data = { kind = "GUILD", title = row.title, description = row.description, date = row.date,
+              time = row.time, timeBasis = row.timeBasis, duration = row.duration } }
+        else
+          local group, instance = shortName(eventChoices.groups[row.groupId]), shortName(eventChoices.instances[row.instanceId])
+          if not group or not instance then return { status = "error" } end
+          filtered[#filtered + 1] = { id = row.eventId, revision = row.revision,
+            label = tostring(row.time or calendarText("SEASON_CALENDAR_UNKNOWN", "Unknown")) .. " — " .. group .. " — " .. instance,
+            data = { groupId = row.groupId, instanceId = row.instanceId, date = row.date,
+              time = row.time, timeBasis = row.timeBasis, duration = row.duration, difficulty = row.difficulty } }
+        end
       end
     end
     local events = {}
@@ -498,10 +525,18 @@ function Dibs.PlayerUI.RenderSeasonCalendar(shell, parent, frame, editable)
     local filtered = {}
     for _, row in ipairs(rows) do
       if row.date == day then
-        local group, instance = shortName(current.groups[row.groupId]), shortName(current.instances[row.instanceId])
-        if not group or not instance then return { status = "error" } end
-        filtered[#filtered + 1] = { seriesId = row.seriesId, originalDate = row.originalDate,
-          date = row.date, label = row.time .. " — " .. group .. " — " .. instance }
+        -- FR-081: guild series rows are identified by their title alone.
+        if row.kind == "GUILD" then
+          local title = shortName(row.title)
+          if not title then return { status = "error" } end
+          filtered[#filtered + 1] = { seriesId = row.seriesId, originalDate = row.originalDate,
+            date = row.date, label = row.time .. " — " .. title }
+        else
+          local group, instance = shortName(current.groups[row.groupId]), shortName(current.instances[row.instanceId])
+          if not group or not instance then return { status = "error" } end
+          filtered[#filtered + 1] = { seriesId = row.seriesId, originalDate = row.originalDate,
+            date = row.date, label = row.time .. " — " .. group .. " — " .. instance }
+        end
       end
     end
     local items = {}
@@ -517,7 +552,8 @@ function Dibs.PlayerUI.RenderSeasonCalendar(shell, parent, frame, editable)
     return { status = "ready", guildKey = details.series.guildKey, seasonId = details.series.seasonId,
       seriesId = seriesId, originalDate = originalDate, seriesRevision = details.series.revision,
       exceptionState = exception and "present" or "absent", occurrenceRevision = exception and exception.revision or 0,
-      series = rule, occurrence = { groupId = rule.groupId, instanceId = rule.instanceId,
+      series = rule, occurrence = { kind = effective.kind or rule.kind,
+        groupId = rule.groupId, instanceId = rule.instanceId,
         date = exception and effective.date or originalDate, time = effective.time, timeBasis = effective.timeBasis,
         duration = effective.duration, difficulty = effective.difficulty } }
   end
@@ -619,10 +655,14 @@ function Dibs.PlayerUI.RenderSeasonCalendar(shell, parent, frame, editable)
           or Dibs.GetGuildKey() ~= request.guildKey then
           return false, "GUILD_SCOPE_CHANGED"
         end
+        -- FR-081: the kind mirror is part of the occurrence contract — guild
+        -- occurrences are invalid without it, and the whitelist reconstruction
+        -- must transport it exactly like the schedule fields.
         local data = { seriesId = request.seriesId, seriesRevision = request.seriesRevision,
           originalDate = request.originalDate, cancelled = false, date = request.data.date,
           time = request.data.time, timeBasis = request.data.timeBasis,
-          duration = request.data.duration, difficulty = request.data.difficulty }
+          duration = request.data.duration, difficulty = request.data.difficulty,
+          kind = request.data.kind }
         return submit("OCCURRENCE", request.seriesId .. "#" .. request.originalDate, request.occurrenceRevision, data)
       end
       local function editSeries(request, future)

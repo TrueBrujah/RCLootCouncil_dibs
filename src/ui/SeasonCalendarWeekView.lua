@@ -288,11 +288,18 @@ function WeekView.Render(shell, parent, state, options)
       local assigned = layout[index] or { column = 1, columns = 1 }
       local x, y, width, height = WeekView.BlockGeometry(dayIndex, occurrence.startMinutes,
         tonumber(occurrence.durationMinutes) or 60, assigned.column, assigned.columns)
+      -- FR-081: guild blocks show their title alone — the kind tag and an
+      -- empty difficulty line would be noise in a width-constrained block.
       local blockText = tostring(occurrence.timeLabel or "?") .. "\n"
-        .. tostring(occurrence.groupLabel or text("UNKNOWN", "Unknown")) .. " - "
-        .. tostring(occurrence.instanceLabel or text("UNKNOWN", "Unknown"))
-      if occurrence.difficultyLabel then
-        blockText = blockText .. "\n" .. tostring(occurrence.difficultyLabel)
+      if occurrence.kind == "GUILD" then
+        blockText = blockText .. tostring(occurrence.title or occurrence.instanceLabel
+          or text("UNKNOWN", "Unknown"))
+      else
+        blockText = blockText .. tostring(occurrence.groupLabel or text("UNKNOWN", "Unknown")) .. " - "
+          .. tostring(occurrence.instanceLabel or text("UNKNOWN", "Unknown"))
+        if occurrence.difficultyLabel then
+          blockText = blockText .. "\n" .. tostring(occurrence.difficultyLabel)
+        end
       end
       local block = ui.AddButton(shell, host, blockText, function()
         notify(options, "onEventClick", occurrence)

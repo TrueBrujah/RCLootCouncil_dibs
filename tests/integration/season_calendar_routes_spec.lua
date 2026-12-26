@@ -322,6 +322,128 @@ describe("Local season calendar routes", function()
     assert_equal("2026-09-01", rows[1].date)
   end)
 
+  writeDependentIt("creates and projects a guild event through the real protected route without any raid bootstrap", function()
+    local dibs, db, frame, find, click, set = scene(true)
+    frame.calendarStates.s1.calendar.selectedDate = "2026-09-01"
+    frame:Refresh()
+    click("Punctual sessions")
+    click("Create session")
+    -- The kind choice is the first discrimination; guild needs no group or raid.
+    set("Dropdown", "Event type", "GUILD")
+    assert_nil(find("Dropdown", "Raid"))
+    set("EditBox", "Title", "Crafting night")
+    set("EditBox", "Description (optional)", "Bring your professions.")
+    click("Next")
+    assert_nil(find("Dropdown", "Difficulty"))
+    set("EditBox", "Start time (HH:MM)", "20:30")
+    set("EditBox", "Time basis (for example server time)", "Server time")
+    set("EditBox", "Duration (minutes)", "120")
+    click("Next")
+    click("Save")
+    assert_not_nil(find("Label", "Session saved locally."))
+    local season = db.seasonCalendar.seasons.s1
+    local eventId, saved = next(season.events)
+    assert_not_nil(eventId)
+    assert_equal("GUILD", saved.data.kind)
+    assert_equal("Crafting night", saved.data.title)
+    assert_equal("Bring your professions.", saved.data.description)
+    assert_nil(saved.data.groupId)
+    assert_nil(saved.data.instanceId)
+    assert_nil(saved.data.difficulty)
+    -- Projection rows transport the guild identity for display.
+    local rows = assert(dibs.SeasonCalendar.ProjectMonth("s1", 2026, 9, 1))
+    assert_equal(1, #rows)
+    assert_equal("GUILD", rows[1].kind)
+    assert_equal("Crafting night", rows[1].title)
+    -- The player surface shows the title in the raid column and no fabricated
+    -- difficulty; the group column carries the localized kind tag.
+    local tables = {}
+    local addTable = dibs.AceGUI.AddTable
+    dibs.AceGUI.AddTable = function(shellArg, parentArg, columns, rows, ...)
+      tables[#tables + 1] = { columns = columns, rows = rows }
+      return addTable(shellArg, parentArg, columns, rows, ...)
+    end
+    -- The month grid hosts the day sessions table; pin the mode as the
+    -- controller defaults to the week grid (FR-076).
+    frame.calendarStates.s1.calendar.mode = "month"
+    frame.calendarStates.s1.calendar.selectedDate = "2026-09-01"
+    click("Calendar")
+    dibs.AceGUI.AddTable = addTable
+    local monthRows
+    for _, captured in ipairs(tables) do
+      for _, row in ipairs(captured.rows or {}) do
+        if row.eventId == eventId then monthRows = row end
+      end
+    end
+    assert_not_nil(monthRows)
+    assert_equal("Guild event", monthRows.groupLabel)
+    assert_equal("Crafting night", monthRows.instanceLabel)
+    assert_equal("", monthRows.difficultyLabel)
+  end)
+
+  writeDependentIt("creates and projects a weekly guild series through the real protected route", function()
+    local dibs, db, frame, find, click, set = scene(true)
+    frame.calendarStates.s1.calendar.selectedDate = "2026-09-01"
+    frame:Refresh()
+    click("Calendar"); click("Create weekly series")
+    set("Dropdown", "Event type", "GUILD")
+    assert_nil(find("Dropdown", "Raid"))
+    set("EditBox", "Title", "Social night")
+    click("Next")
+    assert_nil(find("Dropdown", "Difficulty"))
+    set("EditBox", "Start date (YYYY-MM-DD)", "2026-09-01")
+    set("Dropdown", "Weekday", 2)
+    set("EditBox", "Start time (HH:MM)", "20:30")
+    set("EditBox", "Time basis (for example server time)", "Server")
+    set("EditBox", "Duration (minutes)", "120")
+    click("Next"); click("Save")
+    assert_not_nil(find("Label", "Weekly series saved locally."))
+    local season = db.seasonCalendar.seasons.s1
+    local seriesId, saved = next(season.series)
+    assert_not_nil(seriesId)
+    assert_equal("GUILD", saved.data.kind)
+    assert_equal("Social night", saved.data.title)
+    assert_nil(saved.data.groupId)
+    assert_nil(saved.data.difficulty)
+    local rows = assert(dibs.SeasonCalendar.ProjectMonth("s1", 2026, 9, 1))
+    assert_true(#rows >= 4)
+    assert_equal("GUILD", rows[1].kind)
+    assert_equal("Social night", rows[1].title)
+  end)
+
+  writeDependentIt("edits a guild series occurrence schedule through the real recurring chain", function()
+    local dibs, db, frame, find, click, set = scene(true)
+    frame.calendarStates.s1.calendar.selectedDate = "2026-09-01"
+    frame:Refresh()
+    local season0 = db.seasonCalendar and db.seasonCalendar.seasons and db.seasonCalendar.seasons.s1
+    local result = dibs.ProtectedActions.Execute("season.calendar.write", nil, {
+      seasonId = "s1", entityType = "SERIES", expectedRevision = 0,
+      data = { kind = "GUILD", title = "Social night", startDate = "2026-09-01", weekday = 2,
+        time = "20:00", timeBasis = "server", duration = 120 },
+    })
+    assert_true(result.ok)
+    local season = db.seasonCalendar.seasons.s1
+    local seriesId = next(season.series)
+    frame:Refresh()
+    click("Recurring sessions")
+    set("Dropdown", "Select a recurring session", 1)
+    set("Dropdown", "Change scope", "occurrence")
+    click("Edit recurring session")
+    -- Occurrence scope: no title fields (inherited), no difficulty, schedule only.
+    assert_nil(find("EditBox", "Title"))
+    click("Next")
+    assert_nil(find("Dropdown", "Difficulty"))
+    set("EditBox", "Start time (HH:MM)", "21:00")
+    click("Next"); click("Confirm changes"); click("Save")
+    assert_not_nil(find("Label", "Recurring changes saved locally."))
+    local exception = season.occurrences[seriesId .. "#2026-09-01"]
+    assert_not_nil(exception)
+    assert_equal("GUILD", exception.data.kind)
+    assert_equal("21:00", exception.data.time)
+    assert_nil(exception.data.difficulty)
+    assert_nil(exception.data.title)
+  end)
+
   writeDependentIt("edits one recurrence with its real series and exception revisions", function()
     local dibs, db, frame, find, click, set = scene(true)
     click("Groups and raids")

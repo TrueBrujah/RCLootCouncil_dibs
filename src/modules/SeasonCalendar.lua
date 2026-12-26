@@ -978,18 +978,22 @@ function Calendar.GetSeriesDetails(seasonId, seriesId, originalDate)
     expectedRevision = 0, data = series.data })
   if not valid or not validPartition(series.data, series) then return nil, "CALENDAR_SCHEMA_UNSUPPORTED" end
   local rule = series.data
-  local group, instance = season.groups[rule.groupId], season.instances[rule.instanceId]
-  if type(group) ~= "table" or group.guildKey ~= context.guildKey or group.seasonId ~= seasonId
-    or group.id ~= rule.groupId or not integer(group.revision, 1, MAX_REVISION)
-    or type(instance) ~= "table" or instance.guildKey ~= context.guildKey or instance.seasonId ~= seasonId
-    or instance.id ~= rule.instanceId or not integer(instance.revision, 1, MAX_REVISION) then
-    return nil, "CALENDAR_SCHEMA_UNSUPPORTED"
-  end
-  for _, reference in ipairs({ { "GROUP", group }, { "INSTANCE", instance } }) do
-    local record = reference[2]
-    if not validateInput({ guildKey = context.guildKey, seasonId = seasonId, operationId = "projection",
-      entityType = reference[1], entityId = record.id, expectedRevision = 0, data = record.data }) then
+  -- FR-081: raid reference resolution is conditional, never weakened — guild
+  -- series structurally carry no references, so there is nothing to resolve.
+  if eventKind(rule) == "RAID" then
+    local group, instance = season.groups[rule.groupId], season.instances[rule.instanceId]
+    if type(group) ~= "table" or group.guildKey ~= context.guildKey or group.seasonId ~= seasonId
+      or group.id ~= rule.groupId or not integer(group.revision, 1, MAX_REVISION)
+      or type(instance) ~= "table" or instance.guildKey ~= context.guildKey or instance.seasonId ~= seasonId
+      or instance.id ~= rule.instanceId or not integer(instance.revision, 1, MAX_REVISION) then
       return nil, "CALENDAR_SCHEMA_UNSUPPORTED"
+    end
+    for _, reference in ipairs({ { "GROUP", group }, { "INSTANCE", instance } }) do
+      local record = reference[2]
+      if not validateInput({ guildKey = context.guildKey, seasonId = seasonId, operationId = "projection",
+        entityType = reference[1], entityId = record.id, expectedRevision = 0, data = record.data }) then
+        return nil, "CALENDAR_SCHEMA_UNSUPPORTED"
+      end
     end
   end
   if not seriesContains(rule, originalDate) then return nil, "OCCURRENCE_NOT_FOUND" end

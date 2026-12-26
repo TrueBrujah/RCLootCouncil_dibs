@@ -306,4 +306,62 @@ describe("Season calendar RSVP popup (FR-082)", function()
     assert_equal(2, saved.revision)
     popup.close()
   end)
+
+  local function guildOccurrence()
+    return { date = "2026-03-01", kind = "GUILD", title = "Crafting night",
+      description = "Bring your professions.", groupLabel = "Guild event",
+      instanceLabel = "Crafting night", timeLabel = "20:30 (server)",
+      difficultyLabel = "", eventId = "g1evt" }
+  end
+
+  local function enrollGuildEvent(dibs)
+    dibs.GetDB().seasonCalendar.seasons["season-1"].events.g1evt = {
+      guildKey = dibs.GetGuildKey(), seasonId = "season-1", id = "g1evt", revision = 1,
+      data = { kind = "GUILD", title = "Crafting night", description = "Bring your professions.",
+        date = "2026-03-01", time = "20:30", timeBasis = "server", duration = 120 } }
+  end
+
+  it("leads with the title and description for guild events and never claims implicit presence", function()
+    local dibs, enroll = prepare(PLAYER)
+    enrollGuildEvent(dibs)
+    enroll("p1", "player-realm")
+    local popup = assert(dibs.SeasonCalendarRSVP.OpenPopup(guildOccurrence(), { seasonId = "season-1" }))
+    assert_not_nil(findIn(popup.shell.window, "Label", "Crafting night"))
+    assert_not_nil(findIn(popup.shell.window, "Label", "Bring your professions."))
+    -- FR-081: guild events are opt-in — no implicit presence, ever.
+    assert_not_nil(findIn(popup.shell.window, "Label", "No response recorded."))
+    assert_nil(findIn(popup.shell.window, "Label", "counts as presence"))
+    popup.close()
+  end)
+
+  it("counts no non-respondents in the officer summary for guild events", function()
+    local dibs, enroll = prepare(OFFICER)
+    enrollGuildEvent(dibs)
+    enroll("o1", "officer-realm")
+    enroll("p1", "player-realm")
+    dibs.SeasonalRoster.GetOfficerEnrollments = function()
+      return { { enrollmentId = "o1", status = "APPROVED", character = "officer-realm" },
+        { enrollmentId = "p1", status = "APPROVED", character = "player-realm" } }
+    end
+    local popup = assert(dibs.SeasonCalendarRSVP.OpenPopup(guildOccurrence(), { seasonId = "season-1" }))
+    assert_not_nil(findIn(popup.shell.window, "Label", "Attendance summary"))
+    assert_nil(findIn(popup.shell.window, "Label", "No response:"))
+    popup.close()
+    -- Raid occurrences keep the non-respondent count exactly as before.
+    local raidPopup = assert(dibs.SeasonCalendarRSVP.OpenPopup(occurrence(), { seasonId = "season-1" }))
+    assert_not_nil(findIn(raidPopup.shell.window, "Label", "No response:"))
+    raidPopup.close()
+  end)
+
+  it("accepts responses on guild occurrences through the same owner-bound route", function()
+    local dibs, enroll = prepare(PLAYER)
+    enrollGuildEvent(dibs)
+    enroll("p1", "player-realm")
+    local popup = assert(dibs.SeasonCalendarRSVP.OpenPopup(guildOccurrence(), { seasonId = "season-1" }))
+    clickIn(popup.shell.window, "Confirm presence")
+    local saved = dibs.GetDB().seasonCalendar.seasons["season-1"].responses["p1:at:event:g1evt"]
+    assert_not_nil(saved)
+    assert_equal("CONFIRMED", saved.data.state)
+    popup.close()
+  end)
 end)

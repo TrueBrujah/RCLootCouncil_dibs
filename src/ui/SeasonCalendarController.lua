@@ -68,8 +68,13 @@ Dibs.SeasonCalendarController = Controller
 
 local PAGE_SIZE = 10
 local MAX_TOTAL = 2147483647
-local EVENT_FIELDS = { "groupId", "instanceId", "date", "time", "timeBasis", "duration", "difficulty" }
-local SERIES_FIELDS = { "groupId", "instanceId", "startDate", "endDate", "weekday", "time", "timeBasis", "duration", "difficulty" }
+-- FR-081: the lists union raid and guild fields; absent fields compare and
+-- copy as nil on both sides, so raid flows are byte-identical while guild
+-- titles, descriptions and occurrence kind mirrors survive the whole chain.
+local EVENT_FIELDS = { "kind", "title", "description", "groupId", "instanceId", "date",
+  "time", "timeBasis", "duration", "difficulty" }
+local SERIES_FIELDS = { "kind", "title", "description", "groupId", "instanceId", "startDate",
+  "endDate", "weekday", "time", "timeBasis", "duration", "difficulty" }
 local STATUS = {
   missing = "Calendar data missing.", unavailable = "Calendar unavailable.",
   stale = "Calendar data is stale.", conflicted = "Calendar data has unresolved conflicts.",
@@ -200,9 +205,23 @@ local function readPage(state, options)
     if type(row) ~= "table" or not validId(row.id) or seen[row.id]
       or not validInteger(row.revision, 1, MAX_TOTAL) or not validText(row.label, 160)
       or type(row.data) ~= "table" or row.data.date ~= date then return nil, "error" end
+    -- FR-081: validation is conditional on kind, never weakened — raid rows
+    -- keep the whole structural contract and forbid titles, guild rows require
+    -- their title and forbid raid references, exactly like the service.
+    local guildRow = row.data.kind == "GUILD"
     for _, field in ipairs(EVENT_FIELDS) do
       local value = row.data[field]
-      if field == "duration" then
+      if field == "kind" then
+        if value ~= nil and value ~= "GUILD" then return nil, "error" end
+      elseif field == "title" then
+        if guildRow and type(value) ~= "string" then return nil, "error" end
+        if not guildRow and value ~= nil then return nil, "error" end
+      elseif field == "description" then
+        if value ~= nil and (not guildRow or type(value) ~= "string") then return nil, "error" end
+      elseif field == "groupId" or field == "instanceId" or field == "difficulty" then
+        if guildRow and value ~= nil then return nil, "error" end
+        if not guildRow and type(value) ~= "string" then return nil, "error" end
+      elseif field == "duration" then
         if not validInteger(value, 1, 1440) then return nil, "error" end
       elseif type(value) ~= "string" then return nil, "error" end
     end
@@ -274,6 +293,14 @@ local function validSchedule(data)
     and (data.difficulty == "NORMAL" or data.difficulty == "HEROIC" or data.difficulty == "MYTHIC")
 end
 
+-- FR-081: guild series and occurrences share the timetable contract without
+-- the difficulty, which structurally cannot exist for them.
+local function validGuildTimetable(data)
+  local hour = type(data.time) == "string" and data.time:match("^([0-2][0-9]):[0-5][0-9]$")
+  return hour ~= nil and tonumber(hour) <= 23 and validText(data.timeBasis, 80)
+    and validInteger(data.duration, 1, 1440) and data.difficulty == nil
+end
+
 local function readRecurringDetail(options, selected)
   if type(options.getRecurringDetail) ~= "function" or type(selected) ~= "table" then return nil, "unavailable" end
   local ok, detail = pcall(options.getRecurringDetail, selected.seriesId, selected.originalDate)
@@ -288,16 +315,30 @@ local function readRecurringDetail(options, selected)
     or not ((detail.exceptionState == "absent" and detail.occurrenceRevision == 0)
       or (detail.exceptionState == "present" and detail.occurrenceRevision > 0))
     or type(rule) ~= "table" or type(occurrence) ~= "table"
-    or not validId(rule.groupId) or not validId(rule.instanceId)
     or not civil.ValidateDate(rule.startDate)
     or (rule.endDate ~= nil and (not civil.ValidateDate(rule.endDate) or rule.endDate < rule.startDate))
-    or not validInteger(rule.weekday, 1, 7) or not validSchedule(rule)
+    or not validInteger(rule.weekday, 1, 7)
     or not civil.ValidateDate(detail.originalDate) or detail.originalDate < rule.startDate
     or (rule.endDate ~= nil and detail.originalDate > rule.endDate)
     or type(civil.GetWeekday) ~= "function" or civil.GetWeekday(detail.originalDate) ~= rule.weekday
     or occurrence.groupId ~= rule.groupId or occurrence.instanceId ~= rule.instanceId
-    or not civil.ValidateDate(occurrence.date) or occurrence.date ~= selected.date
-    or not validSchedule(occurrence) then return nil, "error" end
+    or not civil.ValidateDate(occurrence.date) or occurrence.date ~= selected.date then
+    return nil, "error"
+  end
+  -- FR-081: reference and schedule validation is kind-conditional, never
+  -- weakened — raid series require group/instance and the raid schedule,
+  -- guild series forbid them and require the guild timetable and title.
+  local guildSeries = rule.kind == "GUILD"
+  if guildSeries then
+    if rule.groupId ~= nil or rule.instanceId ~= nil or not validText(rule.title, 160)
+      or not validGuildTimetable(rule) or not validGuildTimetable(occurrence) then
+      return nil, "error"
+    end
+  elseif rule.kind ~= nil
+    or not validId(rule.groupId) or not validId(rule.instanceId)
+    or not validSchedule(rule) or not validSchedule(occurrence) then
+    return nil, "error"
+  end
   if detail.exceptionState == "absent"
     and (occurrence.date ~= detail.originalDate or occurrence.time ~= rule.time
       or occurrence.timeBasis ~= rule.timeBasis or occurrence.duration ~= rule.duration
@@ -406,14 +447,23 @@ local function openSessionPopup(state, options, occurrence, alive, refresh, navi
   local kind = occurrence.eventId and text("POPUP_KIND_PUNCTUAL", "Punctual session")
     or text("POPUP_KIND_RECURRING", "Recurring session")
   ui.AddLabel(popupShell, parent, kind, true)
-  ui.AddLabel(popupShell, parent, tostring(occurrence.groupLabel or text("UNKNOWN", "Unknown"))
-    .. " — " .. tostring(occurrence.instanceLabel or text("UNKNOWN", "Unknown")), true)
+  -- FR-081: guild occurrences lead with their title and description, and
+  -- never show a difficulty line — the field structurally cannot exist.
+  if occurrence.kind == "GUILD" then
+    ui.AddLabel(popupShell, parent, tostring(occurrence.title or text("UNKNOWN", "Unknown")), true)
+    if type(occurrence.description) == "string" and occurrence.description ~= "" then
+      ui.AddLabel(popupShell, parent, occurrence.description, false)
+    end
+  else
+    ui.AddLabel(popupShell, parent, tostring(occurrence.groupLabel or text("UNKNOWN", "Unknown"))
+      .. " — " .. tostring(occurrence.instanceLabel or text("UNKNOWN", "Unknown")), true)
+  end
   ui.AddLabel(popupShell, parent, tostring(occurrence.timeLabel or "?"), false)
   if tonumber(occurrence.durationMinutes) then
     ui.AddLabel(popupShell, parent, text("POPUP_DURATION", "Duration:") .. " "
       .. tostring(occurrence.durationMinutes) .. " " .. text("POPUP_MINUTES", "min"), false)
   end
-  if occurrence.difficultyLabel then
+  if occurrence.difficultyLabel and occurrence.kind ~= "GUILD" then
     ui.AddLabel(popupShell, parent, tostring(occurrence.difficultyLabel), false)
   end
 
@@ -509,7 +559,8 @@ local function openSessionPopup(state, options, occurrence, alive, refresh, navi
   if rsvp and type(rsvp.RenderOfficerSummary) == "function" and type(options.seasonId) == "string" then
     local reference = rsvp.OccurrenceRef and rsvp.OccurrenceRef(occurrence)
     if reference then
-      rsvp.RenderOfficerSummary(popupShell, parent, { seasonId = options.seasonId, reference = reference })
+      rsvp.RenderOfficerSummary(popupShell, parent, { seasonId = options.seasonId, reference = reference,
+        kind = occurrence.kind })
       if type(rsvp.OpenPopup) == "function" then
         local rsvpText = Dibs.L and Dibs.L.SEASON_CALENDAR_RSVP_OPEN_RSVP or "Attendance (RSVP)"
         ui.AddButton(popupShell, parent, rsvpText, function()
@@ -831,8 +882,11 @@ function Controller.Render(shell, parent, state, options)
           local callbacks = { occurrence = "onEditOccurrence", future = "onEditFuture", series = "onEditSeries" }
           local callback = options[callbacks[target.scope]]
           if type(callback) ~= "function" then return false, "UNAVAILABLE" end
+          -- FR-081: occurrence exceptions mirror the series kind; the editor
+          -- output already strips kind when RAID, so copying it here only
+          -- ever transports the guild mirror the service cross-checks.
           local data = target.scope == "occurrence"
-            and copyFields(event, { "date", "time", "timeBasis", "duration", "difficulty" })
+            and copyFields(event, { "kind", "date", "time", "timeBasis", "duration", "difficulty" })
             or copyFields(event, SERIES_FIELDS)
           state.message = nil
           accepted, code = callback({ seriesId = current.seriesId, originalDate = current.originalDate,
@@ -999,7 +1053,12 @@ function Controller.Render(shell, parent, state, options)
   end
   ui.AddHeader(shell, parent, text("EVENTS", "Punctual sessions"))
   local status = projectionStatus(state, options)
-  if status ~= "ready" then
+  -- FR-081/FR-083 bootstrap coherence: a missing store means nothing exists
+  -- to conflict with, so creation must stay reachable — a guild event can be
+  -- the very first write of a virgin calendar, before any group or raid.
+  -- The missing message still renders below through the page path; every
+  -- other unreadable state offers no creation, exactly as before.
+  if status ~= "ready" and status ~= "missing" then
     ui.AddLabel(shell, parent, statusMessage(status), true)
     return { screen = state.screen, status = status }
   end

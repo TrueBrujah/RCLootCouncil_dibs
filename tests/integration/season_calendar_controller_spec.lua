@@ -221,6 +221,9 @@ describe("Unmounted calendar controller", function()
     }
     for status, message in pairs(messages) do
       source.status = status
+      -- A store in a non-ready state fails the page read the same way; the
+      -- two reads are independent mocks here, so the test mirrors the status.
+      source.pageStatus = status
       render()
       assert_not_nil(find("Label", message))
       assert_nil(find("Label", "No sessions in this calendar range."))
@@ -229,6 +232,7 @@ describe("Unmounted calendar controller", function()
       assert_nil(find("Label", "No punctual sessions on this day."))
       click("Calendar")
     end
+    source.pageStatus = nil
     source.status = "ready"
     options.getProjection = function() return { status = "ready", occurrences = { [2] = { date = "2026-12-01" } } } end
     assert_equal("error", render().status)
@@ -270,10 +274,14 @@ describe("Unmounted calendar controller", function()
     assert_equal("missing", render().status)
     assert_not_nil(find("Label", "Calendar data missing."))
     assert_nil(find("Label", "No sessions in this calendar range."))
+    source.pageStatus = "missing"
     click("Punctual sessions")
     assert_not_nil(find("Label", "Calendar data missing."))
     assert_nil(find("Label", "No punctual sessions on this day."))
-    assert_nil(find("Button", "Create session"))
+    -- Spec-approved bootstrap: session/series creation is an initial-bootstrap
+    -- operation on a missing store, exactly like group/instance creation.
+    assert_not_nil(find("Button", "Create session"))
+    source.pageStatus = nil
     click("Groups and raids")
     set("EditBox", "Group name", "First group")
     set("EditBox", "Raid name", "First raid")

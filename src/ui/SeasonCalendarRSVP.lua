@@ -110,6 +110,10 @@ function RSVP.RenderSection(shell, parent, params)
       .. text(stateText and stateText[1] or "STATE_CONFIRMED", stateText and stateText[2] or state.response.state)
     if state.response.reason then line = line .. " — " .. tostring(state.response.reason) end
     ui.AddLabel(shell, parent, line, true)
+  elseif params.kind == "GUILD" then
+    -- FR-081: guild events are opt-in by nature — no implicit presence, no
+    -- meaning attached to the absence of a response.
+    ui.AddLabel(shell, parent, text("IMPLICIT_GUILD", "No response recorded."), true)
   else
     ui.AddLabel(shell, parent, text("IMPLICIT",
       "No response recorded; your enrollment counts as presence."), true)
@@ -179,10 +183,15 @@ function RSVP.RenderOfficerSummary(shell, parent, params)
     end
   end
   ui.AddHeader(shell, parent, text("SUMMARY_TITLE", "Attendance summary"))
-  ui.AddLabel(shell, parent, text("SUMMARY_CONFIRMED", "Confirmed: ") .. counts.CONFIRMED
+  -- FR-081: for guild events the absence of a response means nothing — the
+  -- summary aggregates declared states only and never counts non-respondents.
+  local summaryLine = text("SUMMARY_CONFIRMED", "Confirmed: ") .. counts.CONFIRMED
     .. " — " .. text("SUMMARY_ABSENT", "Absent: ") .. counts.ABSENT
     .. " — " .. text("SUMMARY_TENTATIVE", "Tentative: ") .. counts.TENTATIVE
-    .. " — " .. text("SUMMARY_NO_RESPONSE", "No response: ") .. nonRespondents, true)
+  if params.kind ~= "GUILD" then
+    summaryLine = summaryLine .. " — " .. text("SUMMARY_NO_RESPONSE", "No response: ") .. nonRespondents
+  end
+  ui.AddLabel(shell, parent, summaryLine, true)
   local lines = {}
   for _, enrollment in ipairs(enrollments) do
     if enrollment.status == "APPROVED" then
@@ -228,11 +237,21 @@ function RSVP.OpenPopup(occurrence, context)
     local kind = occurrence.eventId and text("POPUP_KIND_PUNCTUAL", "Punctual session")
       or text("POPUP_KIND_RECURRING", "Recurring session")
     ui.AddLabel(popupShell, parent, kind, true)
-    ui.AddLabel(popupShell, parent, tostring(occurrence.groupLabel or text("UNKNOWN", "Unknown"))
-      .. " — " .. tostring(occurrence.instanceLabel or text("UNKNOWN", "Unknown")), true)
+    -- FR-081: guild occurrences lead with their title; the raid pair would
+    -- show the kind tag first, which inverts the information hierarchy.
+    if occurrence.kind == "GUILD" then
+      ui.AddLabel(popupShell, parent, tostring(occurrence.title or text("UNKNOWN", "Unknown")), true)
+      if type(occurrence.description) == "string" and occurrence.description ~= "" then
+        ui.AddLabel(popupShell, parent, occurrence.description, false)
+      end
+    else
+      ui.AddLabel(popupShell, parent, tostring(occurrence.groupLabel or text("UNKNOWN", "Unknown"))
+        .. " — " .. tostring(occurrence.instanceLabel or text("UNKNOWN", "Unknown")), true)
+    end
     ui.AddLabel(popupShell, parent, tostring(occurrence.timeLabel or "?"), false)
     RSVP.RenderSection(popupShell, parent, {
       seasonId = context.seasonId, reference = reference,
+      kind = occurrence.kind,
       onWritten = render,
       onReasonToggle = function(value)
         state.reasonState = state.reasonState == value and nil or value
@@ -243,7 +262,8 @@ function RSVP.OpenPopup(occurrence, context)
       onReasonEdit = function(value) state.reasonText = value or "" end,
       reasonValue = function() return state.reasonText end,
     })
-    RSVP.RenderOfficerSummary(popupShell, parent, { seasonId = context.seasonId, reference = reference })
+    RSVP.RenderOfficerSummary(popupShell, parent, { seasonId = context.seasonId, reference = reference,
+      kind = occurrence.kind })
     ui.AddButton(popupShell, parent, text("POPUP_CLOSE", "Close"), close, 160)
   end
   render()

@@ -26,9 +26,22 @@ local Dibs = _G.Dibs
 local Editor = {}
 Dibs.SeasonCalendarEditor = Editor
 
-local fields = { "groupId", "instanceId", "date", "time", "timeBasis", "duration", "difficulty" }
-local seriesFields = { "groupId", "instanceId", "startDate", "endDate", "weekday",
+-- FR-081: the draft unions carry guild fields alongside raid fields; which
+-- ones reach the wire is decided kind-aware at save time, never by the shape
+-- of the draft itself. kind defaults to RAID, exactly what legacy data means.
+local fields = { "kind", "title", "description", "groupId", "instanceId", "date",
   "time", "timeBasis", "duration", "difficulty" }
+local seriesFields = { "kind", "title", "description", "groupId", "instanceId", "startDate",
+  "endDate", "weekday", "time", "timeBasis", "duration", "difficulty" }
+-- Output shapes per kind: guild events never carry raid references, raid
+-- events never carry titles, and kind itself is only written when GUILD —
+-- raid data stays byte-identical to the pre-FR-081 shape.
+local raidEventOut = { "groupId", "instanceId", "date", "time", "timeBasis", "duration", "difficulty" }
+local guildEventOut = { "kind", "title", "description", "date", "time", "timeBasis", "duration" }
+local raidSeriesOut = { "groupId", "instanceId", "startDate", "endDate", "weekday",
+  "time", "timeBasis", "duration", "difficulty" }
+local guildSeriesOut = { "kind", "title", "description", "startDate", "endDate", "weekday",
+  "time", "timeBasis", "duration" }
 local weekdayNames = { "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday" }
 
 local function text(key, fallback)
@@ -46,12 +59,14 @@ function Editor.NewState(mode, initial)
   if (mode ~= "create" and mode ~= "edit") or (initial ~= nil and type(initial) ~= "table") then
     return nil, "invalid-parameters"
   end
-  return { mode = mode, step = 1, draft = copyFields(initial or {}, fields) }
+  local draft = copyFields(initial or {}, fields)
+  return { mode = mode, step = 1, draft = draft }
 end
 
 function Editor.NewSeriesState(initial)
   if initial ~= nil and type(initial) ~= "table" then return nil, "invalid-parameters" end
-  return { mode = "create-series", step = 1, draft = copyFields(initial or {}, seriesFields) }
+  local draft = copyFields(initial or {}, seriesFields)
+  return { mode = "create-series", step = 1, draft = draft }
 end
 
 function Editor.NewRecurringEditState(scope, initial)
@@ -59,17 +74,39 @@ function Editor.NewRecurringEditState(scope, initial)
     return nil, "invalid-parameters"
   end
   local isSeries = scope ~= "occurrence"
-  return { mode = "edit-recurring-" .. scope, step = 1,
-    draft = copyFields(initial, isSeries and seriesFields or fields) }
+  local draft = copyFields(initial, isSeries and seriesFields or fields)
+  return { mode = "edit-recurring-" .. scope, step = 1, draft = draft }
 end
 
 local function validChoice(choices, value)
   return type(value) == "string" and type(choices[value]) == "string" and choices[value] ~= ""
 end
 
+local function validText(value, bound)
+  return type(value) == "string" and #value >= 1 and #value <= bound
+    and value:match("%S") and not value:find("[%c]")
+end
+
 local function validate(state, options, step)
   local draft = state.draft
+  local guild = draft.kind == "GUILD"
   if step == 1 then
+    if guild then
+      -- FR-081: guild events are identified by their title; there are no
+      -- raid references to choose. The bounds mirror the service contract.
+      -- Occurrence exceptions never carry titles — those live on the series —
+      -- so their step 1 has nothing to validate at all.
+      if state.mode ~= "edit-recurring-occurrence" then
+        if not validText(draft.title, 120) then
+          return text("ERROR_TITLE", "Enter a title of 1 to 120 characters.")
+        end
+        if draft.description ~= nil and draft.description ~= ""
+          and not validText(draft.description, 2000) then
+          return text("ERROR_DESCRIPTION", "The description must stay under 2000 characters.")
+        end
+      end
+      return nil
+    end
     if not validChoice(options.groups, draft.groupId) then
       return text("ERROR_GROUP", "Choose a group.")
     end
@@ -108,7 +145,8 @@ local function validate(state, options, step)
     if not duration or duration ~= math.floor(duration) or duration < 1 or duration > 1440 then
       return text("ERROR_DURATION", "Enter a duration from 1 to 1440 minutes.")
     end
-    if draft.difficulty ~= "NORMAL" and draft.difficulty ~= "HEROIC" and draft.difficulty ~= "MYTHIC" then
+    if not guild and draft.difficulty ~= "NORMAL" and draft.difficulty ~= "HEROIC"
+      and draft.difficulty ~= "MYTHIC" then
       return text("ERROR_DIFFICULTY", "Choose a difficulty.")
     end
   end
@@ -221,10 +259,47 @@ function Editor.Render(shell, parent, state, options)
     or (isSeries and text("SERIES_CREATE", "Create a weekly series")
     or (state.mode == "create" and text("CREATE", "Create a session") or text("EDIT", "Edit a session"))))
   if state.message then ui.AddLabel(shell, parent, state.message, true) end
+  local guild = draft.kind == "GUILD"
+  local kindChoice = {
+    RAID = text("KIND_RAID", "Raid session"),
+    GUILD = text("KIND_GUILD", "Guild event"),
+  }
   if state.step == 1 then
+    -- FR-081: the kind is the first discrimination of the creation journey,
+    -- Outlook-style. It is immutable once saved — edit modes never offer it.
+    if state.mode == "create" or state.mode == "create-series" then
+      local initializingKind = true
+      local kindControl = ui.AddDropdown(shell, parent, text("KIND", "Event type"), kindChoice, function(value)
+        if initializingKind or not alive() then return end
+        -- nil is RAID everywhere below the UI, exactly the service semantics;
+        -- the discriminator is only ever written when it is GUILD.
+        local selected = value ~= "GUILD" and nil or "GUILD"
+        if selected ~= draft.kind then
+          draft.kind, state.message, state.confirmDelete = selected, nil, false
+          refresh(options)
+        end
+      end, 300)
+      if kindControl then ui.SetValue(kindControl, draft.kind or "RAID") end
+      initializingKind = false
+    end
+    if guild then
+      if isOccurrence then
+        ui.AddLabel(shell, parent, text("GUILD_OCCURRENCE_INHERITED",
+          "The title and description are inherited from the series; only the schedule can change here."), true)
+      else
+        ui.AddHeader(shell, parent, text("STEP_1_GUILD", "Step 1 of 3: Describe the event"))
+        ui.AddLabel(shell, parent, text("STEP_1_GUILD_HELP", "Guild events are visible to the whole guild; they carry no raid, group or difficulty."), true)
+        editField("title", text("EVENT_TITLE", "Title"))
+        editField("description", text("EVENT_DESCRIPTION", "Description (optional)"))
+      end
+    end
+    if not guild then
     ui.AddHeader(shell, parent, text("STEP_1", "Step 1 of 3: Choose the raid"))
     ui.AddLabel(shell, parent, text("STEP_1_HELP", "Choose who will attend and where the session takes place."), true)
-    if isOccurrence then
+    end
+    if guild then
+      -- No raid references exist for guild events; step 1 is complete above.
+    elseif isOccurrence then
       ui.AddLabel(shell, parent, text("RECURRING_INHERITED", "Group and raid are inherited from the series."), true)
       ui.AddLabel(shell, parent, text("GROUP", "Group") .. ": " .. tostring(options.groups[draft.groupId] or text("UNKNOWN", "Unknown")), true)
       ui.AddLabel(shell, parent, text("INSTANCE", "Raid") .. ": " .. tostring(options.instances[draft.instanceId] or text("UNKNOWN", "Unknown")), true)
@@ -303,15 +378,27 @@ function Editor.Render(shell, parent, state, options)
     editField("time", text("TIME", "Start time (HH:MM)"))
     editField("timeBasis", text("TIME_BASIS", "Time basis (for example server time)"))
     editField("duration", text("DURATION", "Duration (minutes)"))
-    selectField("difficulty", text("DIFFICULTY", "Difficulty"), difficulty)
+    if not guild then
+      selectField("difficulty", text("DIFFICULTY", "Difficulty"), difficulty)
+    end
   else
     ui.AddHeader(shell, parent, text("STEP_3", "Step 3 of 3: Review and save"))
     ui.AddLabel(shell, parent, text("STEP_3_HELP", "Nothing is saved until you select Save."), true)
     local summary = {}
-    if options.hideGroup ~= true then
-      summary[#summary + 1] = { text("GROUP", "Group"), options.groups[draft.groupId] }
+    if guild then
+      summary[#summary + 1] = { text("KIND", "Event type"), kindChoice[draft.kind] }
+      if not isOccurrence then
+        summary[#summary + 1] = { text("EVENT_TITLE", "Title"), draft.title }
+        if draft.description ~= nil and draft.description ~= "" then
+          summary[#summary + 1] = { text("EVENT_DESCRIPTION", "Description (optional)"), draft.description }
+        end
+      end
+    else
+      if options.hideGroup ~= true then
+        summary[#summary + 1] = { text("GROUP", "Group"), options.groups[draft.groupId] }
+      end
+      summary[#summary + 1] = { text("INSTANCE", "Raid"), options.instances[draft.instanceId] }
     end
-    summary[#summary + 1] = { text("INSTANCE", "Raid"), options.instances[draft.instanceId] }
     if isSeries then
       summary[#summary + 1] = { text("SERIES_FREQUENCY", "Frequency"), text("SERIES_WEEKLY", "Weekly") }
       summary[#summary + 1] = { text("SERIES_START", "Start date (YYYY-MM-DD)"), draft.startDate }
@@ -324,7 +411,9 @@ function Editor.Render(shell, parent, state, options)
     summary[#summary + 1] = { text("TIME", "Start time (HH:MM)"), draft.time }
     summary[#summary + 1] = { text("TIME_BASIS", "Time basis (for example server time)"), draft.timeBasis }
     summary[#summary + 1] = { text("DURATION", "Duration (minutes)"), draft.duration }
-    summary[#summary + 1] = { text("DIFFICULTY", "Difficulty"), difficulty[draft.difficulty] }
+    if not guild then
+      summary[#summary + 1] = { text("DIFFICULTY", "Difficulty"), difficulty[draft.difficulty] }
+    end
     for _, row in ipairs(summary) do
       ui.AddLabel(shell, parent, row[1] .. ": " .. tostring(row[2] or text("UNKNOWN", "Unknown")), true)
     end
@@ -351,8 +440,24 @@ function Editor.Render(shell, parent, state, options)
       if state.message then state.step = 1; refresh(options); return end
       state.message = validate(state, options, 2)
       if state.message then state.step = 2; refresh(options); return end
-      local event = copyFields(draft, isSeries and seriesFields or fields)
+      -- FR-081: the wire shape is decided by kind, never by the draft union —
+      -- guild output carries no raid references, raid output no titles, and
+      -- kind itself is written only when GUILD so raid data keeps the legacy
+      -- shape byte for byte.
+      local occurrenceGuildOut = { "kind", "date", "time", "timeBasis", "duration" }
+      local outFields
+      if state.mode == "edit-recurring-occurrence" then
+        -- Titles never live on occurrence exceptions, whatever the kind.
+        outFields = guild and occurrenceGuildOut
+          or { "groupId", "instanceId", "date", "time", "timeBasis", "duration", "difficulty" }
+      else
+        outFields = guild
+          and (isSeries and guildSeriesOut or guildEventOut)
+          or (isSeries and raidSeriesOut or raidEventOut)
+      end
+      local event = copyFields(draft, outFields)
       event.duration = tonumber(event.duration)
+      if event.description == "" then event.description = nil end
       if isSeries and event.endDate == "" then event.endDate = nil end
       invoke(state, options, options.onSave, event,
         isRecurring and text("RECURRING_SAVED", "Recurring session changes saved.")

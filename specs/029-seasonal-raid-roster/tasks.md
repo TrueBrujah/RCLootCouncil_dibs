@@ -559,13 +559,33 @@ Phases proposées :
   résolution de références raid conditionnelle, projection kind/titre/
   description avec fusion du titre série sur occurrences déplacées —
   6 scénarios de couverture, 73/73 unitaire vert, zéro régression
-- [ ] Présentation éditeur : choix du type séance raid / événement de guilde
-  en première discrimination + formulaire titre/description pour GUILD
-- [ ] Projection calendaire distincte en surface (libellé titre au lieu du
-  couple équipe/raid, pas de difficulté) — attention : displayOccurrence dans
-  PlayerUI exige aujourd'hui des libellés groupe/instance non nil, à adapter
-  AVANT toute création d'événement de guilde accessible en UI
-- [ ] Résumé officier adapté : pas de compte « sans réponse » pour GUILD
+- [x] Présentation éditeur (2026-12-24) : choix du type raid/guild en première
+  discrimination des parcours de création (dropdown, ré-affichage au changement),
+  formulaire titre/description pour GUILD, difficulté masquée, validation et
+  résumé kind-aware, forme filaire discriminée — nil vaut RAID partout, kind
+  n'est écrit que GUILD, titres jamais sur les occurrences (hérités de la série),
+  choix jamais offert en édition (immutabilité). Couverture : 3 scénarios
+  éditeur, 15/15 vert
+- [x] Projection calendaire distincte en surface (2026-12-24) : displayOccurrence
+  kind-aware (titre en colonne raid, tag type en colonne groupe, difficulté
+  vide honnête plutôt que Unknown), cellules mois compactes au titre seul,
+  blocs semaine au titre seul, popups RSVP/contrôleur au titre + description.
+  Validation de page kind-aware jamais affaiblie. Correction bootstrap cohérente
+  FR-083 : le verrou « missing » amont court-circuitait la création du tout
+  premier événement — la création est offerte sur magasin absent comme la spec
+  l'exige, les tests obsolètes contraires à la spec corrigés. Couverture :
+  end-to-end routes (création guild sur calendrier vierge par la vraie route
+  protégée, projection, libellés surface), 25/25 contrôleur, routes vertes
+- [x] Résumé officier adapté (2026-12-24) : pas de compte « sans réponse » pour
+  GUILD, pas de ligne de présence implicite — couverture 3 scénarios RSVP,
+  15/15 vert
+- [x] Chaîne récurrente guild complète (2026-12-24) : GetSeriesDetails résout
+  les références raid conditionnellement (service), validation récurrente
+  contrôleur kind-aware, fournisseurs eventPage/recurringPage/recurringDetail
+  discriminent les libellés titre, assemblage filaire d'occurrence transportant
+  le miroir de kind. Couverture end-to-end : série hebdomadaire guild créée et
+  projetée, occurrence de série guild éditée par la vraie chaîne récurrente
+  (miroir GUILD, pas de difficulté ni titre sur l'exception), 32/32 routes vert
 
 ### Alignement assistant Configure
 

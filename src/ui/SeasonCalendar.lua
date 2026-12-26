@@ -75,10 +75,15 @@ local function projectionError(code)
 end
 
 local function displayRow(occurrence)
+  -- FR-081: guild occurrences have no difficulty — an empty cell is honest,
+  -- whereas the shared fallback would fabricate Unknown for a field that
+  -- structurally cannot exist. Raid rows keep the fallback exactly as before.
+  local difficultyLabel = occurrence.kind == "GUILD" and "" or label(occurrence.difficultyLabel)
   return {
     date = occurrence.date, groupLabel = label(occurrence.groupLabel),
     instanceLabel = label(occurrence.instanceLabel), timeLabel = label(occurrence.timeLabel),
-    difficultyLabel = label(occurrence.difficultyLabel),
+    difficultyLabel = difficultyLabel,
+    kind = occurrence.kind, title = occurrence.title, description = occurrence.description,
     -- Display-only passthrough for the configuration popup (FR-079): identity
     -- and structured time never grant authority; revisions are re-fetched.
     startMinutes = occurrence.startMinutes, durationMinutes = occurrence.durationMinutes,
@@ -238,10 +243,17 @@ local function dayText(cell, selectedDate, count, previews, markers)
   end
   for _, occurrence in ipairs(previews or {}) do
     local time = occurrence.timeLabel:match("^(%d%d:%d%d)") or occurrence.timeLabel
-    lines[#lines + 1] = compact(time .. " " .. occurrence.groupLabel, 16)
-    lines[#lines + 1] = compact(occurrence.instanceLabel .. " · " .. occurrence.difficultyLabel, 16)
-    details[#details + 1] = occurrence.timeLabel .. " — " .. occurrence.groupLabel
-      .. " — " .. occurrence.instanceLabel .. " — " .. occurrence.difficultyLabel
+    if occurrence.kind == "GUILD" then
+      -- FR-081: the title is the whole identity of a guild occurrence in a
+      -- compact cell; a second raid-shaped line would be noise.
+      lines[#lines + 1] = compact(time .. " " .. occurrence.title, 16)
+      details[#details + 1] = occurrence.timeLabel .. " — " .. occurrence.title
+    else
+      lines[#lines + 1] = compact(time .. " " .. occurrence.groupLabel, 16)
+      lines[#lines + 1] = compact(occurrence.instanceLabel .. " · " .. occurrence.difficultyLabel, 16)
+      details[#details + 1] = occurrence.timeLabel .. " — " .. occurrence.groupLabel
+        .. " — " .. occurrence.instanceLabel .. " — " .. occurrence.difficultyLabel
+    end
   end
   local remaining = (count or 0) - #(previews or {})
   if remaining > 0 and previews and #previews > 0 then
