@@ -79,7 +79,7 @@ local function scene(locale)
     local eventName = kind == "Dropdown" and "OnValueChanged" or "OnTextChanged"
     control.callbacks[eventName](control, eventName, value)
   end
-  return dibs, state, options, source, render, find, click, set, function() return model end
+  return dibs, state, options, source, render, find, click, set, function() return model end, parent
 end
 
 describe("Unmounted calendar controller", function()
@@ -904,5 +904,124 @@ describe("Unmounted calendar controller", function()
     render()
     assert_not_nil(find("Label", "Calendar could not be displayed."))
     assert_nil(find("Label", "No punctual sessions on this day."))
+  end)
+
+  -- FR-085: direct-manipulation creation entries. The empty-day click opens
+  -- the kind-choice popup; the popup itself performs no write and only the
+  -- chosen kind preselects the wizard draft.
+  local function captureWindows(dibs)
+    local created = {}
+    local original = dibs.AceGUI.CreateWindow
+    dibs.AceGUI.CreateWindow = function(...)
+      local shell = original(...)
+      created[#created + 1] = shell
+      return shell
+    end
+    return created, function() dibs.AceGUI.CreateWindow = original end
+  end
+
+  local function findIn(root, kind, value)
+    for _, child in ipairs(root.children or {}) do
+      if child.kind == kind and type(child.text) == "string" and child.text:find(value, 1, true) then return child end
+      if child.kind == kind and type(child.label) == "string" and child.label:find(value, 1, true) then return child end
+      local found = findIn(child, kind, value)
+      if found then return found end
+    end
+  end
+
+  it("opens the kind-choice popup when an officer clicks an empty month day", function()
+    local dibs, state, options, _, render, _, click = scene()
+    options.onCreateEvent = function() error("popup must not write") end
+    render()
+    local created, restore = captureWindows(dibs)
+    click("15")
+    restore()
+    assert_equal(1, #created)
+    local window = created[1].window
+    assert_not_nil(findIn(window, "Label", "What do you want to schedule"))
+    assert_not_nil(findIn(window, "Button", "Raid session"))
+    assert_not_nil(findIn(window, "Button", "Guild event"))
+    assert_nil(state.editor)
+  end)
+
+  it("preselects the guild kind and prefills the date when the choice resolves", function()
+    local dibs, state, options, _, render, _, click = scene()
+    options.onCreateEvent = function() error("popup must not write") end
+    render()
+    local created, restore = captureWindows(dibs)
+    click("15")
+    local window = created[1].window
+    local guild = assert(findIn(window, "Button", "Guild event"))
+    guild.callbacks.OnClick(guild, "OnClick")
+    restore()
+    assert_equal("editor", state.screen)
+    assert_equal("GUILD", state.editor.draft.kind)
+    assert_equal("2026-12-15", state.editor.draft.date)
+  end)
+
+  it("keeps the raid choice kindless so raid data keeps the legacy shape", function()
+    local dibs, state, options, _, render, _, click = scene()
+    options.onCreateEvent = function() error("popup must not write") end
+    render()
+    local created, restore = captureWindows(dibs)
+    click("15")
+    local window = created[1].window
+    local raid = assert(findIn(window, "Button", "Raid session"))
+    raid.callbacks.OnClick(raid, "OnClick")
+    restore()
+    assert_equal("editor", state.screen)
+    assert_nil(state.editor.draft.kind)
+    assert_equal("2026-12-15", state.editor.draft.date)
+  end)
+
+  it("opens no creation popup on a busy day or a read-only surface", function()
+    local dibs, state, options, _, render, _, click, _, _, parent = scene()
+    options.onCreateEvent = function() error("popup must not write") end
+    options.getProjection = function()
+      return { status = "ready", timeBasis = "Server time", occurrences = {
+        { date = "2026-12-15", timeLabel = "20:30", groupLabel = "Group one",
+          instanceLabel = "Raid one", difficultyLabel = "Heroic" },
+      } }
+    end
+    render()
+    local created, restore = captureWindows(dibs)
+    local function clickPrefix(prefix)
+      local function walk(root)
+        for _, child in ipairs(root.children or {}) do
+          if child.kind == "Button" and type(child.text) == "string"
+            and child.text:sub(1, #prefix) == prefix then
+            child.callbacks.OnClick(child, "OnClick")
+            return true
+          end
+          if walk(child) then return true end
+        end
+      end
+      assert(walk(parent), "no day button starting with " .. prefix)
+    end
+    clickPrefix("15")
+    assert_equal(0, #created)
+    -- A read-only surface never offers creation, even on an empty day.
+    options.onCreateEvent = nil
+    options.getProjection = function()
+      return { status = "ready", timeBasis = "Server time", occurrences = {} }
+    end
+    render()
+    -- 15 is now the selected day (its caption is bracketed); any other empty
+    -- day proves the read-only surface never opens the creation popup.
+    click("16")
+    restore()
+    assert_equal(0, #created)
+  end)
+
+  it("keeps the creation popup out of unreadable projection states", function()
+    local dibs, state, options, _, render, _, click = scene()
+    options.onCreateEvent = function() error("popup must not write") end
+    options.getProjection = function() return { status = "conflicted" } end
+    render()
+    local created, restore = captureWindows(dibs)
+    click("15")
+    restore()
+    assert_equal(0, #created)
+    assert_nil(state.editor)
   end)
 end)

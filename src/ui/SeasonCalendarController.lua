@@ -430,7 +430,53 @@ end
 -- window released through the adapter OnClose chain; every action re-fetches
 -- fresh evidence through the exact events/recurring flows, so no new write
 -- path exists and stale popups fail closed through the generation checks.
-local function openSessionPopup(state, options, occurrence, alive, refresh, navigate)
+-- FR-085: direct-manipulation creation entry. The popup only offers the kind
+-- choice up front — it carries no data and performs no write itself; choosing
+-- a kind opens the ordinary creation wizard with date, time and kind
+-- preselected, and every save still travels the protected route. The popup is
+-- a pure presentation entry point and never grants authority.
+local function openCreateChoicePopup(state, options, dateISO, minutes, popupAlive, refresh)
+  local ui, editor, calendar = Dibs.AceGUI, Dibs.SeasonCalendarEditor, Dibs.RaidCalendar
+  if not ui or not editor or not calendar or type(ui.CreateWindow) ~= "function" then return end
+  if type(dateISO) ~= "string" or not calendar.ValidateDate(dateISO) then return end
+  if state.editor then
+    state.message = text("DRAFT_EXISTS", "A session draft already exists. Return to it before starting another.")
+    refresh()
+    return
+  end
+  local popupShell = ui.CreateWindow(text("CREATE_CHOICE_TITLE", "Create") .. " — " .. dateISO, 360, 200)
+  if not popupShell or not popupShell.window then return end
+  local host = popupShell.window
+  local function close()
+    if host and host.Hide then host:Hide() end
+  end
+  local parent = ui.Create(popupShell, "SimpleGroup", host) or host
+  if parent and parent.SetLayout then parent:SetLayout("List") end
+  if parent and parent.SetFullWidth then parent:SetFullWidth(true) end
+  ui.AddLabel(popupShell, parent, text("CREATE_CHOICE_HELP", "What do you want to schedule on this day?"), true)
+  local function beginCreation(kind)
+    if not popupAlive() then close() return end
+    if state.editor then close() refresh() return end
+    local initial = { date = dateISO, kind = kind }
+    if type(minutes) == "number" then
+      local hour = math.floor(minutes / 60)
+      initial.time = string.format("%02d:%02d", hour, minutes - hour * 60)
+    end
+    state.calendar.selectedDate = dateISO
+    state.editor = editor.NewState("create", initial)
+    state.editTarget, state.screen, state.message = nil, "editor", nil
+    close()
+    refresh()
+  end
+  ui.AddButton(popupShell, parent, text("KIND_RAID", "Raid session"), function()
+    beginCreation(nil)
+  end, 260)
+  ui.AddButton(popupShell, parent, text("KIND_GUILD", "Guild event"), function()
+    beginCreation("GUILD")
+  end, 260)
+end
+
+local function openSessionPopup(state, options, occurrence, popupAlive, refresh, navigate)
   local ui, editor, calendar = Dibs.AceGUI, Dibs.SeasonCalendarEditor, Dibs.RaidCalendar
   if not ui or not editor or not calendar or type(ui.CreateWindow) ~= "function" then return end
   if type(occurrence) ~= "table" or type(occurrence.date) ~= "string" then return end
@@ -494,7 +540,7 @@ local function openSessionPopup(state, options, occurrence, alive, refresh, navi
 
   if editable and occurrence.eventId and type(options.onEditEvent) == "function" then
     ui.AddButton(popupShell, parent, text("EDIT_EVENT", "Edit selected session"), function()
-      if not alive() then close() return end
+      if not popupAlive() then close() return end
       if state.editor then
         state.message = text("DRAFT_EXISTS", "A session draft already exists. Return to it before starting another.")
         close(); refresh(); return
@@ -516,7 +562,7 @@ local function openSessionPopup(state, options, occurrence, alive, refresh, navi
 
   if editable and occurrence.seriesId and not occurrence.eventId then
     ui.AddButton(popupShell, parent, text("EDIT_RECURRING", "Edit recurring session"), function()
-      if not alive() then close() return end
+      if not popupAlive() then close() return end
       state.calendar.selectedDate = occurrence.date
       state.recurringSelected = { seriesId = occurrence.seriesId,
         originalDate = occurrence.originalDate or occurrence.date, date = occurrence.date }
@@ -531,7 +577,7 @@ local function openSessionPopup(state, options, occurrence, alive, refresh, navi
     local confirmLabel
     local cancelButton
     cancelButton = ui.AddButton(popupShell, parent, text("CANCEL_SESSION", "Cancel this session"), function()
-      if not alive() then close() return end
+      if not popupAlive() then close() return end
       if not confirming then
         confirming = true
         if confirmLabel and ui.SetText then ui.SetText(confirmLabel, text("CANCEL_WARNING",
@@ -590,6 +636,15 @@ function Controller.Render(shell, parent, state, options)
   local generation = state.renderVersion
   local function alive()
     return state.renderVersion == generation and not state.pending and not state.busy
+      and not (state.editor and (state.editor.busy or state.editor.pending))
+  end
+  -- Popup windows are separate top-level frames: they survive the calendar
+  -- re-renders that release embedded widgets, so the render-generation guard
+  -- does not apply to them. Their buttons only need the pending/busy guard —
+  -- state itself persists across renders and every write revalidates through
+  -- the protected route regardless.
+  local function popupAlive()
+    return not state.pending and not state.busy
       and not (state.editor and (state.editor.busy or state.editor.pending))
   end
   local function refresh()
@@ -698,17 +753,9 @@ function Controller.Render(shell, parent, state, options)
         registrationMarkers = options.registrationMarkers,
         onSlotClick = type(options.onCreateEvent) ~= "function" and nil or function(dateISO, minutes)
           if not alive() then return end
-          if state.editor then
-            state.message = text("DRAFT_EXISTS", "A session draft already exists. Return to it before starting another.")
-          elseif type(dateISO) == "string" and type(minutes) == "number"
-            and calendar.ValidateDate(dateISO) then
-            local hour = math.floor(minutes / 60)
-            state.calendar.selectedDate = dateISO
-            state.editor = editor.NewState("create", { date = dateISO,
-              time = string.format("%02d:%02d", hour, minutes - hour * 60) })
-            state.editTarget, state.screen, state.message = nil, "editor", nil
-          end
-          refresh()
+          if type(dateISO) ~= "string" or type(minutes) ~= "number"
+            or not calendar.ValidateDate(dateISO) then return end
+          openCreateChoicePopup(state, options, dateISO, minutes, popupAlive, refresh)
         end,
         onEventClick = function(occurrence)
           if not alive() or type(occurrence) ~= "table" or type(occurrence.date) ~= "string"
@@ -716,7 +763,7 @@ function Controller.Render(shell, parent, state, options)
           state.calendar.selectedDate = occurrence.date
           state.eventPage, state.selected, state.confirmCancel = 1, nil, false
           state.recurringPage, state.recurringSelected, state.recurringScope = 1, nil, nil
-          openSessionPopup(state, options, occurrence, alive, refresh, navigate)
+          openSessionPopup(state, options, occurrence, popupAlive, refresh, navigate)
         end,
       })
       if not model then
@@ -733,9 +780,18 @@ function Controller.Render(shell, parent, state, options)
       end, onRefresh = refresh,
       registrationMarkers = options.registrationMarkers,
       onRegistrationDay = options.onRegistrationDay,
-      onSelectDay = function()
+      onSelectDay = function(dateISO, count, projectionStatus)
         state.eventPage, state.selected, state.confirmCancel = 1, nil, false
         state.recurringPage, state.recurringSelected, state.recurringScope = 1, nil, nil
+        -- FR-085: clicking an empty day on an editable surface offers direct
+        -- creation. The popup only opens when the projection is meaningfully
+        -- readable — "missing" is the bootstrap case where creation is the
+        -- intended path; any other unreadable state stays purely selective.
+        if type(options.onCreateEvent) ~= "function" then return end
+        if not alive() or type(dateISO) ~= "string" then return end
+        if projectionStatus ~= "ready" and projectionStatus ~= "missing" then return end
+        if (tonumber(count) or 0) > 0 then return end
+        openCreateChoicePopup(state, options, dateISO, nil, popupAlive, refresh)
       end,
       onEventClick = function(occurrence)
         if not alive() or type(occurrence) ~= "table" or type(occurrence.date) ~= "string"
@@ -743,7 +799,7 @@ function Controller.Render(shell, parent, state, options)
         state.calendar.selectedDate = occurrence.date
         state.eventPage, state.selected, state.confirmCancel = 1, nil, false
         state.recurringPage, state.recurringSelected, state.recurringScope = 1, nil, nil
-        openSessionPopup(state, options, occurrence, alive, refresh, navigate)
+        openSessionPopup(state, options, occurrence, popupAlive, refresh, navigate)
       end,
     })
     if not model then

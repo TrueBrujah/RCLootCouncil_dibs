@@ -506,7 +506,31 @@ balayage des candidats différés. Projection de lecture
   révision avec précondition CAS correcte
 - [ ] Validation client WoW réel du parcours complet multi-clients si possible
 
-### FR-084 — absorption Seasons dans le calendrier-hub
+### FR-085 — Interactions de création directes calendaires (révision 2026-12-25)
+
+- [x] Révision de spécification consignée (spec.md, section FR-085) : modèle de
+  manipulation directe à la Outlook — clic jour vide → popup de choix du type,
+  clic créneau semaine → même popup, clic occurrence → popup de séance (contrat
+  existant documenté comme chemin canonique de modification)
+- [x] Popup de choix raid/événement : pure entrée de présentation, aucune
+  écriture ; le choix préselectionne le kind du brouillon et préremplit date
+  (mois) ou date+heure (semaine) ; le type reste modifiable dans l'assistant
+- [x] Correctif racine en jeu (2026-12-25) : le garde-fou de génération de
+  rendu tuait les boutons des popups après tout rafraîchissement de la grille —
+  les fenêtres popup survivent aux re-rendus qui recyclent les widgets
+  embarqués ; elles utilisent désormais une vivacité sans génération
+  (pending/busy uniquement). Correctif appliqué aux deux popups (création et
+  séance) — le popup de séance avait le même bug latent lors de rafraîchissements
+  de synchronisation pendant son ouverture
+- [x] Vue mensuelle : le compte d'occurrences et le statut de projection
+  voyagent avec la notification de sélection — le popup ne s'ouvre que sur jour
+  réellement vide, projection « ready » ou « missing » (amorçage), surface
+  éditable ; jamais en lecture seule, jamais sur état illisible
+- [x] Couverture : 5 scénarios contrôleur (ouverture popup, préselection guild
+  + date, raid sans kind, aucun popup jour occupé ni lecture seule, aucun popup
+  projection illisible) — 30/30 contrôleur, routes/RSVP/week-view verts
+
+## FR-084 — absorption Seasons dans le calendrier-hub
 
 Inventaire consigné (2026-12-24) — la surface Seasons vit dans OfficerUI.lua
 (~13 000 lignes, dont plusieurs milliers pour les panneaux saison), organisée

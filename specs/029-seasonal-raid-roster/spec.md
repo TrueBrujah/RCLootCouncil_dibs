@@ -633,7 +633,33 @@ sans créer de chemin d'autorité nouveau. L'assistant de première installation
 MUST présenter la création de saison dans la même surface visuelle que le
 travail quotidien.
 
-#### FR-081 — spécification détaillée des événements de guilde (révision du 2026-12-24)
+#### Revision 2026-12-25 — direct calendar creation interactions (FR-085)
+
+In-game feedback showed the embedded creation entry was not discoverable and
+the kind dropdown inside the wizard was easy to miss. The calendar now follows
+the direct-manipulation model officers expect from Outlook-style calendars:
+
+- **Empty-day click (month view, officer surface)**: clicking a day cell that
+  carries no occurrence opens a small creation popup offering the two kinds up
+  front — raid session or guild event — instead of requiring the side panel.
+  Choosing a kind opens the creation wizard with the date prefilled and the
+  kind preselected; the in-wizard type dropdown remains available as a
+  redundant switch. Days that already carry occurrences keep the existing
+  selection behavior; creation on those days stays available through the day
+  panel action.
+- **Empty-slot click (week view, officer surface)**: the existing slot click
+  now routes through the same creation popup with date and time prefilled,
+  replacing the implicit raid-kind draft.
+- **Occurrence click**: unchanged — the session popup already exposes edit,
+  cancellation, and RSVP actions; this revision documents that contract as
+  the canonical modification path.
+- The player surface stays read-only: no creation popup ever appears there,
+  and the creation popup never grants authority — every save still travels the
+  protected route with its own validation.
+- The creation popup is a pure presentation entry point: it carries no data
+  and performs no writes itself.
+
+## FR-081 — spécification détaillée des événements de guilde (révision du 2026-12-24)
 
 Périmètre : des événements de guilde sans instance ni difficulté de raid —
 soirées métiers, événements PvP, activités sociales — portés par le même

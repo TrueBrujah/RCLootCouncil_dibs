@@ -368,7 +368,10 @@ function View.Render(shell, parent, state, options)
       local caption, help = dayText(cell, state.selectedDate, counts[cell.date], previews[cell.date], markers[cell.date])
       local button = ui.AddButton(shell, row, caption, function()
         state.selectedDate, state.page = cell.date, 1
-        notify(options, "onSelectDay", cell.date)
+        -- FR-085: the count travels with the notification so the controller
+        -- can offer direct creation on empty days without re-reading the
+        -- projection; nil means the count is unknown, never zero.
+        notify(options, "onSelectDay", cell.date, counts[cell.date], projection.status)
         if markers[cell.date] and type(options.onRegistrationDay) == "function" then
           options.onRegistrationDay(cell.date)
           return
