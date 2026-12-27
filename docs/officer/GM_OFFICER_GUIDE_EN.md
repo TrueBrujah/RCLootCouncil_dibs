@@ -8,7 +8,131 @@ Navigation labels are localized, and disabled modules can hide their pages.
 Screenshot paths marked pending identify missing Retail captures, not delivered
 images or proof of current-client validation.
 
+### Operational consolidation — 0.9.1-dev.5 candidate
+
+The dashboard shows service state and a contextual next action before activity and
+statistics. “Season available” is a data-availability statement, not a guarantee of
+accounting integrity. Recovery diagnostics remain separate from authorized history
+reads. Missing optional RCLootCouncil integration does not globally block standalone Dibs.
+
+“Close without correction” describes a conclusion without changing Dibs balances.
+Its existing canonical prerequisites still apply; the release gate remains closed
+in this candidate. Delivery receipt is neither approval nor confirmation of guild-wide
+convergence. Local backup snapshots share the addon’s SavedVariables files: keep an
+independent copy before cleanup. Fresh external canonical recovery still awaits its
+authority decision. Actual Retail interaction remains unverified (N16–N18).
+
 ## Purpose and limits
+
+### Progressive setup — 0.9.1-dev.5 candidate
+
+A fresh guild installation exposes only **Guided Setup**. Choose a profile,
+review changes and configure the guild foundation with the required permissions;
+the custom profile also exposes foundation setup inside the wizard. Configuration
+tools then appear, followed by operational pages when their own season,
+published rank-rule and ledger prerequisites are satisfied. A wizard stage click
+or bootstrap season does not complete setup. Optional integrations remain optional.
+
+Upgrades retain historical review and repair workflows. Members see a public
+waiting page until guild setup permits their sections; enrollment is available
+before season activation. Published category names and descriptions belong to your
+guild, without a fixed progression weekday or universal Officer/Core assertion.
+Add raid nights with a named day and clock input instead of protocol syntax.
+
+Season preparation uses the same organization in **Configure**, direct creation
+and draft editing: name, required dates and one **Normal / Heroic / Mythic**
+checkbox group first. These choices are both raid difficulties and player signup
+categories; select at least one. After registration opens, players can choose one
+of these categories when multiple choices are available; requested path and Officer
+review remain separate. Optional nights, end dates, rules and
+supplementary settings use expandable sections with summaries. Collapsing a section
+retains its inputs; a validation error opens the relevant section. Save the chosen
+categories before opening a draft's registration. Published custom categories and
+existing registrations remain unchanged; the technical catalog is available only
+for already-published seasons. Historical descriptors removed from a draft are
+retained inactive, not deleted.
+
+In the season's supplementary settings, expand rank allocations to review each
+guild rank with the same enable and +/- controls as **Rank Rules**. Save each
+working value explicitly; unconfigured ranks remain unconfigured until saved.
+Publish the season allocation snapshot separately before activation. Changing
+these settings does not rewrite existing ledger entries.
+Guided Setup's rank correction prefers your selected editable raid season, then
+the editable accounting season, then the only editable season. It opens
+Configuration with the rank controls expanded (stage 3 for drafts); it does not
+activate that season. If several seasons remain ambiguous, select the intended
+season rather than configuring another season silently.
+Season Operations now shows dates and the approved-enrollment count before the
+actions. The full roster is loaded only when opening Roster.
+For published categories, edit names, descriptions and active flags in named
+fields (four entries per page); existing IDs are immutable, and unsaved drafts
+are retained by season. Saving requires a reason and the original revision.
+Reload explicitly to discard a stale draft. Adding a category does not save it.
+Rules have rich-text source editing and rendered preview; promotion criteria
+remain plain text. URLs do not open an external browser. This is not WYSIWYG:
+editing or previewing never publishes a rule. Expand rules in Configuration;
+**Publish season rules and Core criteria** appears before the editor. Enter a
+change reason; only GM/Officers publish. Players see the **published revision**,
+never your local draft. Conflicts retain local input; **Reload** discards it explicitly.
+When a new publication is received, an open Player rules view refreshes and shows
+the revision; offline clients catch up during their next valid synchronization.
+
+Before activation, Configuration also offers **Season dates and weekly raid nights**
+in registration-open, review and ready states. Edit dates, hours and weekdays,
+then enter a reason. **Review dates and raid nights** displays the resulting
+registration status without saving; **Confirm and save dates and raid nights**
+appends an audited revision. Changed input, reason, revision or effective status
+requires another preview. Active, completed and archived seasons remain locked.
+Existing enrollments, rules, allocations and ledger remain unchanged. Older
+clients cannot follow timing revisions and must upgrade.
+Individual raid nights do not yet support start and end dates; the season's own
+dates do not create dated calendar events.
+
+In **Configure**, progression and standard profiles can also prepare a raid-season
+draft. Select **Prepare a raid-season draft with this setup**, enter its name,
+season/registration dates, categories and optional raid nights/rules, then use
+**Apply this setup** once. The form is optional and does not guess your guild's
+raid nights, promotion rules or allocations. Invalid input stays on Configure.
+The result links to Seasonal Roster for review; publishing, opening registration
+and activating remain explicit steps. Existing raid seasons are preserved, and a
+disabled Seasonal Roster module is not enabled by this action.
+
+Once an enabled, accessible seasonal workspace contains seasons, **Seasons**
+is the single season navigation entry; **Seasonal Roster** remains its name in
+empty/disabled contexts. **Seasons** and **Season calendar** are under **Guild
+Rules**; **Guided Setup**, **Guild Setup Checks**, and **Guild Ledgers** remain
+under **Guild Setup**. Use **Season Operations**, **Configuration**, **Roster**,
+**Identity Review**, and **Revision History** to find each task. Switching tabs
+does not submit changes; the selected season and unfinished entries remain in the
+open window. Creation remains a separate ordered form. **Revision History**
+provides **Historical accounting seasons** and **Historical / advanced rank
+rules** with **Back to Seasons**. Old routes remain supported; they are not
+additional default navigation entries.
+
+### Season calendar — local trial
+
+In **Season calendar**, select a season to inspect locally stored calendar data.
+Each day shows up to two session previews; select it for the complete paginated
+list. Historical raid nights appear separately, read-only, and are not dated
+calendar events. The season's registration status and opening and closing dates
+are shown separately from sessions (local calendar day of this computer, no
+realm-time conversion); **Manage this season's registration** opens that season
+in Seasonal Roster's Season Operations without opening registration or creating
+an event. Clicking a registration marker in the month grid uses the same route,
+even when session data are missing.
+
+**Data stays on this client and is not synchronized.** Other players will not
+automatically see this calendar. Calendar edits and delegation are unavailable:
+the current guild roster cannot prove that administrative authority is fresh.
+Check overlaps and season boundaries yourself; this trial does not check them. Large calendars
+may consume substantial memory. Retail validation is pending; do not use this as the guild's
+authoritative calendar.
+
+A full backup restore is refused if the calendar and seasonal roster histories or
+references are incompatible. A full import cannot replace the roster with a
+different one while a local calendar exists. Review both before recovery.
+
+Real-client checks: [N01–N12](../audits/0.8.12-TESTS-RETAIL-FR.md).
 
 Dibs provides a seasonal ledger, Pre-Dib requests, eligibility checks, and
 private audit evidence around guild loot. RCLootCouncil is optional and, when
@@ -135,8 +259,10 @@ correction links — `docs/assets/guides/screenshots/en/officer/officer-setup.pn
 
 ## Seasons, ranks, permissions, and policy
 
-Use **Seasons** to create, activate, and archive seasonal policy. Use **Rank
-Rules** to define allocations by guild rank. Confirm the active season and zero
+Use the season workspace's **Configuration** to define its policy and guild-rank
+allocations, then publish explicitly. Legacy **Seasons** and **Rank Rules**
+tools remain under **Revision History**, or in the original navigation when
+the workspace is empty, disabled or inaccessible. Confirm the active season and zero
 allocation behavior before a raid.
 
 Choose an installation mode:
@@ -200,10 +326,17 @@ and `LOCAL_LEGACY_ONLY` are not guild-wide readiness;
 `GUILD_LOOT_RULES_SYNC_BEHIND` keeps the last received snapshot effective while
 recovery proceeds; `GUILD_LOOT_RULES_INCOMPATIBLE` requires updating DIBS;
 `UNAVAILABLE` means the dynamic option source could not be loaded. SyncV2
-rejects 0.7.x peers from the 0.8.x compatibility family. Ask affected members
+rejects peers advertising 0.8.x or older from this candidate's 0.9.x family. Ask affected members
 to update rather than changing local settings to compensate.
 
-In **Announcements**, **Enable public announcements** and **Enable officer
+**Loot Eligibility** separates **Loot Policy** and **Balance Review**. For a
+season represented in the roster, **Review this season's Main/Alt** opens that
+season's **Identity Review**, including suspension, rather than a second form.
+**Main/Alt Review** remains for native-only seasons or an unavailable seasonal
+route/module. Reviews and corrections retain their existing permissions,
+reasons and confirmations. In **Announcements**, use **Templates**, **Delivery
+Channels** and **Preview** to find each task; test sends remain explicit.
+Under **Delivery Channels**, **Enable public announcements** and **Enable officer
 announcements** switch each announcement kind off or on. Disabling stores the
 channel as None in the published policy; enabling restores the previously
 selected channel (default Guild or Officer).
@@ -409,11 +542,30 @@ Officer view. Review actions require an explicit reason and preserve original
 evidence. Immutable identity conflicts are held for review rather than
 replaced by last-write-wins.
 
+Each member must have Dibs running when claiming a reward, with **Pre-Dibs**
+enabled. Their **Great Vault** page shows active, unavailable or disabled
+capture, readable equipment choices and the last capture result for the
+session. This temporary diagnostic is not acquisition history. Mythic
+keystones and recognized supplemental rewards are excluded from equipment
+choices; delayed tooltip data can retry an already proven capture while its
+context remains valid.
+
+After recording, periodic synchronization makes the member and item available
+in **Vault Review**. Dibs cannot directly read another member's personal Vault
+or automatically recover past claims that were never recorded. Transfers
+require authorized owner identity; review decisions require an authorized
+Officer. An acquisition is evidence and does not change Dib balances.
+
 Vault synchronization uses bounded `VAULT_DIGEST`, `VAULT_FETCH`,
 `VAULT_DETAIL`, and `VAULT_ACK` messages. It rejects cross-guild, unauthorized,
 private-evidence, malformed, and incomplete transfers. Reconnect retries are
 bounded and idempotent. A guild change does not merge old history, and an
 unguilded character keeps its own local ownership scope.
+
+Delivery is not necessarily immediate and still requires a real two-client
+Retail validation. Use the
+[current Retail test checklist (French)](../audits/0.8.12-TESTS-RETAIL-FR.md)
+to check player-to-Officer delivery and catch-up after reconnecting.
 
 _Pending Retail capture: Officer Vault Review —
 `docs/assets/guides/screenshots/en/officer/officer-vault-review.png`._
@@ -433,6 +585,31 @@ In **Data**:
   survive `/dibs factoryreset CONFIRM`;
 - **Profiles** separates local presentation from guild policy;
 - **Import / Export** validates scope, schema, size, checksum, and deduplication.
+
+Backups are local SavedVariables snapshots. **Import / Export** exports current state.
+To export a historical copy, select it in **Backups** and press **Export selected
+backup**. Copy the displayed text to a private file or channel yourself; the addon
+does not write an external file. The original package and attestations must be
+retained. Exports prefer compressed `DIBS-COMP-1` text when a codec is available;
+the interface shows compressed/original sizes and explains legacy fallback. The
+encoded package must fit 250,000 characters; its original fits 32 MiB and is checked
+before decompression. New large backups can retain a compressed original package.
+Older backups without retained original text/attestations cannot be exported.
+Local restore still works from a valid payload/checksum without a codec. Full-scope
+export requires explicit sensitive-data consent; compression does not encrypt it.
+
+To reimport a historical local/guild configuration, paste the package in **Import /
+Export**, choose its scope and merge/replace strategy, validate, review the preview,
+then confirm. This does not register an external snapshot as a new restore point.
+Both compressed and older raw packages are accepted automatically.
+That workflow remains incomplete. Full import is a legacy compatibility path and
+refuses unknown canonical history; a full export does not establish recovery of a
+fresh installation.
+
+At most 16 import previews and 16 restore previews are retained, each for 30 minutes.
+If a preview expires or is evicted, generate and review a new one before confirming.
+Activating a profile selects only that profile within its owner/scope; a rejected
+activation preserves the previous selection.
 
 Full-data packages may contain identities and award history. Keep them private.
 A cancelled preview must not change settings, balances, profiles, or history.
@@ -521,3 +698,50 @@ live award callbacks, and related projections remain unavailable.
 
 Check **System > Modules**. Stored data is retained and should return after
 reactivation; stale windows and direct routes should fail closed.
+
+## Seasonal roster workflow
+
+The page prioritizes the selected season and its actions. **New season** opens the
+creation form; revision history and the category/status catalog remain explicitly
+accessible. Closing these sections does not delete existing data. **Save configuration**
+does not publish or activate the season. Remote revisions never silently replace
+local input: stale saves are rejected and reloading is explicit. Collapsed-section
+state belongs to the current UI; persistence across client reloads applies only to
+the existing saved Guided Setup draft.
+
+Create a season or edit a draft in four ordered steps: **Basics** (name, required
+dates and signup categories), **Schedule** (optional end dates and raid nights),
+**Rules and settings**, then **Review and save draft**. Use **Back** and **Next**
+to move through the form; entered values remain in place. Correct any validation
+error on the step shown. Only the final save creates or updates the draft; it does
+not publish rules, open registration or activate the season.
+
+1. Enable the seasonal roster in **System > Modules**, then create a season
+   draft with its start and registration-opening dates. Optional closing/end
+   dates can be cleared. Review rules, participation statuses, manual Core
+   promotion guidance and rank allocations for that season.
+2. Open registration and review player submissions and explicit Main/Alt
+   declarations. A requested Core path remains separate from an awarded
+   status. Main-change approval starts 14 days of Dibs probation.
+3. Close registration, approve the intended participants and publish the
+   reviewed rank-allocation snapshot. Configure the explicit policy for any
+   participant without a guild rank.
+4. Inspect the activation preview and resolve its blockers. Review linked
+   legacy balances separately: retain the selected Main balance and confirm
+   any required Alt correction with a reason. Never sum old balances by
+   default. Refresh a stale preview before confirming activation.
+5. Activate with a reason and explicit confirmation. The canonical ledger
+   writer must be available. Only approved people receive the new season's
+   allocations; previous-season balances and transactions remain intact.
+6. For active-season rank/allocation changes, review the separate season
+   reconciliation and confirm its signed adjustments with a reason. This
+   preserves spent Dibs and never initializes unrelated guild characters.
+7. Complete the season and archive it after the seven-day grace period.
+   Closing registration alone does not complete or archive a season.
+
+Missing sync dependencies keep the prior season current until validation
+completes. Disabling the module preserves its read-only history and blocks
+mutations. Offline automated tests do not replace the two-client Retail checks
+in the [feature validation matrix](../../specs/029-seasonal-raid-roster/quickstart.md).
+The [current Retail test checklist (French)](../audits/0.8.12-TESTS-RETAIL-FR.md)
+collects the in-game checks; T053 stays open until real two-client validation.

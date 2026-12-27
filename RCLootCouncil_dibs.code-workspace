@@ -26,7 +26,7 @@
 		"Lua.workspace.library": [
 			"~\\.vscode\\extensions\\ketho.wow-api-0.22.3\\Annotations\\Core"
 		],
-		"chat.agent.maxRequests": 250,
+		"chat.agent.maxRequests": 100,
 		"Lua.diagnostics.globals": [
 			"BACKPACK_CONTAINER",
 			"NUM_BAG_SLOTS",

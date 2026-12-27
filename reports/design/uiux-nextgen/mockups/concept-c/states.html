@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Concept C · Interaction states</title>
+<meta name="viewport" content="width=1280">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="stage">
+  <div class="proto">
+    <span>Concept C · prototype (HTML/CSS is for concept evaluation only — not the addon technology)</span>
+    <nav>
+      <a href="dashboard.html">Overview</a>
+      <a href="dashboard.html?palette=1&amp;q=needs">Palette</a>
+      <a href="dibs-admin.html">DIBS Administration</a>
+      <a href="guild-rules.html">Guild Rules</a>
+      <a class="on" href="states.html">States</a>
+      <a href="../index.html">All concepts</a>
+    </nav>
+  </div>
+
+  <div class="win">
+    <header class="cmdbar">
+      <div class="brand"><span class="mark">D</span>Dibs</div>
+      <label class="field">
+        <svg class="ic" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="6" cy="6" r="4.2"/><path d="M9.2 9.2L13 13"/></svg>
+        <input id="cmd" type="text" placeholder="Type a command or search…" autocomplete="off" spellcheck="false" aria-label="Command bar">
+        <kbd>Ctrl+K</kbd>
+      </label>
+      <div class="cb-right">
+        <a class="status warn" href="dashboard.html#status" title="Open the Checks view"><span class="g">!</span>Degraded</a>
+        <span class="role">Maelor · <b>Officer</b></span>
+        <button class="x" aria-label="Close window">✕</button>
+      </div>
+    </header>
+
+    <nav class="tabs" aria-label="Open views">
+      <span class="tab"><a href="dashboard.html">Overview</a></span>
+      <span class="tab on" aria-current="page"><a href="states.html">Interaction states</a><button class="tx" aria-label="Close tab">×</button></span>
+      <a class="tab plus" href="dashboard.html?palette=1" data-open-palette title="Open a view">+</a>
+    </nav>
+
+    <main class="main">
+      <div class="sheet">
+        <div class="grid8">
+          <div class="gh">State</div><div class="gh">Button</div><div class="gh">Input</div><div class="gh">Command bar</div><div class="gh">Palette row</div><div class="gh">Table row</div><div class="gh">Chip</div><div class="gh">Tab</div><div class="gh">Banner</div>
+
+          <div class="rh"><span class="g t2">·</span>Default</div>
+          <div class="cell"><button class="btn">Save draft</button></div>
+          <div class="cell"><div class="fake mono">Dibs: 1</div></div>
+          <div class="cell"><div class="fake t2"><i class="mg"></i>Command…</div></div>
+          <div class="cell"><div class="res"><span class="t">› Open Rules</span></div></div>
+          <div class="cell"><div class="trow"><span>Brisa</span><span class="mono" style="margin-left:auto">+2</span></div></div>
+          <div class="cell"><span class="chip"><span><i>rank:</i> Vet+</span><button class="cx" tabindex="-1">×</button></span></div>
+          <div class="cell"><div class="tabs"><span class="tab">Overview</span></div></div>
+          <div class="cell"><div class="banner info"><span class="g info">i</span><span>Draft rules</span></div></div>
+
+          <div class="rh"><span class="g t2">▸</span>Hover</div>
+          <div class="cell"><button class="btn is-hover">▸ Save draft</button></div>
+          <div class="cell"><div class="fake is-hover mono">▸ Dibs: 1</div></div>
+          <div class="cell"><div class="fake is-hover t2"><i class="mg"></i>▸ Command…</div></div>
+          <div class="cell"><div class="res is-hover"><span class="t">▸ Open Rules</span></div></div>
+          <div class="cell"><div class="trow is-hover"><span>▸ Brisa</span><span class="mono" style="margin-left:auto">+2</span></div></div>
+          <div class="cell"><span class="chip is-hover"><span>▸ <i>rank:</i> Vet+</span><button class="cx" tabindex="-1">×</button></span></div>
+          <div class="cell"><div class="tabs"><span class="tab is-hover">▸ Overview</span></div></div>
+          <div class="cell"><div class="banner info" style="background:#14233a"><span class="g info">▸</span><span>Draft rules</span></div></div>
+
+          <div class="rh"><span class="g accent" style="color:var(--accent)">●</span>Selected</div>
+          <div class="cell"><button class="btn is-selected">● Save draft</button></div>
+          <div class="cell"><div class="fake is-selected mono">● pre▏</div></div>
+          <div class="cell"><div class="fake is-selected"><i class="mg"></i>● needs</div></div>
+          <div class="cell"><div class="res is-selected"><span class="t">● Open Rules</span></div></div>
+          <div class="cell"><div class="trow is-selected"><span>● Brisa</span><span class="mono" style="margin-left:auto">+2</span></div></div>
+          <div class="cell"><span class="chip is-selected"><span>● <i>rank:</i> Vet+</span><button class="cx" tabindex="-1">×</button></span></div>
+          <div class="cell"><div class="tabs"><span class="tab on">● Rules</span></div></div>
+          <div class="cell"><div class="banner info"><span class="g" style="color:var(--accent)">●</span><span>Pinned note</span></div></div>
+
+          <div class="rh"><span class="g mut">○</span>Disabled</div>
+          <div class="cell"><button class="btn is-disabled" disabled>○ Publish</button><span class="reason">Guild Master only</span></div>
+          <div class="cell"><div class="fake is-disabled mono">○ Officer idx</div><span class="reason">Guild Master only</span></div>
+          <div class="cell"><div class="fake is-disabled"><i class="mg"></i>○ Locked</div><span class="reason">Finish confirmation</span></div>
+          <div class="cell"><div class="res is-disabled"><span class="t">○ Restore backup</span></div><span class="reason">Guild Master only</span></div>
+          <div class="cell"><div class="trow is-disabled"><span>○ Ivar</span><span class="mono" style="margin-left:auto">off</span></div><span class="reason">Rank disabled</span></div>
+          <div class="cell"><span class="chip is-disabled"><span>○ <i>rank:</i> —</span></span><span class="reason">No ranks yet</span></div>
+          <div class="cell"><div class="tabs"><span class="tab is-disabled">○ Backups</span></div><span class="reason">Guild Master only</span></div>
+          <div class="cell"><div class="banner" style="color:var(--muted);border-style:dashed;background:transparent"><span class="g">○</span><span>Dismissed</span></div></div>
+
+          <div class="rh"><span class="g t2">◌</span>Loading</div>
+          <div class="cell"><button class="btn is-loading">◌ Saving…</button></div>
+          <div class="cell"><div class="fake is-loading mono">◌ Checking…</div></div>
+          <div class="cell"><div class="fake is-loading"><i class="mg"></i>◌ Indexing…</div></div>
+          <div class="cell"><div class="res is-loading"><span class="t">◌ Searching…</span></div></div>
+          <div class="cell"><div class="trow is-loading"><span>◌ Loading rows…</span></div></div>
+          <div class="cell"><span class="chip is-loading"><span>◌ <i>rank:</i> …</span></span></div>
+          <div class="cell"><div class="tabs"><span class="tab" style="color:var(--text2)">◌ Rules</span></div></div>
+          <div class="cell"><div class="banner"><span class="g t2">◌</span><span>Checking…</span></div></div>
+
+          <div class="rh"><span class="g danger">✕</span>Error</div>
+          <div class="cell"><button class="btn is-error">✕ Retry save</button></div>
+          <div class="cell"><div class="fake is-error mono">✕ 0–20 only</div></div>
+          <div class="cell"><div class="fake is-error"><i class="mg"></i>✕ Unknown &gt;x</div></div>
+          <div class="cell"><div class="res is-error"><span class="t">✕ Index failed</span></div></div>
+          <div class="cell"><div class="trow is-error"><span>✕ Load failed</span></div></div>
+          <div class="cell"><span class="chip is-error"><span>✕ <i style="color:inherit">rank:</i> ?</span><button class="cx" tabindex="-1">×</button></span></div>
+          <div class="cell"><div class="tabs"><span class="tab is-error">✕ Rules</span></div></div>
+          <div class="cell"><div class="banner danger"><span class="g danger">✕</span><span>Couldn’t save</span></div></div>
+
+          <div class="rh"><span class="g warn">!</span>Warning</div>
+          <div class="cell"><button class="btn is-warn">! Save anyway</button></div>
+          <div class="cell"><div class="fake is-warn mono">! &gt; Officer</div></div>
+          <div class="cell"><div class="fake is-warn"><i class="mg"></i>! Filtered: Officer</div></div>
+          <div class="cell"><div class="res is-warn"><span class="t">! Needs reason</span></div></div>
+          <div class="cell"><div class="trow is-warn"><span>! Brisa</span><span class="mono" style="margin-left:auto">+2</span></div></div>
+          <div class="cell"><span class="chip is-warn"><span>! <i style="color:inherit">rank:</i> Vet+</span><button class="cx" tabindex="-1">×</button></span></div>
+          <div class="cell"><div class="tabs"><span class="tab is-warn">! Rules</span></div></div>
+          <div class="cell"><div class="banner warn"><span class="g warn">!</span><span>Rank order</span></div></div>
+
+          <div class="rh"><span class="g ok">✓</span>Success</div>
+          <div class="cell"><button class="btn is-success">✓ Saved</button></div>
+          <div class="cell"><div class="fake is-success mono">✓ Valid</div></div>
+          <div class="cell"><div class="fake is-success"><i class="mg"></i>✓ Opened Rules</div></div>
+          <div class="cell"><div class="res is-success"><span class="t">✓ Opened</span></div></div>
+          <div class="cell"><div class="trow is-success"><span>✓ Caldrith</span><span class="mono" style="margin-left:auto">0</span></div></div>
+          <div class="cell"><span class="chip is-success"><span>✓ <i style="color:inherit">rank:</i> Vet+</span><button class="cx" tabindex="-1">×</button></span></div>
+          <div class="cell"><div class="tabs"><span class="tab is-ok">✓ Rules</span></div></div>
+          <div class="cell"><div class="banner ok"><span class="g ok">✓</span><span>Draft saved</span></div></div>
+
+          <div class="rh"><span class="g t2">–</span>Empty</div>
+          <div class="cell"><button class="btn is-empty">– No changes</button></div>
+          <div class="cell"><div class="fake is-empty mono">– (empty)</div></div>
+          <div class="cell"><div class="fake is-empty"><i class="mg"></i>– Nothing typed</div></div>
+          <div class="cell"><div class="res is-empty"><span class="t">– No results</span></div></div>
+          <div class="cell"><div class="trow is-empty"><span>– No players</span></div></div>
+          <div class="cell"><span class="chip is-empty"><span>– No filters</span></span></div>
+          <div class="cell"><div class="tabs"><span class="tab" style="color:var(--text2)">– No views</span></div></div>
+          <div class="cell"><div class="banner" style="border-style:dashed;background:transparent"><span class="g t2">–</span><span>Nothing to report</span></div></div>
+
+          <div class="rh"><span class="g" style="color:var(--accent)">▢</span>Focus ring</div>
+          <div class="cell"><button class="btn is-focus">▢ Save draft</button></div>
+          <div class="cell"><div class="fake is-focus mono">▢ Dibs: 1</div></div>
+          <div class="cell"><div class="fake is-focus t2"><i class="mg"></i>▢ Command…</div></div>
+          <div class="cell"><div class="res is-focus"><span class="t">▢ Open Rules</span></div></div>
+          <div class="cell"><div class="trow is-focus"><span>▢ Brisa</span><span class="mono" style="margin-left:auto">+2</span></div></div>
+          <div class="cell"><span class="chip is-focus"><span>▢ <i>rank:</i> Vet+</span><button class="cx" tabindex="-1">×</button></span></div>
+          <div class="cell"><div class="tabs"><span class="tab is-focus">▢ Rules</span></div></div>
+          <div class="cell"><div class="banner info" style="outline:2px solid var(--accent);outline-offset:1px"><span class="g info">▢</span><span>Draft rules</span></div></div>
+        </div>
+        <div class="note"><span>Every state carries a glyph and a word — colour only reinforces it.</span><span class="t2">Keyboard focus = 2px indigo ring + raised background · no animation · disabled always shows its reason.</span></div>
+      </div>
+    </main>
+
+    <footer class="foot">
+      <div class="keys">
+        <span><kbd>↑↓</kbd>move</span><span><kbd>Enter</kbd>open</span><span><kbd>Space</kbd>preview</span><span><kbd>.</kbd>actions</span><span><kbd>/</kbd>filter</span><span><kbd>Esc</kbd>back</span>
+      </div>
+      <div class="foot-r"><span class="reason">Reference sheet · no workflow action</span></div>
+    </footer>
+  </div>
+</div>
+<script src="palette.js"></script>
+</body>
+</html>

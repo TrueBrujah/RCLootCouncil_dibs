@@ -1,0 +1,7 @@
+## Interface: 120100, 120105
+## Title: LibRichTextEditor Demo
+## Notes: Standalone example for LibRichTextEditor-1.0.
+## Version: 1.0.0
+## OptionalDeps: LibStub, Ace3
+LibRichTextEditor-1.0/LibRichTextEditor-1.0.xml
+LibRichTextEditorDemo.lua

@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Concept A · Dashboard — Dibs · Officer</title>
+<meta name="viewport" content="width=1280">
+<link rel="stylesheet" href="style.css">
+<style>
+  .att { border-top: 1px solid var(--border-strong); margin: 0; padding: 0; list-style: none; }
+  .att li { display: grid; grid-template-columns: 100px 1fr 160px; gap: 16px; align-items: start; padding: 11px 0; border-bottom: 1px solid var(--border); }
+  .att .what { font-weight: 600; line-height: 20px; }
+  .att .ln { display: grid; grid-template-columns: 68px 1fr; color: var(--text); line-height: 18px; }
+  .att .ln span:first-child { color: var(--text2); }
+  .att .btn { justify-self: end; width: 160px; }
+  .att .badge { margin-top: 0; width: 96px; }
+  details.tech { margin-top: 4px; font-size: var(--fs-small); color: var(--text2); }
+  details.tech summary { cursor: pointer; height: 20px; line-height: 20px; }
+  details.tech summary:hover { color: var(--text); }
+  details.tech .body { padding: 4px 0 4px 16px; display: grid; gap: 4px; }
+
+  .band { display: grid; grid-template-columns: 140px 1fr; align-items: center; border-top: 1px solid var(--border-strong); border-bottom: 1px solid var(--border); }
+  .band > .h2 { padding: 0 0 0 0; }
+  .tonight { display: flex; align-items: center; gap: 0; min-height: 40px; }
+  .tonight span.i { display: inline-flex; align-items: center; padding: 0 14px; height: 20px; border-left: 1px solid var(--border); }
+  .tonight span.i:first-child { border-left: 0; padding-left: 0; }
+  .glance { grid-template-columns: 140px repeat(5, 1fr); }
+  .fig { display: block; padding: 6px 12px; border-left: 1px solid var(--border); min-height: 52px; }
+  .fig:hover { background: var(--surface); }
+  .fig:hover .v { text-decoration: underline; text-decoration-color: var(--brass); text-underline-offset: 3px; }
+  .fig .k { display: block; font-size: var(--fs-small); color: var(--text2); }
+  .fig .v { font-size: var(--fs-title); font-weight: 600; line-height: 22px; }
+  .fig .s { font-size: var(--fs-small); color: var(--text2); margin-left: 6px; font-weight: 400; }
+  .cols { display: grid; grid-template-columns: 600px 1fr; gap: 24px; }
+  .tbl.pre td { height: 26px; }
+  .act { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border-strong); }
+  .act li { padding: 4px 0; border-bottom: 1px solid var(--border); height: 36px; }
+  .act .l1 { display: flex; justify-content: space-between; gap: 8px; line-height: 17px; }
+  .act .l1 .t { color: var(--text2); font-size: var(--fs-small); }
+  .act .l2 { color: var(--text2); font-size: var(--fs-small); line-height: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #nomatch { color: var(--text2); padding: 8px 0; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="proto-strip">
+    <span>Concept A · prototype (HTML/CSS is for concept evaluation only — not the addon technology)</span>
+    <nav aria-label="Prototype pages">
+      <a href="dashboard.html" aria-current="page">Dashboard</a>
+      <a href="dibs-admin.html">DIBS Admin</a>
+      <a href="guild-rules.html">Guild Rules</a>
+      <a href="states.html">States</a>
+      <a href="../index.html">All concepts ↗</a>
+    </nav>
+  </div>
+
+  <div class="win" role="application" aria-label="Dibs Officer window">
+    <header class="hdr">
+      <h1>Dibs · Officer</h1><span class="sep"></span>
+      <button class="ctx" type="button"><span class="k">Season</span> Season 1 <span class="caret">▾</span></button>
+      <button class="ctx" type="button"><span class="k">Ledger</span> Primary (Active) <span class="caret">▾</span></button>
+      <span class="spacer"></span>
+      <label class="search"><input id="q" type="search" placeholder="Search this page" autocomplete="off" aria-label="Search this page"><span class="kbd">Ctrl+F</span></label>
+      <span class="gchip" title="Overall status: 1 blocking item and 1 warning need attention (see Needs attention)."><i class="g">!</i>Degraded</span>
+      <button class="close" type="button" aria-label="Close">✕</button>
+    </header>
+
+    <div class="main">
+      <nav class="rail" aria-label="Destinations">
+        <a class="nav" href="dashboard.html" aria-current="page">Overview</a>
+        <a class="nav" href="dibs-admin.html">Dibs <span class="cnt" title="27 players need reconciliation">27</span></a>
+        <a class="nav" href="#" title="Not part of this prototype">Requests <span class="cnt">3</span></a>
+        <a class="nav" href="guild-rules.html">Rules <span class="cnt warn" title="Needs attention">!</span></a>
+        <a class="nav" href="#" title="Not part of this prototype">System <span class="cnt warn" title="Needs attention">!</span></a>
+        <div class="hint">Ctrl+F · Search</div>
+      </nav>
+
+      <div class="content">
+        <div class="page">
+          <section aria-labelledby="h-att">
+            <div class="sec-h"><h2 class="h2" id="h-att">Needs attention <span class="n">(3)</span></h2><span class="meta">Most serious first</span></div>
+            <ol class="att">
+              <li>
+                <span class="badge st-bad"><i class="g">✕</i>Blocking</span>
+                <div>
+                  <div class="what">Rank Rules are not published to the season catalog</div>
+                  <div class="ln"><span>Impact</span><span>Starting Dibs cannot be reconciled for anyone, so balances stay out of date.</span></div>
+                  <div class="ln"><span>Next step</span><span>Check the Rank Rules draft, then ask the Guild Master to publish it.</span></div>
+                </div>
+                <a class="btn" href="guild-rules.html">Open Rank Rules <span aria-hidden="true">›</span></a>
+              </li>
+              <li>
+                <span class="badge st-warn"><i class="g">!</i>Warning</span>
+                <div>
+                  <div class="what">Guild Loot Rules are not adopted</div>
+                  <div class="ln"><span>Impact</span><span>Item recommendations follow each officer’s local draft and may differ between officers.</span></div>
+                  <div class="ln"><span>Next step</span><span>The Guild Master must adopt the Loot Rules. Review the draft first.</span></div>
+                </div>
+                <a class="btn" href="guild-rules.html#loot">Open Loot Rules <span aria-hidden="true">›</span></a>
+              </li>
+              <li>
+                <span class="badge st-info"><i class="g gi">i</i>Info</span>
+                <div>
+                  <div class="what">RCLootCouncil Master Looter cannot be verified</div>
+                  <div class="ln"><span>Impact</span><span>Live awards cannot be validated until the Master Looter is verified.</span></div>
+                  <div class="ln"><span>Next step</span><span>Run the readiness check once RCLootCouncil is loaded in your raid group.</span></div>
+                </div>
+                <button class="btn" type="button" data-run>Run readiness check</button>
+              </li>
+            </ol>
+            <details class="tech">
+              <summary>Technical details</summary>
+              <div class="body">
+                <div>1 · Rank Rules not published to <code>SEASON_CATALOG</code> · <code>RECONCILIATION_UNAVAILABLE</code></div>
+                <div>2 · Guild Loot Rules policy <code>Not adopted</code> · season catalog revision <code>0</code></div>
+                <div>3 · <code>RC_MASTER_LOOTER_UNVERIFIABLE</code></div>
+              </div>
+            </details>
+          </section>
+
+          <section class="band" aria-labelledby="h-tonight">
+            <h2 class="h2" id="h-tonight">Tonight</h2>
+            <div class="tonight">
+              <span class="i">In raid group · 20 members</span>
+              <span class="i"><span class="st st-warn"><i class="g">!</i>4/6 checks ready</span></span>
+              <span class="i"><span class="st st-ok"><i class="g">✓</i>Sync ready</span></span>
+              <span class="i">4 of 33 members online with addon</span>
+            </div>
+          </section>
+
+          <section class="band glance" aria-labelledby="h-glance">
+            <h2 class="h2" id="h-glance">Season at a glance</h2>
+            <a class="fig" href="dibs-admin.html"><span class="k">Active players</span><span class="v">33</span><span class="s">27 need action</span></a>
+            <a class="fig" href="#"><span class="k">Pending Pre-Dibs</span><span class="v">5</span><span class="s">to confirm</span></a>
+            <a class="fig" href="#"><span class="k">Awards</span><span class="v">9</span><span class="s">7 recipients</span></a>
+            <a class="fig" href="dibs-admin.html"><span class="k">Dibs granted</span><span class="v">41</span><span class="s">1 correction</span></a>
+            <a class="fig" href="dibs-admin.html"><span class="k">Dibs used</span><span class="v">12</span><span class="s">this season</span></a>
+          </section>
+
+          <div class="cols">
+            <section aria-labelledby="h-pre">
+              <div class="sec-h"><h2 class="h2" id="h-pre">Pre-Dibs by boss <span class="n">Mode: Wild Open</span></h2><a class="link meta" href="#">View all ›</a></div>
+              <table class="tbl pre" id="pre">
+                <colgroup><col><col style="width:84px"><col style="width:76px"><col style="width:132px"></colgroup>
+                <thead><tr><th>Encounter · Item</th><th>Difficulty</th><th class="num">Pre-Dibs</th><th>Furthest status</th></tr></thead>
+                <tbody>
+                  <tr class="grp" data-g="1"><td colspan="4">Encounter 1 <span class="n">· 2 items · 4 Pre-Dibs</span></td></tr>
+                  <tr class="row" data-g="1" data-f><td>Radiant Vanguard Helm</td><td>Heroic</td><td class="num">3</td><td><span class="st st-ok"><i class="g">✓</i>Confirmed</span></td></tr>
+                  <tr class="row" data-g="1" data-f><td>Gloaming Edge</td><td>Heroic</td><td class="num">1</td><td><span class="st st-pend"><i class="g">…</i>Pending</span></td></tr>
+                  <tr class="grp" data-g="2"><td colspan="4">Encounter 2 <span class="n">· 1 item · 2 Pre-Dibs</span></td></tr>
+                  <tr class="row" data-g="2" data-f><td>Voidcaller’s Vestments</td><td>Heroic</td><td class="num">2</td><td><span class="st st-pend"><i class="g">…</i>Pending</span></td></tr>
+                  <tr class="grp" data-g="3"><td colspan="4">Encounter 3 <span class="n">· 1 item · 0 Pre-Dibs</span></td></tr>
+                  <tr class="row" data-g="3" data-f><td>Seal of the Lantern-Warden</td><td>Mythic</td><td class="num">0</td><td><span class="st st-na"><i class="g">—</i>None yet</span></td></tr>
+                </tbody>
+              </table>
+            </section>
+
+            <section aria-labelledby="h-act">
+              <div class="sec-h"><h2 class="h2" id="h-act">Recent activity</h2><a class="link meta" href="dibs-admin.html">View all ›</a></div>
+              <ul class="act" id="act">
+                <li data-f><div class="l1"><span>Season grant +1</span><span class="t">19:05</span></div><div class="l2">Seraphine · Rank allocation</div></li>
+                <li data-f><div class="l1"><span>Pre-Dib confirmed</span><span class="t">18:40</span></div><div class="l2">Seraphine · Radiant Vanguard Helm (Heroic)</div></li>
+                <li data-f><div class="l1"><span>Pre-Dib pending</span><span class="t">18:22</span></div><div class="l2">Brisa · Gloaming Edge (Heroic)</div></li>
+                <li data-f><div class="l1"><span>Pre-Dib queued</span><span class="t">17:55</span></div><div class="l2">Jorun · Voidcaller’s Vestments (Heroic)</div></li>
+                <li data-f><div class="l1"><span>Dib used −1</span><span class="t">Oct 31</span></div><div class="l2">Seraphine · Gloaming Edge (Heroic) · RC-0412</div></li>
+              </ul>
+            </section>
+          </div>
+          <p id="nomatch" hidden>No items on this page match the search.</p>
+        </div>
+
+        <footer class="ftr">
+          <div class="status"><span>Ledger <b>Primary</b></span><span class="dot">·</span><span>v0.8.10</span><span class="dot">·</span><span>Sync ready</span><span class="dot">·</span><span>Officer (Maelor)</span></div>
+          <button class="btn primary" type="button" data-run>Run readiness check</button>
+        </footer>
+      </div>
+    </div>
+  </div>
+
+  <div class="proto-note">Prototype behaviour: header search filters the tables on this page · “Technical details” expands raw codes · “Run readiness check” shows the Loading state (◌) then returns.</div>
+</div>
+
+<script>
+(function () {
+  var q = document.getElementById('q');
+  function apply() {
+    var v = q.value.trim().toLowerCase(), shown = 0, groups = {};
+    document.querySelectorAll('[data-f]').forEach(function (el) {
+      var ok = !v || el.textContent.toLowerCase().indexOf(v) > -1;
+      el.hidden = !ok;
+      if (ok) { shown++; if (el.dataset.g) groups[el.dataset.g] = 1; }
+    });
+    document.querySelectorAll('tr.grp').forEach(function (g) { g.hidden = !!v && !groups[g.dataset.g]; });
+    document.getElementById('nomatch').hidden = shown > 0;
+  }
+  q.addEventListener('input', apply);
+  document.addEventListener('keydown', function (e) {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); q.focus(); q.select(); }
+  });
+  document.querySelectorAll('[data-run]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var all = document.querySelectorAll('[data-run]'), old = [];
+      all.forEach(function (x, i) { old[i] = x.textContent; x.textContent = '◌ Checking…'; x.classList.add('is-loading'); x.disabled = true; });
+      setTimeout(function () { all.forEach(function (x, i) { x.textContent = old[i]; x.classList.remove('is-loading'); x.disabled = false; }); }, 1400);
+    });
+  });
+})();
+</script>
+</body>
+</html>

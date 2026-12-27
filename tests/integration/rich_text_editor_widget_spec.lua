@@ -1,0 +1,221 @@
+local libraryLoader = require("helpers.rich_text_library")
+
+local function hasFont(frame, filename)
+  for _, region in pairs(frame._richTextRegions or {}) do
+    if region.fontFile and region.fontFile:sub(-#filename) == filename then return true end
+  end
+  for _, button in pairs(frame._richTextButtons or {}) do
+    local region = button._richTextText
+    if region and region.fontFile and region.fontFile:sub(-#filename) == filename then return true end
+  end
+  return false
+end
+
+describe("LibRichTextEditor public widgets", function()
+  it("loads and exposes both widgets without Dibs", function()
+    local lib, gui = libraryLoader.load()
+    assert_nil(_G.Dibs)
+    assert_not_nil(lib)
+    assert_equal(2, lib.MINOR)
+    assert_equal(2, gui:GetWidgetVersion("RichTextEditor"))
+    assert_equal(2, gui:GetWidgetVersion("RichTextViewer"))
+
+    local editor = assert_not_nil(gui:Create("RichTextEditor"))
+    assert_true(editor:SetText("Portable **source**"))
+    assert_equal("Portable **source**", editor:GetText())
+    local viewer = assert_not_nil(gui:Create("RichTextViewer"))
+    assert_true(viewer:SetText(editor:GetText()))
+    assert_true(viewer:SetReadOnly(true))
+    assert_false(viewer:SetReadOnly(false))
+    assert_equal(editor:GetText(), viewer:GetText())
+  end)
+
+  it("keeps the existing newer library minor untouched", function()
+    local existing = { MINOR = 3, marker = "newer" }
+    local lib = libraryLoader.load({ existingMinor = 3, existingLibrary = existing })
+    assert_equal(existing, lib)
+    assert_equal("newer", lib.marker)
+    assert_nil(lib.Document)
+    assert_nil(lib.Renderer)
+  end)
+
+  it("degrades to core parsing when AceGUI is unavailable", function()
+    local lib, gui = libraryLoader.load({ withAceGUI = false })
+    assert_not_nil(lib.Document)
+    assert_not_nil(lib.Renderer)
+    assert_nil(gui:GetWidgetVersion("RichTextEditor"))
+    local rendered = assert_not_nil(lib.Renderer.Render("Plain text"))
+    assert_not_nil(rendered.markup)
+  end)
+
+  it("localizes library controls in French and falls back to English", function()
+    local lib, gui = libraryLoader.load({ locale = "frFR" })
+    assert_equal("Éditeur de texte enrichi", lib:GetLocale("EDITOR_TITLE"))
+    assert_equal("Gras", lib:GetLocale("BOLD"))
+    lib.locales.frFR.BOLD = nil
+    assert_equal("Bold", lib:GetLocale("BOLD"))
+    local editor = assert_not_nil(gui:Create("RichTextEditor"))
+    editor:Release()
+  end)
+
+  it("keeps the source and live preview visible at short and narrow requested sizes", function()
+    local lib, gui = libraryLoader.load()
+    local editor = assert_not_nil(gui:Create("RichTextEditor"))
+    for _, dimensions in ipairs({ { 680, 180 }, { 600, 120 }, { 280, 180 } }) do
+      editor:SetWidth(dimensions[1])
+      editor:SetHeight(dimensions[2])
+      assert_true(editor:SetText("# Raid\n\nBring food"))
+      assert_equal(lib:GetLocale("SOURCE_LABEL"), editor.sourceLabel:GetText())
+      assert_not_nil(editor.sourcePanel.backdrop.edgeFile)
+      local sourceTop = -editor.sourcePanel.point[5]
+      local previewTop = -editor.previewPanel.point[5]
+      assert_true(sourceTop + editor.sourcePanel:GetHeight() < previewTop)
+      assert_true(previewTop + editor.previewPanel:GetHeight() < editor.frame:GetHeight())
+      assert_true(editor.previewScroll:GetHeight() > 0)
+      assert_equal(editor.preview, editor.previewScroll.scrollChild)
+      assert_true(editor.preview._richTextMarkup:find("<h1>Raid</h1>", 1, true) ~= nil)
+      assert_true(hasFont(editor.preview, "Lato-Bold.ttf"))
+    end
+  end)
+
+  it("refreshes the preview button without changing source and restores it after reuse", function()
+    local _, gui = libraryLoader.load()
+    local editor = assert_not_nil(gui:Create("RichTextEditor"))
+    local changes = 0
+    editor:SetCallback("OnTextChanged", function() changes = changes + 1 end)
+    editor.editBox:SetText("New source")
+    editor.editBox:RunScript("OnTextChanged", true)
+    assert_equal(1, changes)
+    editor.preview:SetText("")
+    editor.previewButton:Click()
+    assert_true(editor.preview._richTextMarkup:find("New source", 1, true) ~= nil)
+    assert_equal("New source", editor:GetText())
+    assert_equal(1, changes)
+    editor:SetPreviewEnabled(false)
+    assert_false(editor.previewPanel.shown)
+    assert_false(editor.previewButton.shown)
+    editor:SetToolbarEnabled(false)
+    editor:Release()
+    local reused = assert_not_nil(gui:Create("RichTextEditor"))
+    assert_equal(editor, reused)
+    assert_true(reused.previewPanel.shown)
+    assert_true(reused.previewButton.shown)
+    assert_true(reused.toolbar.shown)
+    assert_equal("", reused:GetText())
+  end)
+
+  it("renders headings with the bundled font faces in the viewer too", function()
+    local _, gui = libraryLoader.load()
+    local viewer = assert_not_nil(gui:Create("RichTextViewer"))
+    assert_true(viewer:SetText("# Rules\n\nBring food"))
+    assert_true(viewer.html._richTextMarkup:find("<h1>Rules</h1>", 1, true) ~= nil)
+    assert_true(hasFont(viewer.html, "Lato-Bold.ttf"))
+    assert_true(hasFont(viewer.html, "Lato-Regular.ttf"))
+  end)
+
+  it("uses the measured viewer width when AceGUI stores a full-width layout mode", function()
+    local _, gui = libraryLoader.load()
+    local viewer = assert_not_nil(gui:Create("RichTextViewer"))
+    assert_true(viewer:SetText("Portable **source**"))
+    viewer:SetFullWidth(true)
+    viewer.frame:SetWidth(680)
+    viewer:SetHeight(208)
+    assert_equal("fill", viewer.width)
+    assert_equal(680, viewer.scrollFrame:GetWidth())
+    assert_equal(160, viewer.scrollFrame:GetHeight())
+    assert_equal("Portable **source**", viewer:GetText())
+    assert_true(hasFont(viewer.html, "Lato-Bold.ttf"))
+  end)
+
+  it("resizes the viewer without interpreting full or relative layout modes as dimensions", function()
+    local _, gui = libraryLoader.load()
+    local viewer = assert_not_nil(gui:Create("RichTextViewer"))
+    assert_true(viewer:SetText("# Rules\n\nBring food"))
+    viewer:SetFullHeight(true)
+    for _, mode in ipairs({ "fill", "relative" }) do
+      if mode == "fill" then viewer:SetFullWidth(true) else viewer:SetRelativeWidth(0.5) end
+      for _, size in ipairs({ { 600, 220 }, { 280, 160 } }) do
+        viewer.frame:SetSize(size[1], size[2])
+        viewer:OnWidthSet(size[1])
+        viewer:OnHeightSet(size[2])
+        assert_equal(mode, viewer.width)
+        assert_equal("fill", viewer.height)
+        assert_equal(size[1], viewer.scrollFrame:GetWidth())
+        assert_equal(size[2] - 48, viewer.scrollFrame:GetHeight())
+        assert_equal(size[1] - 8, viewer.html:GetWidth())
+        assert_equal("# Rules\n\nBring food", viewer:GetText())
+      end
+    end
+  end)
+
+  it("renders bold, underline, and strike-through without a fallback warning", function()
+    local lib, gui = libraryLoader.load()
+    local function visibleRules(frame)
+      local count = 0
+      for _, rule in ipairs(frame._richTextRules or {}) do
+        if rule.shown or rule._shown then count = count + 1 end
+      end
+      return count
+    end
+    local editor = assert_not_nil(gui:Create("RichTextEditor"))
+    assert_true(editor:SetText("TEST[[color=#FFFFFF|]]"))
+    assert_false(editor.previewNotice.shown)
+    assert_true(editor.preview._richTextMarkup:find("<p>TEST</p>", 1, true) ~= nil)
+    assert_true(editor:SetText("**TEST**"))
+    assert_false(editor.previewNotice.shown)
+    assert_true(hasFont(editor.preview, "Lato-Bold.ttf"))
+    assert_true(editor:SetText("__TEST__"))
+    assert_false(editor.previewNotice.shown)
+    assert_equal(1, visibleRules(editor.preview))
+    assert_nil(editor.preview._richTextMarkup:find(lib:GetLocale("INLINE_STYLE_FALLBACK"), 1, true))
+    local viewer = assert_not_nil(gui:Create("RichTextViewer"))
+    assert_true(viewer:SetText("**TEST**"))
+    assert_false(viewer.notice.shown)
+    assert_true(hasFont(viewer.html, "Lato-Bold.ttf"))
+    assert_true(viewer:SetText("~~__TEST__~~"))
+    assert_false(viewer.notice.shown)
+    assert_equal(2, visibleRules(viewer.html))
+    assert_true(viewer:SetText("TEST"))
+    assert_false(viewer.notice.shown)
+    assert_equal(0, visibleRules(viewer.html))
+  end)
+
+  it("returns focus to the source after a toolbar command", function()
+    local _, gui = libraryLoader.load()
+    local editor = assert_not_nil(gui:Create("RichTextEditor"))
+    assert_true(editor:SetText("TEST"))
+    editor.editBox:ClearFocus()
+    editor.buttons[4]:Click()
+    assert_true(editor.editBox.focused)
+    editor.editBox:Insert("note")
+    assert_equal("TEST~~note~~", editor:GetText())
+  end)
+
+  it("previews existing multiline formatting and applies headings at the current line", function()
+    local _, gui = libraryLoader.load()
+    local editor = assert_not_nil(gui:Create("RichTextEditor"))
+    assert_true(editor:SetText("***\nfirst\nsecond\n***"))
+    assert_false(editor.previewNotice.shown)
+    assert_not_nil(editor.preview._richTextMarkup:find("first<br/>second", 1, true))
+    assert_nil(editor.preview._richTextMarkup:find("***", 1, true))
+    assert_true(hasFont(editor.preview, "Lato-BoldItalic.ttf"))
+    assert_true(editor:SetText("first\nsecond"))
+    editor.editBox:SetCursorPosition(8)
+    editor.buttons[6]:Click()
+    assert_equal("first\n# second", editor:GetText())
+    assert_not_nil(editor.preview._richTextMarkup:find("<h1>second</h1>", 1, true))
+    assert_true(editor.editBox.focused)
+  end)
+
+  it("applies a toolbar style to a multiline selection without changing preview text", function()
+    local _, gui = libraryLoader.load()
+    local editor = assert_not_nil(gui:Create("RichTextEditor"))
+    assert_true(editor:SetText("avant\naprès"))
+    editor.editBox._richTextSelection = { 0, 11 }
+    editor.buttons[1]:Click()
+    assert_equal("**avant**\n**après**", editor:GetText())
+    assert_equal("avant\naprès", editor.renderResult.plainText)
+    assert_false(editor.previewNotice.shown)
+    assert_true(hasFont(editor.preview, "Lato-Bold.ttf"))
+  end)
+end)

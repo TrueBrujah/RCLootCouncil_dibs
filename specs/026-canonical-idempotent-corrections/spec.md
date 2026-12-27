@@ -340,7 +340,9 @@ operation hashes, balances, and restore diagnostics.
   MUST distinguish these source categories, be deterministic and idempotent,
   and stop on duplicate IDs with conflicting content. Historical correction
   rows not represented by a provable accepted commit MUST remain unchanged and
-  must not be heuristically repaired.
+  must not be heuristically repaired. A row retaining dispute-operation
+  provenance but lacking a validated canonical commit owner MUST be classified
+  as unrecoverable, never as legacy history.
 - **FR-032**: Recovery MUST distinguish an operation not yet accepted, an
   accepted operation with incomplete projections, a missing canonical
   sequence, an index mismatch, and an unrecoverable history conflict. It MUST
@@ -405,6 +407,12 @@ operation hashes, balances, and restore diagnostics.
   already-resolved, or conflicting revision. At most one balance-changing
   correction may be accepted for a dispute revision; another correction
   requires an explicitly reopened or revised dispute and a new operation ID.
+- **FR-044**: Every Lua source file distributed with this feature MUST compile
+  with the addon's native Lua 5.1 target before packaging or release. The
+  automated guard MUST report functions starting at 45 upvalues, reinforce the
+  warning at 50, and reject compiler failures or any function above Lua 5.1's
+  60-upvalue limit. Fengari or Lua 5.4 results MUST NOT substitute for this
+  compatibility evidence.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -462,6 +470,11 @@ operation hashes, balances, and restore diagnostics.
   accepted in the current session, behind/incompatible, recovered after
   reload, and persistence-unconfirmed states; no result claims an unverified
   disk save or guild-wide receipt.
+- **SC-008**: 100% of Lua files included in the addon package compile with a
+  native Lua 5.1 compiler before package/release validation completes. The
+  guard reports the 45/50-upvalue maintenance thresholds, rejects any file
+  above the 60-upvalue compiler limit, and treats a missing compiler as
+  validation unavailable rather than a pass.
 
 ### Assumptions
 

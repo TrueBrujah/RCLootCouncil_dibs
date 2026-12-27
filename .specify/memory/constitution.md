@@ -2,20 +2,18 @@
 
 <!--
 Sync Impact Report
-Version change: 2.7.0 -> 2.8.0
-Modified principles: IV. Append-Only Ledger and Auditability
+Version change: 2.8.0 -> 2.9.0
+Modified principles: XI. Authority and Trust
 Added sections: none
 Removed sections: none
-Approved policy: retain checkpoint-based, bounded development and allow a narrowly
-scoped, GM-confirmed deletion lifecycle for archived non-default ledgers.
-Rationale for MINOR bump: amend one lifecycle exception without changing ordinary
-accounting correction requirements.
-Compatibility impact: adds a destructive, guild-synchronized ledger lifecycle action;
-ordinary transactions remain append-only.
-Dependent-document follow-up: align .github/copilot-instructions.md with this principle,
-  retain UI rules in .github/instructions/ui.instructions.md, and record the amendment
-  in CHANGELOG.md. Templates and Spec Kit commands read the constitution at runtime;
-  no template or approved feature-spec changes are required.
+Approved policy: a GM may grant a verified guild member narrowly scoped authority
+to manage the scheduling and group assignments of designated raids or groups.
+Rationale for MINOR bump: add a limited operational delegation without granting
+Dibs administration or changing accounting authority.
+Compatibility impact: existing season and accounting authority remains unchanged;
+delegated calendar operations require an explicit compatible authorization contract.
+Dependent-document follow-up: update the seasonal feature specification, sync and
+SavedVariables contracts, user guides and changelog before shipping the feature.
 Follow-up TODOs: TODO(RATIFICATION_DATE) remains because the original adoption date is unknown.
 -->
 
@@ -237,6 +235,16 @@ Authoritative administrative changes MUST be validated and committed under verif
 GM/Officer authority. The only loot-role exception is automatic consumption for a
 validated qualifying award under Principle VII: the Dibs system computes and records
 the debit, and the Master Looter supplies the award event, not an arbitrary balance delta.
+
+As a separate, narrowly scoped operational exception, the current GM MAY explicitly
+authorize a verified guild member to manage calendar schedules and participant
+assignments for designated raid or group identities. Each authorization MUST be
+guild- and season-scoped, revocable, auditable, and verified against the actual sender
+and current authorization at local mutation and synchronized acceptance. Unknown or
+stale authority MUST fail closed. These delegated operations MUST NOT change season
+lifecycle, enrollments, governance, rules, allocations, Dibs balances, ledger records,
+other groups, or any other GM/Officer administrative permissions. Conflicting or
+unverifiable delegated changes MUST NOT silently overwrite authoritative state.
 
 Player requests such as creating or cancelling their own Pre-Dibs MUST remain separate
 from administrative operations and MUST NOT grant authority to change balances or policy.
@@ -516,4 +524,4 @@ XIX: add a dated changelog note and increment the addon TOC version when the add
 or behavior changes. Specifications, plans, tasks, release notes, and code reviews MUST
 check compliance with the current constitution before implementation is accepted.
 
-**Version**: 2.7.0 | **Ratified**: TODO(RATIFICATION_DATE): original adoption date unknown | **Last Amended**: 2026-10-10
+**Version**: 2.9.0 | **Ratified**: TODO(RATIFICATION_DATE): original adoption date unknown | **Last Amended**: 2026-12-01

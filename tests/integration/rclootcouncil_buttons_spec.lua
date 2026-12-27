@@ -24,6 +24,33 @@ local function makeVotingApi(columns)
   return voting
 end
 
+local function makeConvertFixture(isMasterLooter)
+  local voting = makeVotingApi({
+    { colName = "name", name = "Name" },
+    { colName = "response", name = "Response" },
+  })
+  function voting:GetCurrentSession() return 1 end
+  function voting:GetLootTable() return { [1] = { typeCode = "default" } } end
+  function voting:GetCandidateData(_, _, key)
+    if key == "response" then return 1 end
+  end
+
+  local responses = {
+    [1] = { text = "Dib" },
+    [2] = { text = "Need" },
+  }
+  local sent = {}
+  local rc = loader.makeRCLootCouncil({ enabled = true })
+  rc.modules = { RCVotingFrame = voting }
+  rc.isMasterLooter = isMasterLooter
+  rc.GetNumButtons = function() return 2 end
+  rc.GetResponse = function(_, _, index) return responses[index] end
+  rc.Send = function(_, target, command, ...)
+    table.insert(sent, { target = target, command = command, args = { ... } })
+  end
+  return rc, voting, sent
+end
+
 describe("RCLootCouncil DIB response projection", function()
   it("adds DIB to the real indexed profile and preserves configured responses", function()
     local profile = {
@@ -444,6 +471,43 @@ describe("RCLootCouncil DIB response projection", function()
     assert_true(dibs.RCLootCouncil.GetDibsColumnValue(row) ~= nil)
   end)
 
+  it("keeps the Convert action disabled when Master Looter authority is unknown", function()
+    local rc, voting, sent = makeConvertFixture(nil)
+    loader.load({ rclootcouncil = rc })
+    local convertColumn = voting:GetColumn("dibsConvert")
+    assert_not_nil(convertColumn)
+
+    local cell = {}
+    local row = { name = "Candidate-Realm", cols = { [4] = {} } }
+    convertColumn.DoCellUpdate({}, cell, { row }, voting.publicColumns, 1, 1, 4, true, {})
+    local button = cell.convertBtn
+    assert_not_nil(button)
+    assert_true(button:IsShown())
+    assert_false(button:IsEnabled())
+    button:GetScript("OnClick")(button)
+    assert_equal(0, #sent)
+  end)
+
+  it("allows only an explicit Master Looter to convert a DIB response", function()
+    local rc, voting, sent = makeConvertFixture(true)
+    loader.load({ rclootcouncil = rc })
+    local convertColumn = voting:GetColumn("dibsConvert")
+    local cell = {}
+    local row = { name = "Candidate-Realm", cols = { [4] = {} } }
+    convertColumn.DoCellUpdate({}, cell, { row }, voting.publicColumns, 1, 1, 4, true, {})
+    local button = cell.convertBtn
+    assert_not_nil(button)
+    assert_true(button:IsEnabled())
+
+    button:GetScript("OnClick")(button)
+    assert_equal(1, #sent)
+    assert_equal("group", sent[1].target)
+    assert_equal("change_response", sent[1].command)
+    assert_equal(1, sent[1].args[1])
+    assert_equal("Candidate-Realm", sent[1].args[2])
+    assert_equal(2, sent[1].args[3])
+  end)
+
   it("registers public columns after the base layout becomes available without duplicates", function()
     local voting = makeVotingApi()
     local rc = loader.makeRCLootCouncil({ enabled = true })
@@ -553,6 +617,12 @@ describe("RCLootCouncil DIB response projection", function()
     local _, dibs = loader.load({ rclootcouncil = rc, wow = { guildMembers = { "Tester-Realm" } } })
     local canonicalCalls, projectionCalls = {}, {}
     local originalCanonical = dibs.Ledger.GetCanonicalPlayerDibsState
+    local originalSummary = dibs.Ledger.GetPlayerHistorySummary
+    local summaryCalls = {}
+    dibs.Ledger.GetPlayerHistorySummary = function(identity, seasonId)
+      summaryCalls[#summaryCalls + 1] = { identity = identity, seasonId = seasonId }
+      return { balance = 2, allocation = 3, seasonUsed = 1 }
+    end
     local originalProjection = dibs.Ledger.GetPlayerDibsProjection
     dibs.Ledger.GetCanonicalPlayerDibsState = function(seasonId, identity)
       table.insert(canonicalCalls, { seasonId = seasonId, identity = identity })
@@ -569,10 +639,11 @@ describe("RCLootCouncil DIB response projection", function()
     assert_equal(2, summary.balance)
     assert_equal("1/3", value)
     assert_equal(1, sortValue)
-    assert_equal(1, #canonicalCalls)
+    assert_equal(0, #canonicalCalls)
+    assert_equal(1, #summaryCalls)
     assert_equal(1, #projectionCalls)
-    assert_equal(canonicalCalls[1].seasonId, projectionCalls[1].seasonId)
-    assert_equal(canonicalCalls[1].identity, "Tester-Realm")
+    assert_equal(summaryCalls[1].seasonId, projectionCalls[1].seasonId)
+    assert_equal(summaryCalls[1].identity, "Tester-Realm")
     assert_equal(projectionCalls[1].identity, "Tester-Realm")
     local tooltip = dibs.RCLootCouncil.GetDibsColumnTooltip({ name = "Tester-Realm" })
     assert_true(tooltip:find("Available balance: 1", 1, true) ~= nil)
@@ -580,6 +651,7 @@ describe("RCLootCouncil DIB response projection", function()
     assert_true(tooltip:find("Awaiting coordinator commit: 1 Dibs", 1, true) ~= nil)
     assert_true(tooltip:find("Rank maximum: 3", 1, true) ~= nil)
     dibs.Ledger.GetCanonicalPlayerDibsState = originalCanonical
+    dibs.Ledger.GetPlayerHistorySummary = originalSummary
     dibs.Ledger.GetPlayerDibsProjection = originalProjection
   end)
 
@@ -785,6 +857,7 @@ describe("RCLootCouncil DIB response projection", function()
       ["Mirael-Dalaran"] = "SHAMAN",
       ["Thandor-Durotan"] = "PRIEST",
       ["Elisif-Zuljin"] = "WARRIOR",
+      ["Newbie-Realm"] = "SHAMAN",
     }
     dibs.Identity.ResolveRosterMember = function(name)
       return { status = "RESOLVED", classFileName = classByPlayer[name] }
@@ -854,10 +927,9 @@ describe("RCLootCouncil DIB response projection", function()
     end
     local ok, err = pcall(function()
       for _, callback in ipairs(lootFrame.__secureHooks.Update or {}) do callback(lootFrame) end
+      for _, callback in ipairs(lootFrame.__secureHooks.Update or {}) do callback(lootFrame) end
     end)
     ipairs = originalIpairs
-    dibs.Identity.ResolveRosterMember = originalResolveRosterMember
-    _G.RAID_CLASS_COLORS = originalClassColors
 
     assert_true(ok, tostring(err))
     assert_equal(1, requestScans, table.concat(requestScanTraces, "\n--- repeated request scan ---\n"))
@@ -875,6 +947,29 @@ describe("RCLootCouncil DIB response projection", function()
     assert_equal(140 + label.height + 8, lootFrame.frame:GetHeight())
     assert_equal(entries[1].frame, entries[2].frame._point[2])
     assert_false(nativeDibButton:IsEnabled())
+
+    requests[#requests + 1] = {
+      playerName = "Newbie-Realm", itemID = 280001, seasonId = seasonId, status = "confirmed",
+    }
+    dibs.PreDibs.MarkHistoryChanged("guild-primary")
+    requestScans, requestScanTraces = 0, {}
+    ipairs = function(target)
+      if target == requests then
+        requestScans = requestScans + 1
+        requestScanTraces[#requestScanTraces + 1] = debug.traceback()
+      end
+      return originalIpairs(target)
+    end
+    ok, err = pcall(function()
+      for _, callback in ipairs(lootFrame.__secureHooks.Update or {}) do callback(lootFrame) end
+    end)
+    ipairs = originalIpairs
+    dibs.Identity.ResolveRosterMember = originalResolveRosterMember
+    _G.RAID_CLASS_COLORS = originalClassColors
+
+    assert_true(ok, tostring(err))
+    assert_equal(1, requestScans, table.concat(requestScanTraces, "\n--- repeated request scan ---\n"))
+    assert_true(label.text:find("|cff0070deNewbie-Realm|r", 1, true) ~= nil)
   end)
 
   it("does not repeatedly remove a wildcard legacy DIB value", function()

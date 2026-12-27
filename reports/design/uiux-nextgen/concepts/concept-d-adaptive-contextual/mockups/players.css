@@ -1,0 +1,55 @@
+/*
+ * Concept D · Players page styles (prototype only). Loaded after d.css; adds toolbar, chips row, pager and
+ * Player-panel tweaks. Same identity: radius 0, no shadows, no gradients, no animation, 4px grid.
+ */
+
+/* toolbar: local search + contextual filter chips */
+.toolbar { display: flex; align-items: center; gap: 8px; height: 40px; flex: none; padding: 0 var(--pad); border-bottom: 1px solid var(--border); min-width: 0; }
+.tb-search { flex: none; width: 168px; }
+.window[data-tier="comfortable"] .tb-search { width: 200px; }
+.tb-search::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
+.chips { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.chip .n { color: var(--muted); }
+.chip[aria-pressed="true"] .n { color: var(--text); }
+.chip[disabled], .tb-search:disabled { color: var(--disabled); cursor: not-allowed; }
+
+/* History / Stats lenses: no toolbar, no pager */
+.window[data-lens="history"] .toolbar, .window[data-lens="stats"] .toolbar,
+.window[data-lens="history"] .pager, .window[data-lens="stats"] .pager { display: none; }
+.window[data-panel="focused"] .toolbar, .window[data-panel="focused"] .pager { display: none; }
+
+/* Reconcile context line (reuses d.css .sitline) */
+.sitline .sit-l { display: inline-flex; align-items: center; gap: 8px; }
+.sitline .sit-l .st { font-weight: 600; }
+.sitline .sit-l a { color: var(--accent); }
+.sitline .sit-l a:hover { text-decoration: underline; }
+
+/* pager */
+.pager { display: flex; align-items: center; gap: 8px; height: 40px; flex: none; padding: 0 var(--pad); border-top: 1px solid var(--border); color: var(--muted); font-size: var(--fs-sec); white-space: nowrap; }
+.pager .grow { flex: 1; }
+.pager .btn { height: 24px; padding: 0 8px; }
+.pager #pg-text { color: var(--text); }
+.pager .pg-note { overflow: hidden; text-overflow: ellipsis; }
+
+/* list cells */
+.c-player .who { font-weight: 600; }
+.c-player .realm { color: var(--muted); font-size: var(--fs-sec); }
+.row .c-balance, .row .c-diff { font-weight: 600; }
+.c-wait { color: var(--muted); font-size: var(--fs-sec); padding-left: 12px; }
+.c-pd, .c-tk { padding-left: 8px; }
+.row .c-rank, .row .c-granted, .row .c-used, .row .c-expected, .row .c-assigned { color: var(--text); }
+.window .l-head, .window .row { column-gap: 8px; }
+
+/* placeholder lens (one line) */
+.ph { padding: 16px var(--pad); color: var(--muted); }
+.ph .st { margin-right: 4px; }
+
+/* panel: Player */
+.pg-players .p-actions { display: flex; flex-wrap: wrap; align-items: center; align-content: flex-start; gap: 8px 12px; }
+.pg-players .p-actions > h3 { flex: 0 0 100%; margin-bottom: 0; }
+.pg-players .p-actions .act { padding: 0; }
+.pg-players .p-actions .act .btn-tertiary { padding-left: 0; }
+.pg-players .p-needs .slot .btn-tertiary { padding-left: 0; }
+.mini .link { text-align: left; }
+.field[aria-invalid="true"] { border-color: var(--danger); }
+.flow .f-fields > div { width: 112px; }

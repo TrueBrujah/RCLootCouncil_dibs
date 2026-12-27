@@ -15,6 +15,10 @@ describe("TOC load integrity", function()
       "modules/PreDibs.lua",
       "modules/LootPipeline.lua",
       "modules/Sync.lua",
+      "modules/RaidCalendar.lua",
+      "modules/SeasonCalendar.lua",
+      "modules/SeasonCalendarLegacy.lua",
+      "modules/SeasonCalendarGrants.lua",
       "modules/RaidRelay.lua",
       "integrations/Ace3.lua",
       "integrations/DeveloperMode.lua",
@@ -24,6 +28,10 @@ describe("TOC load integrity", function()
       "ui/HistoryFilters.lua",
       "ui/LogsUI.lua",
       "ui/DataUI.lua",
+      "ui/SeasonCalendar.lua",
+      "ui/SeasonCalendarEditor.lua",
+      "ui/SeasonCalendarController.lua",
+      "ui/SeasonCalendarAssignments.lua",
       "ui/PlayerUI.lua",
       "ui/OfficerUI.lua",
     }
@@ -32,6 +40,17 @@ describe("TOC load integrity", function()
       local chunk, err = loadfile("src/" .. relative)
       assert_not_nil(chunk, "unloadable source: src/" .. relative .. " :: " .. tostring(err))
     end
+  end)
+
+  it("loads calendar dependencies before their consumers", function()
+    local loaded = require("helpers.load_addon").tocFiles
+    local positions = {}
+    for index, path in ipairs(loaded) do positions[path] = index end
+    local order = { "modules/SeasonalRoster.lua", "modules/RaidCalendar.lua", "modules/SeasonCalendar.lua",
+      "modules/SeasonCalendarLegacy.lua", "modules/SeasonCalendarGrants.lua", "ui/AceGUI.lua",
+      "ui/SeasonCalendar.lua", "ui/SeasonCalendarEditor.lua", "ui/SeasonCalendarController.lua",
+      "ui/SeasonCalendarAssignments.lua", "ui/PlayerUI.lua", "ui/OfficerUI.lua" }
+    for index = 2, #order do assert_true(positions[order[index - 1]] < positions[order[index]]) end
   end)
 
   it("registers the Dibs slash handler after initialization", function()

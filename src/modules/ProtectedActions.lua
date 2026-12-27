@@ -22,6 +22,8 @@ end
 
 local VALID_ACTIONS = {
   ["season.create"] = true,
+  ["season.calendar.write"] = true,
+  ["season.calendar.respond"] = true,
   ["season.set"] = true,
   ["season.rename"] = true,
   ["season.archive"] = true,
@@ -106,6 +108,7 @@ local function buildAudit(actionId, actor, payload, decision)
     evidenceId = payload and payload.evidenceId,
     originalTransactionId = payload and payload.originalTransactionId,
     correctionKey = payload and payload.correctionKey,
+    transactionId = payload and payload.transactionId,
     confirmation = payload and payload.confirmation == true or nil,
     debtPolicy = payload and payload.debtPolicy,
   }
@@ -247,17 +250,17 @@ local function executeLedgerGrant(actor, payload, decision)
   if not Dibs.Ledger or not Dibs.Ledger.Grant then
     return reject(decision, text("PROTECTED_ACTION_UNAVAILABLE", "Required module unavailable."))
   end
-  local tx = Dibs.Ledger.Grant(payload and payload.playerName, payload and payload.amount, payload and payload.reason, payload and payload.source, payload and payload.seasonId, buildAudit("ledger.grant", actor, payload or {}, decision))
-  return buildResult(tx ~= nil, tx, decision)
+  local tx, reason = Dibs.Ledger.Grant(payload and payload.playerName, payload and payload.amount, payload and payload.reason, payload and payload.source, payload and payload.seasonId, buildAudit("ledger.grant", actor, payload or {}, decision))
+  return buildResult(tx ~= nil, tx, decision, tx and nil or reason)
 end
 
 local function executeLedgerUse(actor, payload, decision)
   if not Dibs.Ledger or not Dibs.Ledger.Use then
     return reject(decision, text("PROTECTED_ACTION_UNAVAILABLE", "Required module unavailable."))
   end
-  local tx, reasonCode = Dibs.Ledger.Use(payload and payload.playerName, payload and payload.amount, payload and payload.reason, payload and payload.source, payload and payload.seasonId, buildAudit("ledger.use", actor, payload or {}, decision))
-  local result = buildResult(tx ~= nil, tx, decision, reasonCode)
-  if not tx and reasonCode then result.reasonCode = reasonCode end
+  local tx, reason = Dibs.Ledger.Use(payload and payload.playerName, payload and payload.amount, payload and payload.reason, payload and payload.source, payload and payload.seasonId, buildAudit("ledger.use", actor, payload or {}, decision))
+  local result = buildResult(tx ~= nil, tx, decision, reason)
+  if not tx and reason then result.reasonCode = reason end
   return result
 end
 
@@ -265,8 +268,8 @@ local function executeLedgerRefund(actor, payload, decision)
   if not Dibs.Ledger or not Dibs.Ledger.Refund then
     return reject(decision, text("PROTECTED_ACTION_UNAVAILABLE", "Required module unavailable."))
   end
-  local tx = Dibs.Ledger.Refund(payload and payload.playerName, payload and payload.amount, payload and payload.reason, payload and payload.source, payload and payload.seasonId, buildAudit("ledger.refund", actor, payload or {}, decision))
-  return buildResult(tx ~= nil, tx, decision)
+  local tx, reason = Dibs.Ledger.Refund(payload and payload.playerName, payload and payload.amount, payload and payload.reason, payload and payload.source, payload and payload.seasonId, buildAudit("ledger.refund", actor, payload or {}, decision))
+  return buildResult(tx ~= nil, tx, decision, tx and nil or reason)
 end
 
 ---@doc.id ledger.adjust
@@ -297,35 +300,130 @@ local function executeLedgerAdjust(actor, payload, decision)
   return buildResult(tx ~= nil, tx, decision)
 end
 
----@doc.id ledger.operation
----@doc.category ledger
----@doc.since 0.9.0
----@doc.audience officer,gm
----@doc.permission ledger.operation
----@doc.scope guild-season
----@doc.audit true
----@doc.reason-required true
----@doc.help-key UI_HELP_LEDGER_OPERATION
----@doc.label-key DOC_LEDGER_OPERATION_LABEL
 local function executeLedgerOperation(actor, payload, decision)
-  if Dibs.CANONICAL_OPERATIONS_RELEASE_ENABLED ~= true then
-    return buildResult(false, nil, { reasonCode = "FEATURE_DISABLED" }, "Canonical dispute operations are disabled in this release.")
+  local function rejectOperation(reason)
+    local rejected = {}
+    for key, value in pairs(decision or {}) do rejected[key] = value end
+    rejected.allowed, rejected.reasonCode = false, reason
+    return buildResult(false, nil, rejected, reason)
+  end
+  if not Dibs.Ledger or not Dibs.Ledger.IsDisputeOperationTransportEnabled
+    or not Dibs.Ledger.IsDisputeOperationTransportEnabled() then
+    return rejectOperation("FEATURE_DISABLED")
+  end
+  local proposalId = payload and payload.proposalId
+  if type(proposalId) ~= "string" or proposalId == "" or not Dibs.Governance
+    or type(Dibs.Governance.GetDisputeOperationProposal) ~= "function" then
+    return rejectOperation("OPERATION_PROPOSAL_REQUIRED")
+  end
+  local proposal = Dibs.Governance.GetDisputeOperationProposal(proposalId)
+  if type(proposal) ~= "table" or proposal.schema ~= 1
+    or proposal.recordClass ~= "LEDGER_OPERATION_PROPOSAL"
+    or proposal.proposalId ~= proposalId or proposal.status ~= "PENDING"
+    or type(proposal.operation) ~= "table" then
+    return rejectOperation("OPERATION_PROPOSAL_NOT_PENDING")
+  end
+  local operation = proposal.operation
+  if type(operation.actor) ~= "table" then return rejectOperation("INVALID_OPERATION") end
+  if operation.guildKey ~= (Dibs.GetGuildKey and Dibs.GetGuildKey()) then
+    return rejectOperation("GUILD_SCOPE_MISMATCH")
+  end
+  local proposer = Dibs.Identity and Dibs.Identity.ResolveRosterMember
+    and Dibs.Identity.ResolveRosterMember(operation.actor and operation.actor.displayName)
+  if not proposer or proposer.status ~= "RESOLVED" or proposer.memberKey ~= operation.actor.memberKey
+    or (proposer.role ~= "gm" and proposer.role ~= "officer") then
+    return rejectOperation("PROPOSER_NOT_AUTHORIZED")
+  end
+  local authority = Dibs.Governance.GetAuthorityState and Dibs.Governance.GetAuthorityState()
+  if type(authority) ~= "table" or authority.state ~= "ACTIVE"
+    or type(authority.coordinator) ~= "table" then
+    return rejectOperation("COORDINATOR_UNAVAILABLE")
+  end
+  if type(proposal.coordinator) ~= "table" or proposal.ledgerEpoch ~= authority.ledgerEpoch
+    or proposal.coordinator.memberKey ~= authority.coordinator.memberKey then
+    return rejectOperation("STALE_AUTHORITY")
+  end
+  local db = Dibs.GetDB and Dibs.GetDB() or {}
+  local ledgers = type(db.ledgers) == "table" and db.ledgers or {}
+  local disputesState = type(db.disputes) == "table" and db.disputes or nil
+  local requests = disputesState and type(disputesState.requests) == "table" and disputesState.requests or nil
+  local request = requests and requests[operation.requestId]
+  if type(request) ~= "table" then return rejectOperation("REQUEST_NOT_FOUND") end
+  local statuses = Dibs.Disputes and Dibs.Disputes.STATUSES
+  if type(statuses) ~= "table" then return rejectOperation("DISPUTE_STATE_UNAVAILABLE") end
+  if request.status ~= statuses.OPEN and request.status ~= statuses.UNDER_REVIEW
+    and request.status ~= statuses.NEED_INFORMATION then
+    return rejectOperation("DISPUTE_NOT_CORRECTABLE")
+  end
+  if tonumber(request.revision) ~= tonumber(operation.requestRevision) then
+    Dibs.Governance.ResolveDisputeOperationProposal(proposalId, "STALE", "STALE_DISPUTE_REVISION")
+    return rejectOperation("STALE_DISPUTE_REVISION")
+  end
+  local currentCoordinator = Dibs.Identity and Dibs.Identity.CreateSnapshot
+    and Dibs.Identity.CreateSnapshot(Dibs.GetPlayerName and Dibs.GetPlayerName())
+  if not currentCoordinator or currentCoordinator.memberKey ~= authority.coordinator.memberKey then
+    return rejectOperation("CURRENT_COORDINATOR_REQUIRED")
   end
   if not Dibs.Ledger or type(Dibs.Ledger.CommitDisputeOperation) ~= "function" then
-    return reject(decision, text("PROTECTED_ACTION_UNAVAILABLE", "Required module unavailable."))
+    return rejectOperation("CANONICAL_OPERATION_UNAVAILABLE")
   end
-  local operation = payload and payload.operation
-  if type(operation) ~= "table" then
-    return buildResult(false, nil, { reasonCode = "INVALID_OPERATION" }, "A complete canonical operation is required.")
+  if type(Dibs.Ledger.ValidateDisputeOperation) ~= "function" then
+    return rejectOperation("CANONICAL_OPERATION_UNAVAILABLE")
   end
-  local result = Dibs.Ledger.CommitDisputeOperation({
-    actor = actor, ledgerId = operation.ledgerId, proposalId = payload.proposalId,
-  }, operation)
-  if not result or result.accepted ~= true then
-    local reasonCode = result and result.reasonCode or "OPERATION_REJECTED"
-    return buildResult(false, result, { reasonCode = reasonCode }, result and (result.diagnostic or reasonCode) or reasonCode)
+  local valid, validationReason = Dibs.Ledger.ValidateDisputeOperation(operation)
+  if not valid then
+    if validationReason == "STALE_DISPUTE_REVISION" then
+      Dibs.Governance.ResolveDisputeOperationProposal(proposalId, "STALE", validationReason)
+    end
+    return rejectOperation(validationReason or "INVALID_OPERATION")
   end
-  return buildResult(true, result.value, decision)
+  local sourceLedgerId
+  if operation.originalTransactionId ~= false then
+    for ledgerId, ledger in pairs(ledgers) do
+      local approved = ledgerId == "guild-primary"
+        or (type(ledger) == "table" and ledger.status == "APPROVED"
+          and Dibs.Governance.IsLedgerApproved and Dibs.Governance.IsLedgerApproved(ledgerId) == true)
+      if approved and type(ledger) == "table" and type(ledger.transactions) == "table"
+        and ledger.transactions[operation.originalTransactionId] then
+        if sourceLedgerId and sourceLedgerId ~= ledgerId then
+          return rejectOperation("ORIGINAL_TRANSACTION_AMBIGUOUS")
+        end
+        sourceLedgerId = ledgerId
+      end
+    end
+    if sourceLedgerId and sourceLedgerId ~= operation.ledgerId then
+      return rejectOperation("ORIGINAL_TRANSACTION_MISMATCH")
+    end
+  end
+  local currentPermission = Dibs.Permissions.Evaluate("ledger.operation", actor)
+  if type(currentPermission) ~= "table" or currentPermission.allowed ~= true then
+    return rejectOperation(currentPermission and currentPermission.reasonCode or "PERMISSION_DENIED")
+  end
+  for ledgerId, ledger in pairs(ledgers) do
+    for _, commit in pairs((ledger.canonical and ledger.canonical.commits) or {}) do
+      local accepted = type(commit) == "table" and commit.recordClass == "LEDGER_OPERATION_COMMIT"
+        and type(commit.operation) == "table" and commit.operation or nil
+      if accepted and accepted.requestId == operation.requestId
+        and accepted.requestRevision == operation.requestRevision
+        and accepted.operationId ~= operation.operationId then
+        return buildResult(false, nil, { reasonCode = "DISPUTE_REVISION_ALREADY_CORRECTED" }, "DISPUTE_REVISION_ALREADY_CORRECTED")
+      end
+    end
+  end
+  local outcome = Dibs.Ledger.CommitDisputeOperation({ actor = actor, ledgerId = operation.ledgerId }, operation)
+  if type(outcome) ~= "table" or outcome.accepted ~= true then
+    local reason = type(outcome) == "table" and outcome.reasonCode or "CANONICAL_OPERATION_REJECTED"
+    if reason == "STALE_DISPUTE_REVISION" then
+      Dibs.Governance.ResolveDisputeOperationProposal(proposalId, "STALE", reason)
+    end
+    return buildResult(false, nil, { reasonCode = reason }, reason)
+  end
+  local marked, markReason = Dibs.Governance.ResolveDisputeOperationProposal(
+    proposalId, "COMMITTED", outcome.reasonCode, outcome.value)
+  if not marked then
+    return buildResult(false, nil, { reasonCode = markReason or "PROPOSAL_COMMIT_RECORD_FAILED" }, markReason or "PROPOSAL_COMMIT_RECORD_FAILED")
+  end
+  return buildResult(true, outcome.value, decision)
 end
 
 local function executeAdminList(actor, payload, decision)
@@ -793,6 +891,84 @@ function Dibs.ProtectedActions.Execute(actionId, actor, payload)
     return reject(decision)
   end
 
+  if actionId == "season.calendar.write" then
+    if type(command) ~= "table" then
+      return buildResult(false, nil, { reasonCode = "INVALID_OPERATION" },
+        text("SEASON_CALENDAR_INVALID_OPERATION", "Invalid calendar operation."))
+    end
+    if type(InCombatLockdown) ~= "function" or InCombatLockdown() then
+      return buildResult(false, nil, { reasonCode = "COMBAT_OR_UNAVAILABLE" },
+        text("SEASON_CALENDAR_COMBAT_UNAVAILABLE", "Calendar writes are unavailable in combat."))
+    end
+    if not Dibs.SeasonCalendar or type(Dibs.SeasonCalendar.ApplyLocalOperation) ~= "function"
+      or type(Dibs.GetGuildKey) ~= "function" or type(Dibs.NewId) ~= "function" then
+      return buildResult(false, nil, { reasonCode = "CALENDAR_UNAVAILABLE" },
+        text("SEASON_CALENDAR_UNAVAILABLE", "Calendar unavailable."))
+    end
+    local kind = command.entityType
+    if kind ~= "GROUP" and kind ~= "INSTANCE" and kind ~= "EVENT"
+      and kind ~= "EVENT_CANCEL" and kind ~= "SERIES" and kind ~= "SERIES_FUTURE" and kind ~= "OCCURRENCE"
+      and kind ~= "ASSIGNMENT" then
+      return buildResult(false, nil, { reasonCode = "INVALID_OPERATION" },
+        text("SEASON_CALENDAR_INVALID_OPERATION", "Invalid calendar operation."))
+    end
+    local entityId = command.entityId
+    if command.expectedRevision == 0 and kind ~= "EVENT_CANCEL" and entityId == nil then
+      entityId = Dibs.NewId("calendar-entity")
+    end
+    local data = command.data
+    if kind == "SERIES_FUTURE" then
+      if type(data) ~= "table" then
+        return buildResult(false, nil, { reasonCode = "INVALID_OPERATION" },
+          text("SEASON_CALENDAR_INVALID_OPERATION", "Invalid calendar operation."))
+      end
+      for key in pairs(data) do
+        if key ~= "cutDate" and key ~= "successor" then
+          return buildResult(false, nil, { reasonCode = "INVALID_OPERATION" },
+            text("SEASON_CALENDAR_INVALID_OPERATION", "Invalid calendar operation."))
+        end
+      end
+      data = { cutDate = data.cutDate, successor = data.successor, successorId = Dibs.NewId("calendar-entity") }
+    end
+    local operation = { guildKey = Dibs.GetGuildKey(), seasonId = command.seasonId,
+      operationId = Dibs.NewId("calendar-op"), entityType = kind, entityId = entityId,
+      expectedRevision = command.expectedRevision, data = data, exceptionGuard = command.exceptionGuard }
+    local value, reason = Dibs.SeasonCalendar.ApplyLocalOperation(operation)
+    if not value then
+      return buildResult(false, nil, { reasonCode = reason or "CALENDAR_ERROR" },
+        reason or text("SEASON_CALENDAR_ACTION_FAILED", "Calendar action failed."))
+    end
+    return buildResult(true, value, decision)
+  end
+  if actionId == "season.calendar.respond" then
+    if type(command) ~= "table" or command.entityType ~= "RESPONSE" then
+      return buildResult(false, nil, { reasonCode = "INVALID_OPERATION" },
+        text("SEASON_CALENDAR_INVALID_OPERATION", "Invalid calendar operation."))
+    end
+    if type(InCombatLockdown) ~= "function" or InCombatLockdown() then
+      return buildResult(false, nil, { reasonCode = "COMBAT_OR_UNAVAILABLE" },
+        text("SEASON_CALENDAR_COMBAT_UNAVAILABLE", "Calendar writes are unavailable in combat."))
+    end
+    if not Dibs.SeasonCalendar or type(Dibs.SeasonCalendar.ApplyLocalOperation) ~= "function"
+      or type(Dibs.GetGuildKey) ~= "function" or type(Dibs.NewId) ~= "function" then
+      return buildResult(false, nil, { reasonCode = "CALENDAR_UNAVAILABLE" },
+        text("SEASON_CALENDAR_UNAVAILABLE", "Calendar unavailable."))
+    end
+    if type(command.entityId) ~= "string" or type(command.data) ~= "table"
+      or type(command.expectedRevision) ~= "number" then
+      return buildResult(false, nil, { reasonCode = "INVALID_OPERATION" },
+        text("SEASON_CALENDAR_INVALID_OPERATION", "Invalid calendar operation."))
+    end
+    local operation = { guildKey = Dibs.GetGuildKey(), seasonId = command.seasonId,
+      operationId = Dibs.NewId("calendar-op"), entityType = "RESPONSE", entityId = command.entityId,
+      expectedRevision = command.expectedRevision, data = command.data }
+    local value, reason = Dibs.SeasonCalendar.ApplyLocalOperation(operation)
+    if not value then
+      return buildResult(false, nil, { reasonCode = reason or "CALENDAR_ERROR" },
+        reason or text("SEASON_CALENDAR_ACTION_FAILED", "Calendar action failed."))
+    end
+    return buildResult(true, value, decision)
+  end
   if actionId == "season.create" then return executeSeasonCreate(actor, command, decision) end
   if actionId == "season.set" then return executeSeasonSet(actor, command, decision) end
   if actionId == "season.rename" then return executeSeasonRename(actor, command, decision) end

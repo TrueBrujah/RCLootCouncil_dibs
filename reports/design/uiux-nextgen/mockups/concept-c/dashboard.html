@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Concept C · Overview</title>
+<meta name="viewport" content="width=1280">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="stage">
+  <div class="proto">
+    <span>Concept C · prototype (HTML/CSS is for concept evaluation only — not the addon technology)</span>
+    <nav>
+      <a class="on" href="dashboard.html">Overview</a>
+      <a href="dashboard.html?palette=1&amp;q=needs">Palette</a>
+      <a href="dibs-admin.html">DIBS Administration</a>
+      <a href="guild-rules.html">Guild Rules</a>
+      <a href="states.html">States</a>
+      <a href="../index.html">All concepts</a>
+    </nav>
+  </div>
+
+  <div class="win">
+    <header class="cmdbar">
+      <div class="brand"><span class="mark">D</span>Dibs</div>
+      <label class="field">
+        <svg class="ic" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="6" cy="6" r="4.2"/><path d="M9.2 9.2L13 13"/></svg>
+        <input id="cmd" type="text" placeholder="Type a command or search…" autocomplete="off" spellcheck="false" aria-label="Command bar">
+        <kbd>Ctrl+K</kbd>
+      </label>
+      <div class="cb-right">
+        <a class="status warn" href="dashboard.html#status" title="Open the Checks view"><span class="g">!</span>Degraded</a>
+        <span class="role">Maelor · <b>Officer</b></span>
+        <button class="x" aria-label="Close window">✕</button>
+      </div>
+    </header>
+
+    <nav class="tabs" aria-label="Open views">
+      <span class="tab on" aria-current="page"><a href="dashboard.html">Overview</a></span>
+      <span class="tab"><a href="dibs-admin.html">Needs reconciliation</a><button class="tx" aria-label="Close tab">×</button></span>
+      <span class="tab"><a href="guild-rules.html">Rules: Ranks</a><button class="tx" aria-label="Close tab">×</button></span>
+      <a class="tab plus" href="dashboard.html?palette=1" data-open-palette title="Open a view">+</a>
+    </nav>
+
+    <main class="main">
+      <div class="ov">
+        <aside class="pinned" aria-label="Pinned views">
+          <div class="lbl">Pinned views</div>
+          <a class="pin" href="dibs-admin.html"><span class="g warn">!</span>Needs reconciliation<span class="n">27</span></a>
+          <a class="pin" href="dibs-admin.html"><span class="g info">i</span>Pending decisions<span class="n">10</span></a>
+          <a class="pin" href="dibs-admin.html"><span class="g info">i</span>Open tickets<span class="n">3</span></a>
+          <a class="pin" href="dashboard.html#status"><span class="g danger">✕</span>Blocked checks<span class="n">1</span></a>
+          <div class="more">
+            <a class="browse" href="dashboard.html?palette=1" data-open-palette>Browse all views <span>→</span></a>
+            <div class="allv">
+              <a href="dibs-admin.html">Players</a><a href="dibs-admin.html">Pre-Dibs</a>
+              <a href="dibs-admin.html">Requests</a><a href="guild-rules.html">Rank Rules</a>
+              <a href="guild-rules.html">Loot Rules</a><a href="dashboard.html">Sync</a>
+              <a href="dashboard.html">Backups</a><a href="dibs-admin.html">Statistics</a>
+            </div>
+          </div>
+          <div class="note">Pinned views are saved on this device — presentation only, no guild data.</div>
+        </aside>
+
+        <section class="center">
+          <div>
+            <h1>Overview</h1>
+            <div class="sub">Tuesday 19:20 · 40 min before the pull · Example Guild · Season 1 (Active) · Ledger: Primary</div>
+          </div>
+
+          <div>
+            <div class="sec-h"><span class="lbl">Suggested</span><span class="sub">based on what needs you now</span></div>
+            <div>
+              <a class="sug sel" href="guild-rules.html">
+                <span class="g danger">✕</span>
+                <span class="bd"><span class="tt">Open Rank Rules <span class="tag danger">blocking</span></span>
+                <span class="ds">Rank Rules aren’t published, so 27 players can’t be reconciled yet. The Guild Master publishes them.</span></span>
+                <span class="cmd">&gt; open rank rules</span>
+              </a>
+              <a class="sug" href="dibs-admin.html">
+                <span class="g info">i</span>
+                <span class="bd"><span class="tt">Review 5 pending Pre-Dibs</span>
+                <span class="ds">Players are waiting for your confirmation before the pull in 40 minutes.</span></span>
+                <span class="cmd">&gt; review pre-dibs</span>
+              </a>
+              <a class="sug" href="dashboard.html#status">
+                <span class="g info">i</span>
+                <span class="bd"><span class="tt">Run readiness check</span>
+                <span class="ds">4 of 6 checks pass. Run it again after the rules are published.</span></span>
+                <span class="cmd">&gt; run readiness</span>
+              </a>
+            </div>
+          </div>
+
+          <div>
+            <div class="sec-h"><span class="lbl">Session</span></div>
+            <div class="sess">
+              <div><div class="sub">In raid group</div><div class="v">20 <small>members</small></div></div>
+              <div><div class="sub">Readiness</div><div class="v">4/6 <small>checks</small></div></div>
+              <div><div class="sub">Sync</div><div class="v"><span class="g ok" style="width:auto;margin-right:4px">✓</span>Ready</div></div>
+              <div><div class="sub">Addon online</div><div class="v">4/33 <small>members</small></div></div>
+            </div>
+          </div>
+
+          <div>
+            <div class="sec-h"><span class="lbl">Recent</span><a class="lnk sub" href="dashboard.html?palette=1" data-open-palette>Search everything</a></div>
+            <div>
+              <a class="rec" href="dibs-admin.html"><span class="kind">View</span><span class="nm">Needs reconciliation</span><span class="when">19:12</span></a>
+              <a class="rec" href="dibs-admin.html"><span class="kind">Player</span><span class="nm mono">@Seraphine-Stormrage</span><span class="when">19:05</span></a>
+              <a class="rec" href="guild-rules.html"><span class="kind">Rule</span><span class="nm">Rank 3 Veteran — Starting Dibs</span><span class="when">18:58</span></a>
+              <a class="rec" href="dibs-admin.html"><span class="kind">View</span><span class="nm">Pre-Dibs · Pending</span><span class="when">18:41</span></a>
+              <a class="rec" href="dibs-admin.html"><span class="kind">Player</span><span class="nm mono">@Brisa-Stormrage</span><span class="when">18:22</span></a>
+            </div>
+          </div>
+        </section>
+
+        <aside class="statp" id="status" aria-label="Status summary">
+          <div>
+            <div class="lbl">Why “Degraded”</div>
+            <div class="sub" style="margin-top:2px">1 blocking · 1 warning · 1 note</div>
+          </div>
+          <div class="sline"><span class="g danger">✕</span><div class="bd"><b>Blocking</b>Rank Rules aren’t published, so Dibs can’t be reconciled automatically.</div></div>
+          <div class="sline"><span class="g warn">!</span><div class="bd"><b>Warning</b>Guild Loot Rules haven’t been adopted yet.</div></div>
+          <div class="sline"><span class="g info">i</span><div class="bd"><b>Info</b>RCLootCouncil’s master looter can’t be verified, so live awards can’t be validated.</div></div>
+          <div><a class="btn" href="dashboard.html#status">Open Checks view <span>→</span></a></div>
+          <details class="tech" style="margin-top:auto">
+            <summary>Technical details</summary>
+            <div class="raw">RECONCILIATION_UNAVAILABLE<br>LOOT_RULES_NOT_ADOPTED<br>RC_MASTER_LOOTER_UNVERIFIABLE<br>SYNC_READY</div>
+          </details>
+        </aside>
+      </div>
+    </main>
+
+    <footer class="foot">
+      <div class="keys">
+        <span><kbd>↑↓</kbd>move</span><span><kbd>Enter</kbd>open</span><span><kbd>Space</kbd>preview</span><span><kbd>.</kbd>actions</span><span><kbd>/</kbd>filter</span><span><kbd>Esc</kbd>back</span>
+      </div>
+      <div class="foot-r"><a class="btn primary" href="guild-rules.html">Open Rank Rules <kbd style="border-color:#0a0b0e55;color:#0a0b0e">Enter</kbd></a></div>
+    </footer>
+  </div>
+</div>
+<script src="palette.js"></script>
+</body>
+</html>

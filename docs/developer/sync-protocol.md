@@ -5,12 +5,16 @@
 ## Addon version compatibility
 
 V2 envelopes include `addonVersion`. Clients are compatible only when their
-semantic-version `major.minor` family matches. The 0.8.x family carries the
-rank-reconciliation transaction and proposal contract; 0.7.x peers are rejected with
+semantic-version `major.minor` family matches. The unreleased candidate now uses
+the 0.9.x family; peers advertising 0.8.x or older are rejected with
 `ADDON_UPDATE_REQUIRED` before any sync payload is applied. The last verified
 mismatch is retained for Officer UI, Loot Rules readiness, and the debug
 report. A legacy peer that does not send `addonVersion` remains observable as
 unknown rather than being treated as a compatible claim.
+
+The 2026-11-18 renumbering adds no protocol or SavedVariables migration. The
+rank-reconciliation transaction/proposal contracts introduced in 0.8.x remain;
+the existing compatibility rule requires a coordinated client update to 0.9.x.
 
 The existing `SEASON_CATALOG` entity carries the versioned
 `guildConfiguration.guildLootRules` schema-v1 snapshot. It includes one
@@ -28,6 +32,33 @@ Loot Rules readiness distinguishes `GUILD_LOOT_RULES_READY`,
 visible in readiness; it must not trigger local fallback.
 
 ## Message types
+
+### Shared season policy draft (OFFICER channel)
+
+`SEASON_POLICY_DRAFT` (capability `seasonalPolicyDraft`) broadcasts the full
+GM/Officer shared draft of season rules, Core criteria and optional timing as a
+detail transfer on the OFFICER channel only; it is never sent on GUILD, targeted
+to a peer, served by digests/detail fetches or shown to players. Acceptance
+requires the OFFICER channel, a GM/Officer sender, a GM/Officer local role, the
+enabled module and the 8 KiB detail bound; the end of transfer must match the
+announced season, draft revision and content hash. A higher draft revision
+replaces the local snapshot; an equal revision with another hash converges on
+the greater hash and keeps the other as a local conflict. There is no automatic
+catch-up for officers who were offline or cannot read the officer channel; they
+receive the next saved draft. Publishing a draft still creates an ordinary
+season revision through the existing rules and timing paths.
+
+### Seasonal calendar transport (not replication)
+
+The versioned `calendarTransport` capability only indicates support for the
+bounded diagnostic transfer format; it does not mean calendar changes are
+replicated. Received candidates are untrusted and never applied. Apparent
+GM/Officer eligibility is used only to filter candidates; a cached roster does
+not prove current authority. Up to 32 candidates are retained, and divergent
+branches are marked as conflicts. Capacity errors do not evict prior records.
+Confirmed roster freshness, direct GM attestation, delegated authority and
+safe catch-up remain unimplemented; local calendar views must therefore report
+that synchronization is unavailable.
 
 ### Non-destructive guild recovery
 

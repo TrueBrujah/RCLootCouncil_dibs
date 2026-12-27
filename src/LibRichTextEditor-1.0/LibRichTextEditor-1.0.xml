@@ -1,0 +1,18 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+  <Script file="LibRichTextEditor-1.0.lua"/>
+  <Script file="Locales\enUS.lua"/>
+  <Script file="Locales\frFR.lua"/>
+  <Script file="Core\Document.lua"/>
+  <Script file="Core\Parser.lua"/>
+  <Script file="Core\Serializer.lua"/>
+  <Script file="Core\Sanitizer.lua"/>
+  <Script file="Core\History.lua"/>
+  <Script file="Editor\Selection.lua"/>
+  <Script file="Editor\Commands.lua"/>
+  <Script file="Renderer\SimpleHTML.lua"/>
+  <Script file="Renderer\FontString.lua"/>
+  <Script file="Widgets\WidgetSupport.lua"/>
+  <Script file="Widgets\AceGUIWidget-RichTextEditor.lua"/>
+  <Script file="Widgets\AceGUIWidget-RichTextViewer.lua"/>
+  <Script file="LibRichTextEditor-Finalize.lua"/>
+</Ui>

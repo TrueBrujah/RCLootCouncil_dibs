@@ -71,3 +71,11 @@
 - Packaging copies `src/` into the addon package; it is not a compilation or runtime test.
   Do not use deployment as validation. Follow the
   [release process](../docs/developer/releasing.md) only for requested release work.
+
+## AI Cost Governance
+
+- Appliquer `ai-cost-governance` pour les tâches complexes, les audits, la sélection de modèle, les délégations, les revues de risque et les configurations coûteuses.
+- Commencer par L0 (Git, recherche locale, scripts, compilateurs, tests) puis L1–L2. Utiliser L3/L4 uniquement pour une complexité ou un risque justifié. Ne jamais activer un fournisseur facturé ni Azure AI Foundry.
+- Rechercher et lire uniquement les fichiers/sections pertinents. Utiliser des sorties synthétiques. Maximum trois sous-agents si une délégation est réellement utile; sans délégation récursive ni analyses dupliquées.
+- Après deux échecs similaires, diagnostiquer la cause avant de continuer. Budgéter les crédits par tâche, préserver les résultats et arrêter les tâches bloquées sans activer de dépassement.
+- Utiliser les scripts déterministes et la stratégie de tests progressive. Ne pas fabriquer de télémétrie ni présenter une estimation comme mesure réelle.

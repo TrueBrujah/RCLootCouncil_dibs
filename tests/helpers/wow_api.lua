@@ -19,6 +19,42 @@ local raidDibsChannel = false
 local historyFixture = nil
 local instanceName, instanceType, instanceId = nil, nil, nil
 local frames = {}
+local classData = {
+  [5] = {
+    name = "Priest", file = "PRIEST",
+    specs = {
+      { id = 256, name = "Discipline", role = "HEALER" },
+      { id = 257, name = "Holy", role = "HEALER" },
+      { id = 258, name = "Shadow", role = "DAMAGER" },
+    },
+  },
+  [7] = {
+    name = "Shaman", file = "SHAMAN",
+    specs = {
+      { id = 262, name = "Elemental", role = "DAMAGER" },
+      { id = 263, name = "Enhancement", role = "DAMAGER" },
+      { id = 264, name = "Restoration", role = "HEALER" },
+    },
+  },
+  [11] = {
+    name = "Druid", file = "DRUID",
+    specs = {
+      { id = 102, name = "Balance", role = "DAMAGER" },
+      { id = 103, name = "Feral", role = "DAMAGER" },
+      { id = 104, name = "Guardian", role = "TANK" },
+      { id = 105, name = "Restoration", role = "HEALER" },
+    },
+  },
+}
+local classDataByFile, specializationById = {}, {}
+for classID, class in pairs(classData) do
+  class.classID = classID
+  classDataByFile[class.file] = class
+  for _, specialization in ipairs(class.specs) do
+    specialization.classFileName = class.file
+    specializationById[specialization.id] = specialization
+  end
+end
 
 local itemCache = {
   [275658] = {
@@ -90,10 +126,22 @@ local function makeFrame()
     end,
     CreateFontString = function()
       return {
-        SetPoint = function() end,
+        SetPoint = function(self, ...) self._point = { ... } end,
+        ClearAllPoints = function(self) self._point = nil end,
+        Show = function(self) self._shown = true end,
+        Hide = function(self) self._shown = false end,
         SetText = function(self, value) self._text = tostring(value or "") end,
+        GetText = function(self) return self._text or "" end,
         GetStringWidth = function(self) return #(self._text or "") * 8 end,
         SetWidth = function() end,
+        SetHeight = function() end,
+        SetSize = function(self, width, height) self._width, self._height = width, height end,
+        SetFont = function(self, file, size, flags)
+          self._fontFile, self._fontSize, self._fontFlags = file, size, flags
+          return true
+        end,
+        SetFontObject = function(self, value) self._fontObject = value end,
+        SetParent = function(self, parent) self.parent = parent end,
         SetJustifyH = function() end,
         SetJustifyV = function() end,
         SetWordWrap = function() end,
@@ -171,6 +219,11 @@ function M.install(opts)
     if unit == "player" then return currentPlayerName end
     return "UnknownPlayer"
   end
+  _G.UnitClass = function(unit)
+    if unit ~= "player" or opts.playerClassFileName == false then return nil end
+    local class = classDataByFile[opts.playerClassFileName]
+    return class and class.name or nil, class and class.file or nil
+  end
 
   _G.UnitGUID = function(unit)
     if unit == "player" then return currentPlayerGUID end
@@ -206,7 +259,34 @@ function M.install(opts)
     local online = guildOnline[index]
     if online == nil then online = guildOnline[memberName] end
     if online == nil then online = true end
-    return memberName, rankName, rankIndex, nil, nil, nil, nil, nil, online
+    local classFileName = opts.guildClasses and (opts.guildClasses[memberName] or opts.guildClasses[index])
+    local class = classDataByFile[classFileName]
+    return memberName, rankName, rankIndex, nil, class and class.name or nil,
+      nil, nil, nil, online, nil, class and class.file or nil
+  end
+  _G.GetNumClasses = function() return 13 end
+  _G.GetClassInfo = function(classID)
+    local class = classData[tonumber(classID)]
+    return class and class.name or nil, class and class.file or nil, class and class.classID or nil
+  end
+  _G.C_SpecializationInfo = {
+    GetNumSpecializationsForClassID = function(classID)
+      local class = classData[tonumber(classID)]
+      return class and #class.specs or 0
+    end,
+  }
+  _G.GetSpecializationInfoForClassID = function(classID, index)
+    local class = classData[tonumber(classID)]
+    local specialization = class and class.specs[tonumber(index)]
+    if not specialization then return nil end
+    return specialization.id, specialization.name, "", 0, specialization.role
+  end
+  _G.GetSpecializationInfoByID = function(specID)
+    local specialization = specializationById[tonumber(specID)]
+    local class = specialization and classDataByFile[specialization.classFileName]
+    if not specialization then return nil end
+    return specialization.id, specialization.name, "", 0, specialization.role,
+      specialization.classFileName, class and class.name or nil
   end
 
   _G.CreateFrame = function(kind, name, parent, template)
@@ -452,7 +532,7 @@ function M.installEncounterJournalContext(opts)
     _G.EJ_GetEncounterInfoByIndex = function(index, instanceID)
       local list = journalEncounters[tonumber(instanceID)] or journalEncounters[tostring(instanceID)] or {}
       local entry = list[index]
-      if type(entry) == "table" then return entry.id or entry.encounterID, entry.name end
+      if type(entry) == "table" then return entry.name, entry.description, entry.id or entry.encounterID end
       return nil
     end
     _G.EJ_GetNumLoot = function()

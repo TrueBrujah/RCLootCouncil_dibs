@@ -1,8 +1,8 @@
-## Interface: 120100, 120105
+## Interface: 120100, 120105, 120107
 ## Title: RCLootCouncil_dibs
 ## Notes: Seasonal guild Dibs, Pre-Dibs, audit history, and optional RCLootCouncil integration.
 ## Author: Contributors
-## Version: 0.8.11
+## Version: 0.9.1-dev.5
 ## X-Dibs-Build: source
 ## IconTexture: Interface\\AddOns\\RCLootCouncil_dibs\\media\\RCLootCouncil_Dibs_Logo
 ## SavedVariables: RCLootCouncil_dibsDB,RCLootCouncil_dibsSandboxDB
@@ -25,6 +25,7 @@ modules/MultiLedger.lua
 modules/Permissions.lua
 modules/ProtectedActions.lua
 modules/Notifications.lua
+modules/BackupTransport.lua
 modules/ImportExport.lua
 modules/AuditExport.lua
 modules/Profiles.lua
@@ -36,6 +37,11 @@ modules/CharacterEligibility.lua
 modules/LootPipeline.lua
 modules/Sync.lua
 modules/SyncV2.lua
+modules/SeasonalRoster.lua
+modules/RaidCalendar.lua
+modules/SeasonCalendar.lua
+modules/SeasonCalendarLegacy.lua
+modules/SeasonCalendarGrants.lua
 modules/RequestDelivery.lua
 modules/HistoricalBaseline.lua
 modules/Installation.lua
@@ -53,6 +59,7 @@ integrations/DeveloperSandboxScenarios.lua
 integrations/DeveloperMode.lua
 integrations/EncounterJournal.lua
 integrations/RCLootCouncil.lua
+LibRichTextEditor-1.0/LibRichTextEditor-1.0.xml
 ui/Midnight.lua
 ui/EnvironmentAdapters.lua
 ui/WindowState.lua
@@ -65,7 +72,16 @@ ui/HistoryFilters.lua
 ui/LogsUI.lua
 ui/DataUI.lua
 ui/DebugLogsUI.lua
+ui/SeasonCalendar.lua
+ui/SeasonCalendarWeekView.lua
+ui/SeasonCalendarEditor.lua
+ui/SeasonCalendarRSVP.lua
+ui/SeasonCalendarController.lua
+ui/SeasonCalendarAssignments.lua
+ui/SeasonalRosterUI.lua
 ui/PlayerUI.lua
+ui/OfficerDashboard.lua
 ui/OfficerUI.lua
+ui/SetupWizardUI.lua
 ui/MinimapButton.lua
 integrations/RCLootCouncilOptions.lua

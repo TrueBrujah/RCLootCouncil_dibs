@@ -142,17 +142,7 @@ local function detectRealLegacyData(resolvedGuildDB)
     { ledgerReadable = ledgerReadable, preDibsReadable = preDibsReadable }
 end
 
----@param actor string|nil Optional actor override; defaults to the local player.
----@return table status Normalized installation/readiness projection.
----@doc.id guild.ledger.status
----@doc.category setup
----@doc.since 0.6.5
----@doc.audience officer,gm,developer
----@doc.scope guild
----@doc.audit false
----@doc.help-key UI_HELP_GUILD_LEDGER_STATUS
----@doc.label-key DOC_GUILD_LEDGER_STATUS_LABEL
-function Installation.GetStatus(actor, dbOverride)
+local function getStatus(actor, dbOverride, navigationOnly)
   local governanceStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin()
   local governanceSummary = Dibs.Governance and Dibs.Governance.GetInstallationSummary
     and Dibs.Governance.GetInstallationSummary(dbOverride)
@@ -209,7 +199,7 @@ function Installation.GetStatus(actor, dbOverride)
   local incompleteSources = baselineSummary.incompleteSources == true
   local baselinePresent = baselineSummary.baselinePresent == true
   local legacyStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin()
-  local hasRealLegacyData, _, detectedPreDibCount, activeLedgerId, resolvedGuildDB, sourceReadability = detectRealLegacyData(statusDB)
+  local hasRealLegacyData, detectedLedgerCount, detectedPreDibCount, activeLedgerId, resolvedGuildDB, sourceReadability = detectRealLegacyData(statusDB)
   if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
     Dibs.UIRenderStats.Record("Installation data", "legacy-data-detection", legacyStartedAt)
   end
@@ -230,7 +220,7 @@ function Installation.GetStatus(actor, dbOverride)
       end
     end
   end
-  if not sourceReadability.ledgerReadable or (hasLedgerHistory and not ledgerSourceFound) then
+  if not sourceReadability.ledgerReadable or (detectedLedgerCount > 0 and not ledgerSourceFound) then
     missingScanSources[#missingScanSources + 1] = "ledger"
   end
   if not sourceReadability.preDibsReadable or (detectedPreDibCount > 0 and not predibsSourceFound) then
@@ -239,28 +229,34 @@ function Installation.GetStatus(actor, dbOverride)
   local hasUncollectedEvidence = #missingScanSources > 0 or (hasRealLegacyData and evidenceCount == 0)
   local reconciliationRequired = hasUncollectedEvidence or (evidenceCount > 0 and openFindings > 0)
 
-  local identityStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin()
-  local gmRoleStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin()
-  local actorIsGM = isGM(actor)
-  recordInstallationTiming("actor-gm-role", gmRoleStartedAt)
-  local officerRoleStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin()
-  local actorIsOfficer = isOfficer(actor)
-  recordInstallationTiming("actor-officer-role", officerRoleStartedAt)
-  local snapshotStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin()
-  local snapshot = actorSnapshot(actor)
-  recordInstallationTiming("actor-snapshot", snapshotStartedAt)
-  local candidateDisplayName = (authority.coordinator and authority.coordinator.displayName) or (snapshot and snapshot.displayName)
-  local syncBehindStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin()
-  local syncBehind = Dibs.Sync and Dibs.Sync.IsSyncBehind and Dibs.Sync.IsSyncBehind(resolvedGuildDB) == true
-  recordInstallationTiming("sync-behind-check", syncBehindStartedAt)
+  local actorIsGM, actorIsOfficer, snapshot, candidateDisplayName, syncBehind
   local compatibilityReady, compatibilityReason = true, nil
-  if candidateDisplayName and Dibs.Sync and type(Dibs.Sync.CanEnforceV2) == "function" then
-    local compatibilityStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin()
-    compatibilityReady, compatibilityReason = Dibs.Sync.CanEnforceV2({ candidateDisplayName }, resolvedGuildDB)
-    recordInstallationTiming("sync-compatibility-check", compatibilityStartedAt)
-  end
-  if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
-    Dibs.UIRenderStats.Record("Installation data", "identity-sync-compatibility", identityStartedAt)
+  -- These diagnostics affect displayed actor/blocker/warning details, not the
+  -- installation state used by navigation. Keep the state calculation shared;
+  -- visible-window polling must not negotiate writers or build actor snapshots.
+  if not navigationOnly then
+    local identityStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin()
+    local gmRoleStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin()
+    actorIsGM = isGM(actor)
+    recordInstallationTiming("actor-gm-role", gmRoleStartedAt)
+    local officerRoleStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin()
+    actorIsOfficer = isOfficer(actor)
+    recordInstallationTiming("actor-officer-role", officerRoleStartedAt)
+    local snapshotStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin()
+    snapshot = actorSnapshot(actor)
+    recordInstallationTiming("actor-snapshot", snapshotStartedAt)
+    candidateDisplayName = (authority.coordinator and authority.coordinator.displayName) or (snapshot and snapshot.displayName)
+    local syncBehindStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin()
+    syncBehind = Dibs.Sync and Dibs.Sync.IsSyncBehind and Dibs.Sync.IsSyncBehind(resolvedGuildDB) == true
+    recordInstallationTiming("sync-behind-check", syncBehindStartedAt)
+    if candidateDisplayName and Dibs.Sync and type(Dibs.Sync.CanEnforceV2) == "function" then
+      local compatibilityStartedAt = Dibs.UIRenderStats and Dibs.UIRenderStats.Begin and Dibs.UIRenderStats.Begin()
+      compatibilityReady, compatibilityReason = Dibs.Sync.CanEnforceV2({ candidateDisplayName }, resolvedGuildDB)
+      recordInstallationTiming("sync-compatibility-check", compatibilityStartedAt)
+    end
+    if Dibs.UIRenderStats and Dibs.UIRenderStats.Record then
+      Dibs.UIRenderStats.Record("Installation data", "identity-sync-compatibility", identityStartedAt)
+    end
   end
 
   local blockers, warnings = {}, {}
@@ -284,6 +280,16 @@ function Installation.GetStatus(actor, dbOverride)
     if incompleteSources then warnings[#warnings + 1] = "INCOMPLETE_EVIDENCE_SOURCES" end
     if not compatibilityReady then warnings[#warnings + 1] = compatibilityReason or "WRITER_COMPATIBILITY_REQUIRED" end
     if syncBehind then warnings[#warnings + 1] = "SYNC_BEHIND" end
+  end
+  if navigationOnly then
+    return {
+      state = state,
+      installType = hasRealLegacyData and "UPGRADE" or "CLEAN",
+      governance = { ready = governance.status == "GOVERNANCE_ADOPTED" },
+      baseline = { ready = baselinePresent },
+      legacy = { evidenceCount = evidenceCount },
+      technical = { authorityState = authority.state },
+    }, activeLedgerId
   end
   if not actorIsGM and not actorIsOfficer then
     blockers[#blockers + 1] = "GUILD_MASTER_REQUIRED"
@@ -333,6 +339,26 @@ function Installation.GetStatus(actor, dbOverride)
     },
   }
   return result, activeLedgerId
+end
+
+---@param actor string|nil Optional actor override; defaults to the local player.
+---@return table status Normalized installation/readiness projection.
+---@doc.id guild.ledger.status
+---@doc.category setup
+---@doc.since 0.6.5
+---@doc.audience officer,gm,developer
+---@doc.scope guild
+---@doc.audit false
+---@doc.help-key UI_HELP_GUILD_LEDGER_STATUS
+---@doc.label-key DOC_GUILD_LEDGER_STATUS_LABEL
+function Installation.GetStatus(actor, dbOverride)
+  return getStatus(actor, dbOverride, false)
+end
+
+-- Internal read projection for progressive page visibility. No cached access,
+-- diagnostic actor/compatibility result, or permission to mutate is returned.
+function Installation.GetNavigationStatus(actor, dbOverride)
+  return getStatus(actor, dbOverride, true)
 end
 
 ---@doc.id setup.reconciliation

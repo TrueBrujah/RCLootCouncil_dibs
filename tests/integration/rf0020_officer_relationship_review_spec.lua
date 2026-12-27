@@ -1,4 +1,4 @@
-local loader = require("helpers.load_addon")
+local loader = require("helpers.configured_addon")
 
 -- RF-0020 regression suite.
 --
@@ -57,6 +57,7 @@ local function captureOfficerEligibility(dibs, options)
   local frame = dibs.OfficerUI.CreateWindow()
   frame:Show()
   frame.SelectTab("eligibility")
+  frame.eligibilityTabs:SelectTab("identity")
   frame:Refresh()
 
   dibs.AceGUI.AddHeader = originalAddHeader

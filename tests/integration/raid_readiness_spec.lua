@@ -12,6 +12,21 @@ describe("Raid readiness", function()
     return dibs, rc
   end
 
+  local function makeRetailRC(version)
+    local profile = {
+      maxButtons = 10,
+      enabledButtons = {},
+      buttons = { default = { numButtons = 1, [1] = { text = "Need", whisperKey = "need" } } },
+      responses = { default = { [1] = { text = "Need", color = { 1, 1, 1, 1 }, sort = 1 } } },
+    }
+    local rc = loader.makeRCLootCouncil({ enabled = true, version = version or "3.23.3" })
+    rc.GetModule = function(_, name)
+      if name == "RCLootCouncilML" then return {} end
+    end
+    rc.Getdb = function() return profile end
+    return rc
+  end
+
   it("reuses the validated active guild database for readiness season and mode reads", function()
     local dibs = setup({ guildLeader = true })
     dibs.GetDB()
@@ -92,6 +107,37 @@ describe("Raid readiness", function()
     assert_equal("Blocked", result.integrationStatus)
     assert_equal("Blocked", result.status)
     assert_true(result.reasonCodes.RC_MASTER_LOOTER_UNVERIFIABLE == true)
+    assert_false(dibs.Readiness.CanProcessLiveAward())
+  end)
+
+  it("keeps live readiness available for the exact validated adapter profile", function()
+    local rc = makeRetailRC()
+    local dibs = setup({ guildLeader = true, inRaid = true, instanceType = "raid" }, rc)
+    local capabilities = dibs.RCLootCouncil.GetCapabilities()
+    assert_equal("AVAILABLE", capabilities.adapter.state)
+    assert_true(capabilities.capabilities.awardEvidence)
+
+    local result = dibs.Readiness.Run()
+    assert_equal("Ready", result.standaloneStatus)
+    assert_equal("Ready", result.integrationStatus)
+    assert_true(result.liveConsumptionAllowed)
+    assert_true(dibs.Readiness.CanProcessLiveAward())
+  end)
+
+  it("blocks live readiness when the award adapter is unsupported", function()
+    local rc = makeRetailRC("unverified-retail")
+    local dibs = setup({ guildLeader = true, inRaid = true, instanceType = "raid" }, rc)
+    local capabilities = dibs.RCLootCouncil.GetCapabilities()
+    assert_equal("operational", capabilities.state)
+    assert_equal("UNSUPPORTED", capabilities.adapter.state)
+    assert_false(capabilities.capabilities.awardEvidence)
+
+    local result = dibs.Readiness.Run()
+    assert_equal("Ready", result.standaloneStatus)
+    assert_equal("Blocked", result.integrationStatus)
+    assert_equal("Blocked", result.status)
+    assert_false(result.liveConsumptionAllowed)
+    assert_true(result.reasonCodes.RC_VERSION_UNSUPPORTED == true)
     assert_false(dibs.Readiness.CanProcessLiveAward())
   end)
 

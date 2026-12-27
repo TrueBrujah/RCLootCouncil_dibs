@@ -41,6 +41,44 @@ Every page MUST fit the shared Midnight shell rather than inventing a page-speci
 composition. Navigation is for selecting a page; the content area owns the selected
 page; the footer remains stable for page status and primary workflow actions.
 
+### Responsive, role-adaptive shell and progressive route migration
+
+Feature 011's approved architecture selects the modular, responsive structure explored
+by [Concept D](../../reports/design/uiux-nextgen/concepts/concept-d-adaptive-contextual/mockups/dashboard.html),
+with only global search and pinned-view ideas from [Concept C](../../reports/design/uiux-nextgen/mockups/concept-c/dashboard.html).
+These prototypes are visual/interaction references, not addon implementation or business
+policy. All pages continue to use this single Midnight shell; the decision does not add
+a per-page theme, second shell, or replacement widget framework.
+
+- The shell MUST adapt at supported narrow and wide resolutions without hiding access
+  to permitted routes, clipping primary actions, displacing the stable footer, or
+  creating competing scroll owners. Navigation and content MAY compact or reflow within
+  the shared shell; route-specific layout exceptions remain subject to the same rules.
+- Routes MUST compose reusable Dibs-owned components and retain clear ownership of
+  page-specific projections and actions. Heavy route content SHOULD load only when its
+  route is selected; inactive routes MUST NOT trigger unnecessary full-screen rebuilds
+  or polling. Search and refresh work MUST remain bounded and preserve raid
+  responsiveness.
+- Route visibility and actions MUST follow existing verified authorization, not the
+  displayed role label or the fact that a route is pinned or searchable. A delegate
+  receives only the currently verified, explicitly granted scope; delegation MUST NOT
+  inherit Officer or GM rights. Unknown, stale, revoked, or unavailable authority fails
+  closed. Search results use only the requester's existing permitted projections.
+- Global search MUST NOT expose another character's or guild's private data, live
+  candidates, votes, or cross-raid session state. Pinned views and remembered display
+  preferences MUST remain character-local presentation state; pins may retain route
+  and view/filter choices only, MUST NOT contain copied authoritative records, and MUST
+  re-check access whenever opened.
+- The shell and unrelated routes MUST remain usable without RCLootCouncil. Integration
+  routes consume only existing normalized adapter projections and degrade gracefully
+  when the optional dependency is absent, late, degraded, or unsupported. Dibs MUST NOT
+  modify RCLootCouncil core, live session state, candidates, votes, or history.
+- Route migration MUST be progressive. Keep each existing route entry pointed at its
+  working route until that route's replacement passes focused automated checks and
+  required narrow/wide Retail validation. If a replacement fails, retain the previous
+  route; cutover MUST NOT change permission, ledger, synchronization, data ownership,
+  protected-action, or combat-safety contracts.
+
 Tables and lists SHOULD primarily display information. They MUST keep readable column
 widths, stable row geometry, bounded scrolling or pagination, and visible empty and
 error states. Permanent `Action`, `Actions`, `Review`, or `Transfer` columns SHOULD NOT
@@ -160,6 +198,13 @@ A UI slice is not complete until focused checks demonstrate:
    without relying on color alone.
 8. The focused Fengari tests, workspace diagnostics, `git diff --check`, and required
    Retail validation pass for the affected UI slice.
+9. Search and pins expose only currently authorized projections/routes; pins do not
+   restore access after a role or grant changes.
+10. The shared shell passes its narrow and wide Retail checks, and each migrated route
+    remains on the existing path until its own replacement is verified.
+11. Lazy-loading and performance evidence demonstrate that unvisited heavy route
+    content is not initialized unnecessarily; Retail UI CPU timing and FPS are recorded
+    separately, without treating mocks as an in-game performance result.
 
 ## Non-Goals
 

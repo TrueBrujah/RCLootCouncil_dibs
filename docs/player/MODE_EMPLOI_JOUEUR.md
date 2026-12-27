@@ -9,6 +9,35 @@ inventorient des images Retail manquantes, pas des preuves de validation.
 
 ## A quoi sert Dibs ?
 
+### Corrections des retours Retail — 2026-12-04
+
+En inscription Mythique, **Core Raider (demande)** est une voie souhaitée, pas
+un statut attribué. Seuls le GM ou les officiers décident des promotions selon
+les critères publiés pour la saison. Les critères absents sont signalés; aucun
+seuil de présence ni Dib n'est attribué automatiquement.
+Le résumé Mes Dibs explique maintenant la disponibilité et la différence entre
+la saison comptable et une saison de raid ouverte aux inscriptions, avec des
+raccourcis sûrs. Cliquer **Insc. ouvre / Insc. ferme** dans le calendrier ouvre
+Inscription pour cette même saison, même si vous étiez dans un autre sous-onglet.
+Ce clic ne vous inscrit pas. Les corrections restent à reconfirmer dans Retail.
+
+### Répondre à un officier — candidat 0.9.1-dev.5
+
+Quand un officier attend des informations sur votre signalement, Mes Dibs propose
+« Répondre à un officier » après le résumé du solde. Le raccourci ouvre votre dossier;
+il n’envoie aucune réponse et ne change pas vos Dibs à lui seul. Une réception
+confirmée signifie livraison à un responsable autorisé, pas acceptation de la
+demande, correction du solde ou réception par toute la guilde. Rendu Retail à vérifier.
+
+### Configuration initiale de la guilde
+
+Si vous ne voyez que « Configuration de guilde », le maître de guilde ou un
+officier doit terminer les étapes requises de Guided Setup. Les pages apparaissent
+ensuite selon leur configuration. Une inscription saisonnière peut être ouverte
+avant l'activation comptable; les noms et descriptions de statuts proviennent du
+catalogue publié par votre guilde. Une voie demandée n'accorde pas automatiquement
+un statut approuvé. Aucun jour de progression n'est imposé par le formulaire.
+
 Dibs est un registre saisonnier de priorite de butin gere par la guilde. Il
 affiche votre solde, conserve les demandes Pre-Dib et ajoute un debit lorsqu'un
 gain eligible est valide.
@@ -68,7 +97,7 @@ finalisation du butin.
 
 ## Regles de butin de guilde
 
-Avec DIBS 0.8.x, le maitre de guilde adopte explicitement les regles de butin
+Dans DIBS, le maitre de guilde adopte explicitement les regles de butin
 de guilde et publie leurs modifications. Les officiers verifies peuvent
 modifier un brouillon local et appliquer le preset Dibs, mais seul le GM peut
 adopter ou publier les regles de guilde. Les anciennes valeurs locales ne
@@ -84,8 +113,8 @@ constituent pas une autorite de guilde. Raid Readiness distingue les etats suiva
 	regles partagees ;
 - `UNAVAILABLE` : les types de butin pris en charge n'ont pas pu etre charges.
 
-La synchronisation exige la famille 0.8.x des deux cotes. Les clients en
-0.7.x doivent passer en 0.8.x pour se synchroniser avec la guilde.
+La synchronisation de ce candidat exige la famille 0.9.x des deux cotes. Les
+clients en 0.8.x ou plus anciens doivent passer en 0.9.x pour rejoindre ces pairs.
 
 ## Allocations par rang
 
@@ -162,6 +191,15 @@ montrent la date, l'objet, la difficulte et la verification; survolez une ligne
 pour la source, la semaine de reset, la synchronisation et l'explication des
 preuves. Les preuves privees des officiers ne sont pas affichees.
 
+Le haut de la page indique si la capture automatique est **active**,
+**indisponible sur ce client** ou **desactivee par la politique de guilde**.
+Quand elle est active, le compteur indique les choix d'equipement lisibles du
+coffre actuellement ouvert, pas le nombre d'objets deja acquis. Une cle
+mythique ou un autre supplement reconnu ne compte pas comme un choix
+d'equipement et ne bloque pas la capture de l'objet choisi.
+La ligne **Derniere capture** explique la derniere tentative de la session;
+c'est un diagnostic temporaire, pas un historique conserve apres rechargement.
+
 La fenetre Joueur affiche les acquisitions du Grand Coffre avec l'objet, la
 source, la semaine de reset, l'etat de verification, l'explication
 d'eligibilite et l'etat de synchronisation. Ouvrir le coffre ou regarder un
@@ -170,8 +208,20 @@ La detection automatique exige le choix effectivement reclame, la reception
 du meme objet par votre personnage et la fin de disponibilite des recompenses.
 Elle doit etre active avant le retrait; elle ne reconstruit pas les retraits
 passes a partir du chat ou du contenu des sacs. Si une de ces preuves manque,
-utilisez le secours manuel ci-dessous. La validation sur client Retail reste
-en attente.
+utilisez le secours manuel ci-dessous. Si l'infobulle de l'objet charge en
+retard, Dibs reessaie la meme capture prouvee lorsque les donnees arrivent,
+tant que son contexte reste valide. L'historique ouvert se rafraichit apres
+l'enregistrement.
+
+Chaque membre doit avoir Dibs actif lors du retrait et le module **Pre-Dibs**
+active. L'acquisition enregistree est ensuite synchronisee periodiquement
+dans la guilde vers **OfficerUI > Vault Review**; elle n'apparait donc pas
+necessairement instantanement chez les officiers. La transmission respecte
+l'identite du proprietaire et les autorisations de revue des officiers.
+Les anciens retraits jamais enregistres ne sont pas recuperes automatiquement.
+La validation reelle joueur vers officier reste en attente : suivez la
+[liste des tests Retail du candidat](../audits/0.8.12-TESTS-RETAIL-FR.md).
+
 Les filtres de l'historique du Grand Coffre portent sur l'objet, la source, le
 statut et les dates enregistres. Les dates `YYYY-MM-DD` sont inclusives. Une
 metadonnee absente ne correspond pas a une valeur de remplacement; effacer un
@@ -250,7 +300,18 @@ _Capture Retail en attente : action Pre-Dib ou Drop-Dib —
 
 ## 4. Gerer ses demandes
 
-Dans **My Dibs** (Pre-Dibs actifs, Pre-Dibs gagnes et Pre-Dibs passes), vous pouvez :
+Dans **Mes Dibs** (**My Dibs** sur le client EN), **Résumé** présente vos Dibs
+restants, votre allocation et les Dibs utilisés. Choisissez **Pré-Dibs** pour
+les demandes actives, gagnées et passées. Si la même saison existe dans le roster,
+**Gérer les personnages de cette saison** ouvre **Mes personnages** dans le
+roster, au lieu d'afficher un deuxième formulaire Main/Alt. **Personnages** reste
+disponible pour une saison comptable sans équivalent dans le roster ou lorsque
+le module est indisponible ; aucune autre saison de raid n'est substituée.
+Changer d'onglet n'envoie aucune demande et ne modifie pas les comptes.
+Une déclaration exige toujours l'approbation d'un officier. La probation et le
+raccourci vers un signalement nécessitant une réponse restent visibles.
+
+Dans cette page (Pre-Dibs actifs, Pre-Dibs gagnés et Pre-Dibs passés), vous pouvez :
 
 - consulter le statut d'une demande ;
 - annuler votre propre demande active ;
@@ -321,7 +382,7 @@ Avec RCLootCouncil, le Master Looter finalise le gain. Dibs enregistre ensuite l
 
 ## 6. Signaler un probleme
 
-Ouvrez **Signalements** dans la fenetre Joueur, ou utilisez `/dibs requests`, puis remplissez **Signaler un probleme** : type de probleme (par exemple debit incorrect ou objet/joueur incorrect), entree du registre concernee si possible, et note. Depuis **Historique**, les details d'une entree proposent aussi **Signaler un probleme sur cette operation**, qui preselectionne la transaction. Vos signalements apparaissent ensuite dans **Mes demandes de revision**.
+Ouvrez **Signalements** dans la fenetre Joueur, ou utilisez `/dibs requests`, puis remplissez **Signaler un probleme** : type de probleme (par exemple debit incorrect ou objet/joueur incorrect), entree du registre concernee si possible, et note. Dans **Historique**, un clic gauche sur une ligne ouvre ses details; le clic droit conserve **Voir les details**. Les details proposent **Signaler un probleme sur cette operation**, qui preselectionne la transaction. Vos signalements apparaissent ensuite dans **Mes demandes de revision**.
 
 Ajoutez si possible :
 
@@ -379,3 +440,53 @@ pas de contourner l'etat ; demandez une verification GM/Officer.
 - N'envoyez pas de donnees de guilde ou d'historique dans un canal public.
 - Consultez votre historique apres un gain ou une correction.
 - Contactez un Officer avec l'heure, l'objet et le contexte si un resultat semble incorrect.
+
+## Inscription au roster saisonnier
+
+Selectionnez la saison et lisez ses regles publiees. Utilisez **Inscription**
+pour voir la **révision publiée** : ce numéro décrit les règles enregistrées,
+pas la version de l'éditeur. Les aperçus locaux des officiers restent privés
+jusqu'à une publication réussie et sa réception sur votre client. Utilisez ce même onglet
+pour votre formulaire, **Mes personnages** pour les
+relations Main/Alt et **Roster de guilde** pour consulter le roster public.
+Si une nouvelle révision est reçue pendant que la vue des règles est ouverte,
+elle s'actualise automatiquement et indique la révision publiée. Un client hors
+ligne récupère les règles à sa prochaine synchronisation valide.
+Changer d'onglet n'enregistre rien et conserve les saisies en cours tant que la
+page reste ouverte.
+
+Pendant les inscriptions, vous pouvez soumettre ou modifier votre personnage,
+ses spécialisations, ses rôles et la voie demandée. La classe est détectée par
+WoW lorsque possible; sinon, choisissez-la pour afficher les spécialisations
+compatibles avec les rôles. Par exemple, un Prêtre peut choisir Holy ou
+Discipline en rôle Soigneur, Shadow en Dégâts, et ne voit pas Tank. Un Chaman
+peut choisir Restoration en Soigneur, Elemental ou Enhancement en Dégâts, et ne
+voit pas Tank. Si vous retirez un rôle incompatible, le formulaire efface la
+spécialisation concernée et vous demande un choix principal compatible.
+Si la saison propose plusieurs catégories de raid
+unifiees, choisissez Normal, Heroic ou Mythic parmi ses choix publies. Demander
+la progression Core ne donne pas le statut Core Raider : une decision distincte
+GM/Officer est necessaire. L'inscription ne change jamais vos Dibs.
+
+Declarez explicitement les relations Main/Alt et demandez les changements de
+Main dans le formulaire de saison. Une approbation commence une probation Dibs
+de 14 jours, sans modifier les reponses ordinaires de RCLootCouncil. Le roster
+public reste en lecture seule; les filtres s'appliquent aux lignes et aux totaux.
+Changer de saison recharge son inscription avant toute sauvegarde.
+
+La desactivation du module conserve l'historique et bloque les ecritures. Une
+synchronisation incomplete ne confirme pas l'activation; un apercu seul
+n'alloue aucun Dib.
+
+## Calendrier de saison — essai local
+
+La vue **Calendrier de saison** affiche les données présentes sur votre client
+et les anciens horaires séparément. Chaque journée montre jusqu'à deux aperçus ;
+sélectionnez-la pour voir la liste complète paginée. Les anciens horaires
+hebdomadaires ne sont pas des événements datés. Le statut des inscriptions de
+la saison choisie et ses dates d'ouverture et de fermeture s'affichent au-dessus
+du mois, même sans données de séance ; elles suivent le jour civil local de cet
+ordinateur et sont marquées dans la grille. **Ouvrir mon inscription** mène à la
+page d'inscription de cette saison sans vous inscrire. Elle ne modifie pas vos Dibs. Le calendrier
+n'est pas synchronisé : une séance absente ici n'indique pas qu'elle n'existe
+pas chez un officier. Cette vue n'a pas encore été validée dans WoW Retail.

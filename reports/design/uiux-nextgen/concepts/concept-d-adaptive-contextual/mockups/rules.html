@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Concept D · Rules — Dibs</title>
+<meta name="viewport" content="width=1280">
+<link rel="stylesheet" href="d.css">
+<link rel="stylesheet" href="rules.css">
+<!-- Concept D prototype · Rules (Guild Rules / Settings). Synthetic data only (data.js ← mockups/_shared/sample-data.md).
+     Chrome is static; lens content, draft bar and the Review panel (subject type "draft") are drawn by rules.js on top of d.js.
+     Hash: #lens=ranks|loot|eligibility|predibs|announcements|seasons  #show=all  #adv=1  #panel=focused|hidden|docked -->
+</head>
+<body>
+<div class="stage">
+
+  <div class="proto" id="proto">
+    <div class="proto-row"><span>Concept D · prototype (HTML/CSS is for concept evaluation only — not the addon technology)</span></div>
+  </div>
+
+  <div class="window" id="win" data-tier="comfortable" data-panel="docked" data-role="officer" role="application" aria-label="Dibs — Rules">
+
+    <header class="topbar">
+      <div class="brand">Dibs</div>
+      <button class="select" type="button" id="ctx" aria-haspopup="menu" aria-label="Season and ledger">Season 1 · Primary (Active) <span class="caret" aria-hidden="true">▾</span></button>
+      <span class="grow"></span>
+      <div class="find" id="find"><input class="field" type="search" placeholder="Find player, item…" aria-label="Find a player, request, Pre-Dib or award"></div>
+      <button class="sevchip" type="button" id="sevchip" data-sev="blocking" title="Open Status: four domains"><span class="g" aria-hidden="true">✕</span><span>1 blocking</span><span class="caret" aria-hidden="true">▾</span></button>
+      <button class="winclose" type="button" aria-label="Close window" title="Close (prototype)">×</button>
+    </header>
+
+    <div class="shell">
+      <nav class="rail" aria-label="Modes">
+        <a class="rail-item" data-href="dashboard.html" href="dashboard.html"><span>Today</span><span class="badge" data-count="today">11</span></a>
+        <a class="rail-item" data-href="players.html" href="players.html"><span>Players</span></a>
+        <a class="rail-item off" href="#" title="not designed in this exploration"><span>Requests</span><span class="badge" data-count="requests">10</span></a>
+        <a class="rail-item" data-href="rules.html" href="rules.html" aria-current="page"><span>Rules</span></a>
+        <a class="rail-item off" href="#" title="not designed in this exploration"><span>System</span></a>
+      </nav>
+
+      <div class="workspace">
+        <section class="main" aria-label="Rules">
+          <div class="lensbar" id="lensbar" role="tablist" aria-label="Policy areas">
+            <div class="lens-tools" id="lens-tools"></div>
+          </div>
+          <div class="listarea" id="listarea"><div class="rules" id="rules"><noscript><div class="empty"><div class="e-title">JavaScript is needed for the editors</div><div class="e-ctx">This prototype draws its editors and panel with d.js and rules.js.</div></div></noscript></div></div>
+          <div class="draftbar" id="draftbar" role="region" aria-label="Draft changes"></div>
+        </section>
+
+        <aside class="panel" id="panel"></aside>
+      </div>
+    </div>
+
+    <footer class="footer">
+      <span id="foot-ctx">Maelor · Officer · Ledger Primary · v0.8.10 · Sync ready</span>
+      <span class="grow foot-result" id="foot-result" role="status"></span>
+      <button class="btn btn-primary" type="button" id="foot-primary">Save draft</button>
+    </footer>
+  </div>
+</div>
+
+<script src="data.js"></script>
+<script src="d.js"></script>
+<script src="rules.js"></script>
+</body>
+</html>

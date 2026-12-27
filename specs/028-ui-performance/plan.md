@@ -116,3 +116,18 @@ tests/unit/
 ## Complexity Tracking
 
 No constitution violations or new architectural layer are proposed.
+
+## 0.9.0 continuation — periodic navigation — 2026-11-19
+
+Source inspection shows that each visible Player navigation poll calls
+`Wizard.GetNavigationAccess` and the full Installation status projection. That
+projection resolves GM/Officer identity, actor snapshots, sync backlog and writer
+compatibility even though navigation consumes only state, foundation, legacy
+presence and authority state. Add a compact internal Installation projection over
+the same state calculation and use it from Wizard navigation, preserving the full
+public status result for setup/diagnostics. Keep polling cadence, combat behavior,
+and live re-evaluation unchanged; add no cache or persistence flag. Prove equivalent
+route decisions for fresh/upgraded/configured/recovery/handoff states and prove
+that navigation skips diagnostic-only calls. Existing live-refresh fixtures cover
+visibility, form preservation and module changes. Retail CPU/FPS impact requires
+new comparable measurements and is not inferred from call-count tests.

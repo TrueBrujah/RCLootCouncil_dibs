@@ -112,3 +112,18 @@ As a Raid Leader (who may not be an Officer or GM), I want to run a standalone, 
 - Normal players remain non-authoritative for guild ledger changes and cannot approve or create official guild ledgers.
 - Great Vault acquisition records remain shared at the character/guild level and can be safely referenced across all ledger contexts without ledger-specific duplication.
 - Independent raid sessions default to local storage on the Master Looter's machine unless explicitly exported or reconciled by an authorized officer.
+
+## Cross-feature References (documentary, non-normative)
+
+- **029-seasonal-raid-roster**: the seasonal roster and its calendar organize
+  raid groups, instances, and schedules for a season. Calendar groups are
+  organizational labels only; they are not currently bound to guild ledgers.
+  Season activation writes starting allocations into the ledger active at
+  activation time. Whether a calendar group may be explicitly bound to a
+  `GuildLedger` so that multi-group guilds can keep per-team accounting aligned
+  with per-team scheduling is an open product decision tracked outside this
+  document; until decided, the two features MUST NOT implicitly couple ledger
+  identity to calendar groups.
+- Terminology: this feature's **IndependentRaidSession** (ephemeral accounting
+  context) is unrelated to a calendar raid occurrence in 029. Neither one
+  creates or implies the other.
