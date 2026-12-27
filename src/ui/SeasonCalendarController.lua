@@ -440,7 +440,17 @@ local function ensureEditorPopup(state)
   local ui = Dibs.AceGUI
   if type(ui.CreateWindow) ~= "function" then return nil, nil end
   local popup = state.editorPopup
-  if type(popup) == "table" and popup.parent then return popup.shell, popup.parent end
+  if type(popup) == "table" and popup.parent then
+    -- The window survives dismissal and re-renders; whenever the wizard is
+    -- rendered or demanded it must come back to the user, never stay hidden
+    -- while its draft locks every other creation path.
+    local window = popup.shell and popup.shell.window
+    if window then
+      if window.Show then window:Show() end
+      if window.frame and type(window.frame.Raise) == "function" then pcall(function() window.frame:Raise() end) end
+    end
+    return popup.shell, popup.parent
+  end
   local shell = ui.CreateWindow(text("EDITOR_POPUP_TITLE", "Session editor"), 620, 640)
   if not shell or not shell.window then return nil, nil end
   local scroller = ui.Create(shell, "ScrollGroup", shell.window)
@@ -481,6 +491,9 @@ local function openCreateChoicePopup(state, options, dateISO, minutes, popupAliv
   if type(dateISO) ~= "string" or not calendar.ValidateDate(dateISO) then return end
   if state.editor then
     state.message = text("DRAFT_EXISTS", "A session draft already exists. Return to it before starting another.")
+    -- Resurfacing is the recovery path: the draft's window comes back to the
+    -- foreground instead of leaving the user locked out with a bare message.
+    ensureEditorPopup(state)
     refresh()
     return
   end
