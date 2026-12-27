@@ -122,6 +122,9 @@ describe("Season calendar RSVP popup (FR-082)", function()
   it("shows the not-enrolled guidance without response controls", function()
     local dibs = prepare(PLAYER)
     local popup = assert(dibs.SeasonCalendarRSVP.OpenPopup(occurrence(), { seasonId = "season-1" }))
+    -- Regression: CreateWindow hides windows at creation; the RSVP popup
+    -- must be explicitly shown to exist for the user.
+    assert(popup.shell.window.frame:IsShown(), "RSVP popup must be visible")
     assert_not_nil(findIn(popup.shell.window, "Label", "not enrolled"))
     assert_nil(findIn(popup.shell.window, "Button", "Confirm presence"))
     popup.close()

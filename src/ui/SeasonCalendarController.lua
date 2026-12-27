@@ -449,6 +449,9 @@ local function ensureEditorPopup(state)
   if parent and parent.SetFullWidth then parent:SetFullWidth(true) end
   if parent and parent.SetFullHeight then parent:SetFullHeight(true) end
   state.editorPopup = { shell = shell, parent = parent, scroller = scroller }
+  -- CreateWindow deliberately hides every window at creation; hosts own the
+  -- visibility decision. A wizard window is useless until shown.
+  if shell.window and shell.window.Show then shell.window:Show() end
   return shell, parent
 end
 
@@ -511,6 +514,9 @@ local function openCreateChoicePopup(state, options, dateISO, minutes, popupAliv
   ui.AddButton(popupShell, parent, text("KIND_GUILD", "Guild event"), function()
     beginCreation("GUILD")
   end, 260)
+  -- Same visibility contract as the session popup: CreateWindow hides every
+  -- window at creation, so the host must show what the user should see.
+  if host.Show then host:Show() end
 end
 
 local function openSessionPopup(state, options, occurrence, popupAlive, refresh, navigate)

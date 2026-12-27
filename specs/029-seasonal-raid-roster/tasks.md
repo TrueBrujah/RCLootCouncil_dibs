@@ -506,7 +506,20 @@ balayage des candidats différés. Projection de lecture
   révision avec précondition CAS correcte
 - [ ] Validation client WoW réel du parcours complet multi-clients si possible
 
-### FR-086 — Assistant en fenêtre modale réelle (révision 2026-12-25)
+### Correctif visibilité popups — cause racine en jeu (2026-12-25)
+
+- [x] Diagnostic confirmé par retour en jeu : clic jour vide sans aucun effet
+  visible. Cause racine : `CreateWindow` cache délibérément toute fenêtre à la
+  création (`call(window, "Hide")` — contrat documenté de l'adaptateur pour
+  éviter l'interception de clics au chargement) et les popups création,
+  éditeur et RSVP n'appelaient jamais `Show`. Tout fonctionnait — invisible.
+- [x] Correctif : affichage explicite des trois popups (choix de création,
+  fenêtre d'assistant, RSVP). Le popup de séance était déjà conforme.
+- [x] Couverture de régression : assertions `IsShown` dans les specs contrôleur
+  (popup création + fenêtre wizard) et RSVP — le mock reproduit fidèlement le
+  contrat caché-à-création, donc ces tests échoueraient sans le correctif.
+
+## FR-086 — Assistant en fenêtre modale réelle (révision 2026-12-25)
 
 - [x] Révision de spécification consignée (spec.md, section FR-086)
 - [x] L'assistant de création/édition rend dans une fenêtre de premier niveau

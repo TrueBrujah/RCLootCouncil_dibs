@@ -958,6 +958,9 @@ describe("Unmounted calendar controller", function()
     restore()
     assert_equal(1, #created)
     local window = created[1].window
+    -- Regression: CreateWindow hides every window at creation; a popup the
+    -- user never sees is the exact in-game defect this suite must catch.
+    assert(window.frame:IsShown(), "creation popup must be visible")
     assert_not_nil(findIn(window, "Label", "What do you want to schedule"))
     assert_not_nil(findIn(window, "Button", "Raid session"))
     assert_not_nil(findIn(window, "Button", "Guild event"))
@@ -977,6 +980,9 @@ describe("Unmounted calendar controller", function()
     assert_equal("editor", state.screen)
     assert_equal("GUILD", state.editor.draft.kind)
     assert_equal("2026-12-15", state.editor.draft.date)
+    -- Regression: the wizard window must be shown, never just created.
+    assert(state.editorPopup and state.editorPopup.shell.window.frame:IsShown(),
+      "wizard window must be visible while editing")
   end)
 
   it("keeps the raid choice kindless so raid data keeps the legacy shape", function()

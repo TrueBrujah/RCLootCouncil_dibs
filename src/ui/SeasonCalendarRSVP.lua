@@ -267,5 +267,8 @@ function RSVP.OpenPopup(occurrence, context)
     ui.AddButton(popupShell, parent, text("POPUP_CLOSE", "Close"), close, 160)
   end
   render()
+  -- CreateWindow hides every window at creation by design; the popup only
+  -- exists for the user once it is shown.
+  if host and host.Show then host:Show() end
   return { close = close, render = render, shell = popupShell }
 end
