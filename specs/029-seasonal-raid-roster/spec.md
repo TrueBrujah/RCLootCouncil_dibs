@@ -633,7 +633,49 @@ sans créer de chemin d'autorité nouveau. L'assistant de première installation
 MUST présenter la création de saison dans la même surface visuelle que le
 travail quotidien.
 
-#### Revision 2026-12-25 — the wizard is a real modal window (FR-086)
+#### Revision 2026-12-25 — unified Outlook-style event window with internal tabs (FR-087)
+
+In-game validation of FR-085/FR-086 confirmed the popup interaction model but
+rejected the wizard structure: the 3-step wizard transported into a window is
+not the Outlook experience. Officer decisions recorded from direct feedback:
+
+1. **One window, everything inside** — the event window carries every
+   configuration option of the event itself: kind (raid/guild), title and
+   description for guild events, group/instance/difficulty for raids, date,
+   time, time basis, duration, and weekly recurrence. No steps, no navigation
+   away, no dependence on other season screens.
+2. **Internal tabs, never leaving the window** — the window organizes its
+   content in tabs (target shape: General / Schedule / Recurrence / Advanced);
+   switching tabs never validates, never loses input, never navigates.
+3. **Inline creation of missing raid references** — each group/instance
+   dropdown carries its inline creation field and button inside the window;
+   creating a missing group or raid never leaves the window.
+4. **Validation at save, focused feedback** — the step-by-step gating
+   disappears. Saving validates everything; the first invalid field is
+   surfaced with its tab activated and a clear message. Nothing is written
+   until every validation passes, exactly as today.
+5. **Unified recurrence** — one form covers punctual events and weekly
+   series; the recurrence tab chooses "none" (punctual) or "weekly" (series
+   with weekday and optional end date). The wire shape follows the choice,
+   preserving every existing service contract — punctual EVENT and weekly
+   SERIES remain the same entities with the same validations.
+6. **Preserved contracts** — protected write routes, CAS revisions, edit
+   confirmation for edits, recurring scope selection (occurrence/future/
+   series) for edits of recurring events, guild/raid kind immutability on
+   edits, and the kind-aware output shapes all remain byte-for-byte. Only the
+   presentation structure of the editor changes.
+7. **Dismissal and draft recovery** — unchanged from FR-086: dismissing the
+   window never loses the draft; asking to create while a draft lives
+   resurfaces the draft's window.
+
+Implementation notes: the existing editor module keeps its state machine
+(draft, modes, confirmEdit) but the step dimension disappears from the user
+model; validation helpers are reused wholesale by the at-save validator.
+The popup hosting, visibility contract, and generation-free liveness from
+FR-085/FR-086 remain authoritative. Test migration: controller and routes
+specs drive the same scenarios through tabs instead of steps.
+
+## Revision 2026-12-25 — the wizard is a real modal window (FR-086)
 
 Officer feedback: the embedded wizard replaced the calendar page and felt like
 being sent back to a menu. The creation/edit wizard now renders in a real

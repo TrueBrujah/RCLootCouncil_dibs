@@ -506,7 +506,31 @@ balayage des candidats différés. Projection de lecture
   révision avec précondition CAS correcte
 - [ ] Validation client WoW réel du parcours complet multi-clients si possible
 
-### Correctif visibilité popups — cause racine en jeu (2026-12-25)
+### FR-087 — Fenêtre événement unifiée à onglets, style Outlook (à implémenter)
+
+Décisions validées en jeu (2026-12-25) — spécification détaillée dans spec.md
+section FR-087. À implémenter en priorité à la prochaine session :
+
+- [ ] Refonte de l'éditeur : suppression des étapes 1-2-3 du modèle utilisateur,
+  onglets internes à la fenêtre (Général / Horaire / Récurrence / Avancé),
+  changement d'onglet sans validation ni perte de saisie
+- [ ] Onglet Général : type (raid/guilde), titre + description (guilde),
+  groupe/instance/difficulté (raid) avec création inline de groupe/raid dans
+  la fenêtre
+- [ ] Onglet Horaire : date, heure, base de temps, durée — pour tous les types
+- [ ] Onglet Récurrence : aucune (ponctuel) ou hebdomadaire (jour de semaine,
+  date de fin optionnelle) — une seule forme pour EVENT et SERIES, shape wire
+  déduite du choix, contrats de service inchangés
+- [ ] Validation à la sauvegarde : toutes les règles existantes réutilisées,
+  premier champ fautif surfacé avec son onglet activé ; rien n'est écrit tant
+  qu'une validation échoue
+- [ ] Contrats préservés : routes protégées, CAS, confirmation d'édition,
+  portées récurrentes (occurrence/future/series) en édition, immutabilité du
+  kind, shapes de sortie kind-aware — tests de non-régression adaptés onglets
+- [ ] Migration des tests contrôleur/routes : mêmes scénarios pilotés par
+  onglets au lieu d'étapes
+
+## Correctif visibilité popups — cause racine en jeu (2026-12-25)
 
 - [x] Diagnostic confirmé par retour en jeu : clic jour vide sans aucun effet
   visible. Cause racine : `CreateWindow` cache délibérément toute fenêtre à la
