@@ -506,7 +506,21 @@ balayage des candidats différés. Projection de lecture
   révision avec précondition CAS correcte
 - [ ] Validation client WoW réel du parcours complet multi-clients si possible
 
-### FR-085 — Interactions de création directes calendaires (révision 2026-12-25)
+### FR-086 — Assistant en fenêtre modale réelle (révision 2026-12-25)
+
+- [x] Révision de spécification consignée (spec.md, section FR-086)
+- [x] L'assistant de création/édition rend dans une fenêtre de premier niveau
+  redimensionnable (620×640, contenu scrollable) au lieu de remplacer la page
+  calendrier — création ponctuelle, séries hebdomadaires, éditions récurrentes
+- [x] Cycle de vie : création paresseuse au premier rendu du brouillon, réutilisation
+  pendant sa vie, fermeture à toute sortie (sauvegarde, abandon, navigation) —
+  les widgets du wizard sont libérés à la fermeture pour qu'aucun contrôle
+  périmé ne puisse agir (vérifié par les tests de contrôles stale existants)
+- [x] Harnais de tests étendu : les recherches de widgets couvrent les fenêtres
+  popup comme l'utilisateur les voit (contrôleur + routes) — 30/30 contrôleur,
+  32/32 routes, zéro régression sur les autres specs calendrier
+
+## FR-085 — Interactions de création directes calendaires (révision 2026-12-25)
 
 - [x] Révision de spécification consignée (spec.md, section FR-085) : modèle de
   manipulation directe à la Outlook — clic jour vide → popup de choix du type,

@@ -430,6 +430,43 @@ end
 -- window released through the adapter OnClose chain; every action re-fetches
 -- fresh evidence through the exact events/recurring flows, so no new write
 -- path exists and stale popups fail closed through the generation checks.
+-- FR-086: the session wizard lives in a real top-level window, Outlook-style,
+-- instead of replacing the calendar page. The window is created lazily at the
+-- first editor render and reused while the draft lives; leaving the editor
+-- screen by any path — save, discard, navigation — closes it at the next
+-- render. The content scrolls so every configuration option stays reachable
+-- whatever the window size.
+local function ensureEditorPopup(state)
+  local ui = Dibs.AceGUI
+  if type(ui.CreateWindow) ~= "function" then return nil, nil end
+  local popup = state.editorPopup
+  if type(popup) == "table" and popup.parent then return popup.shell, popup.parent end
+  local shell = ui.CreateWindow(text("EDITOR_POPUP_TITLE", "Session editor"), 620, 640)
+  if not shell or not shell.window then return nil, nil end
+  local scroller = ui.Create(shell, "ScrollGroup", shell.window)
+  local parent = scroller or ui.Create(shell, "SimpleGroup", shell.window) or shell.window
+  if parent and parent.SetLayout then parent:SetLayout("List") end
+  if parent and parent.SetFullWidth then parent:SetFullWidth(true) end
+  if parent and parent.SetFullHeight then parent:SetFullHeight(true) end
+  state.editorPopup = { shell = shell, parent = parent, scroller = scroller }
+  return shell, parent
+end
+
+local function closeEditorPopup(state)
+  local popup = type(state) == "table" and state.editorPopup or nil
+  if type(popup) ~= "table" then return end
+  state.editorPopup = nil
+  -- Releasing the content matters beyond presentation: orphaned wizard
+  -- widgets must become unreachable so no stale control can ever act on the
+  -- draft after the window closes.
+  if popup.parent and type(popup.parent.ReleaseChildren) == "function" then
+    pcall(function() popup.parent:ReleaseChildren() end)
+  end
+  local window = popup.shell and popup.shell.window
+  if window and window.Hide then window:Hide() end
+  if popup.shell and type(popup.shell.release) == "function" then pcall(popup.shell.release) end
+end
+
 -- FR-085: direct-manipulation creation entry. The popup only offers the kind
 -- choice up front — it carries no data and performs no write itself; choosing
 -- a kind opens the ordinary creation wizard with date, time and kind
@@ -632,6 +669,9 @@ function Controller.Render(shell, parent, state, options)
     or type(options) ~= "table" or type(options.groups) ~= "table" or type(options.instances) ~= "table"
     or type(options.getProjection) ~= "function" or type(options.getEventPage) ~= "function"
     or type(options.onRefresh) ~= "function" then return nil, "invalid-parameters" end
+  -- FR-086: any path that leaves the editor screen — save, discard, plain
+  -- navigation — closes the wizard window at the next render.
+  if state.screen ~= "editor" or type(state.editor) ~= "table" then closeEditorPopup(state) end
   state.renderVersion = (state.renderVersion or 0) + 1
   local generation = state.renderVersion
   local function alive()
@@ -844,6 +884,14 @@ function Controller.Render(shell, parent, state, options)
   end
   if state.screen == "editor" then
     if type(state.editor) ~= "table" then return nil, "invalid-editor-state" end
+    -- FR-086: the wizard renders into its own top-level window; the page
+    -- behind simply stays whatever the host last rendered, exactly like an
+    -- Outlook modal over the calendar.
+    local popupShell, popupParent = ensureEditorPopup(state)
+    if popupShell and popupParent then
+      if type(popupParent.ReleaseChildren) == "function" then popupParent:ReleaseChildren() end
+      shell, parent = popupShell, popupParent
+    end
     local activeEditor = state.editor
     local isRecurring = activeEditor.mode:match("^edit%-recurring%-") ~= nil
     local isSeries = activeEditor.mode == "create-series" or isRecurring

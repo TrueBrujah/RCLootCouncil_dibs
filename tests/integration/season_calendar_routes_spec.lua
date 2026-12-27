@@ -23,11 +23,28 @@ local function scene(editable, loadOptions)
     parent:ReleaseChildren()
     dibs.PlayerUI.RenderSeasonCalendar(shell, parent, frame, editable)
   end
+  -- FR-086: the wizard lives in a top-level window; track created windows so
+  -- the search covers the popup trees exactly like the user sees them.
+  local popupShells = {}
+  local originalCreateWindow = dibs.AceGUI.CreateWindow
+  dibs.AceGUI.CreateWindow = function(...)
+    local created = originalCreateWindow(...)
+    if created then popupShells[#popupShells + 1] = created end
+    return created
+  end
   local function find(kind, value, root)
     for _, child in ipairs((root or parent).children or {}) do
       if child.kind == kind and (child.text == value or child.label == value) then return child end
       local found = find(kind, value, child)
       if found then return found end
+    end
+    if not root then
+      for _, popupShell in ipairs(popupShells) do
+        if popupShell and popupShell.window then
+          local found = find(kind, value, popupShell.window)
+          if found then return found end
+        end
+      end
     end
   end
   local function click(value)

@@ -38,6 +38,16 @@ local function scene(locale)
   local shell = ui.CreateWindow("Synthetic controller", 900, 850)
   local parent = ui.Create(shell, "SimpleGroup", shell.window)
   parent:SetLayout("List")
+  -- FR-086: the wizard renders in a top-level window. Track every window
+  -- created after the host shell so the widget helpers search both the page
+  -- and the popup trees exactly the way a user sees them together.
+  local popupShells = {}
+  local originalCreateWindow = ui.CreateWindow
+  ui.CreateWindow = function(...)
+    local created = originalCreateWindow(...)
+    if created then popupShells[#popupShells + 1] = created end
+    return created
+  end
   local state = assert(dibs.SeasonCalendarController.NewState(2026, 12, "2026-12-01"))
   -- These scenarios exercise the month grid composition; pin the view mode
   -- explicitly now that the controller defaults to the week grid (FR-076).
@@ -68,6 +78,16 @@ local function scene(locale)
       if child.kind == kind and (child.text == value or child.label == value) then return child end
       local found = find(kind, value, child)
       if found then return found end
+    end
+    if not root then
+      for _, popupShell in ipairs(popupShells) do
+        -- Closed popups release their children in production code, so only
+        -- the live window ever carries searchable widgets here.
+        if popupShell and popupShell.window then
+          local found = find(kind, value, popupShell.window)
+          if found then return found end
+        end
+      end
     end
   end
   local function click(value)

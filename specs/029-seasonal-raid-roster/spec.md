@@ -633,7 +633,25 @@ sans créer de chemin d'autorité nouveau. L'assistant de première installation
 MUST présenter la création de saison dans la même surface visuelle que le
 travail quotidien.
 
-#### Revision 2026-12-25 — direct calendar creation interactions (FR-085)
+#### Revision 2026-12-25 — the wizard is a real modal window (FR-086)
+
+Officer feedback: the embedded wizard replaced the calendar page and felt like
+being sent back to a menu. The creation/edit wizard now renders in a real
+top-level, resizable window — Outlook-style — with every configuration option
+scrollable inside it:
+
+- The window is created lazily when a draft opens and reused for the draft's
+  lifetime; leaving the editor by any path (save, discard, navigation) closes
+  it and releases its widgets so no stale control can act on the draft.
+- Successful saves keep the existing contract: the wizard closes itself and
+  the calendar behind reflects the written occurrence.
+- The wizard content is identical — kind choice, schedule, review, recurring
+  scopes, edit confirmation — only its container changes; every write still
+  travels the same protected route with the same validations.
+- The window close control is recoverable: dismissing the window never loses
+  the draft — the existing « return to draft » recovery path reopens it.
+
+## Revision 2026-12-25 — direct calendar creation interactions (FR-085)
 
 In-game feedback showed the embedded creation entry was not discoverable and
 the kind dropdown inside the wizard was easy to miss. The calendar now follows
